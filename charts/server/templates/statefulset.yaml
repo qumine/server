@@ -5,6 +5,7 @@
 {{- if not (and (has .Values.logging.level (list "debug" "info" "warn" "error")) (has .Values.logging.format (list "json" "text"))) }}
 {{- fail "logging requires level debug, info, warn or error and format json or text" }}
 {{- end }}
+{{- $importClaim := (default dict .Values.packImport).existingClaim }}
 {{- $bedrock := eq .Values.software "Bedrock" }}
 apiVersion: apps/v1
 kind: StatefulSet
@@ -92,6 +93,9 @@ spec:
         livenessProbe:
           httpGet: {path: /healthz, port: agent}
         volumeMounts:
+        {{- with $importClaim }}
+        - {name: imports, mountPath: /imports, readOnly: true}
+        {{- end }}
         - name: data
           mountPath: /data
         - name: tmp
@@ -149,6 +153,12 @@ spec:
         {{- end }}
       {{- end }}
       volumes:
+      {{- with $importClaim }}
+      - name: imports
+        persistentVolumeClaim:
+          claimName: {{ . | quote }}
+          readOnly: true
+      {{- end }}
       {{- if .Values.geyser.enabled }}
       - name: geyser-tmp
         emptyDir: {}

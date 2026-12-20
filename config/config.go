@@ -312,7 +312,22 @@ func Validate(cfg *runtimev1.Config) error {
 		if t := s.Software.Type; !t.ModLoader() {
 			errs = append(errs, fmt.Errorf("server.modpack needs Fabric, Quilt, Forge or NeoForge, not %s", t))
 		}
-		if u, err := url.Parse(m.URL); err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil {
+		switch m.Format {
+		case "", "Modrinth":
+			if m.File != "" {
+				errs = append(errs, errors.New("server.modpack.file requires format ServerZip"))
+			}
+		case runtimev1.ModpackServerZip:
+			if !runtimev1.ValidPin(sw.LoaderVersion) {
+				errs = append(errs, errors.New("ServerZip needs an explicit server.software.loaderVersion"))
+			}
+			if m.File != "" && (m.URL != "" || len(m.File) > 255 || strings.ContainsAny(m.File, "/\\:") || hasControl(m.File) || m.File == "." || m.File == "..") {
+				errs = append(errs, errors.New("server.modpack.file must be a single filename and cannot be combined with url"))
+			}
+		default:
+			errs = append(errs, errors.New("server.modpack.format must be Modrinth or ServerZip"))
+		}
+		if u, err := url.Parse(m.URL); m.File == "" && (err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil) {
 			errs = append(errs, errors.New("server.modpack.url must be https"))
 		}
 		if len(m.Exclude) > 64 {

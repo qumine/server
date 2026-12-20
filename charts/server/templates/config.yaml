@@ -1,3 +1,4 @@
+{{- $importClaim := (default dict .Values.packImport).existingClaim }}
 {{- if not (and (kindIs "bool" .Values.eulaAccepted) .Values.eulaAccepted) }}
 {{- fail "Review https://aka.ms/MinecraftEULA and set eulaAccepted=true only if you accept it" }}
 {{- end }}
@@ -42,10 +43,24 @@
 {{- else if and (not $native) (or (not $pin) .Values.modpack .Values.loaderVersion .Values.build) }}
 {{- $_ := set $runtime "resolve" true }}
 {{- end }}
+{{- $pack := .Values.modpack }}
+{{- if and $importClaim (not (and (kindIs "map" $pack) $pack.file)) }}{{ fail "packImport.existingClaim requires modpack.file" }}{{ end }}
 {{- if ne (kindOf .Values.modpack) "invalid" }}
 {{- if not (has .Values.software (list "Fabric" "Quilt" "Forge" "NeoForge")) }}{{ fail "modpack requires Fabric, Quilt, Forge or NeoForge" }}{{ end }}
-{{- include "qumine-server.source" .Values.modpack }}
-{{- if omit .Values.modpack "url" "checksum" "exclude" }}{{ fail "modpack accepts only url, checksum and exclude" }}{{ end }}
+{{- if not (kindIs "map" $pack) }}{{ fail "modpack must be a map" }}{{ end }}
+{{- if omit $pack "format" "url" "file" "checksum" "exclude" }}{{ fail "Unknown modpack field" }}{{ end }}
+{{- if eq $pack.format "ServerZip" }}
+{{- if or (not .Values.loaderVersion) (has (toString .Values.loaderVersion) (list "latest" "recommended")) }}{{ fail "ServerZip requires an exact loaderVersion" }}{{ end }}
+{{- else if and (hasKey $pack "format") (ne $pack.format "Modrinth") }}{{ fail "Unknown modpack format" }}
+{{- end }}
+{{- if hasKey $pack "file" }}
+{{- if or (hasKey $pack "url") (ne $pack.format "ServerZip") (not $importClaim) }}{{ fail "modpack.file requires ServerZip and packImport.existingClaim without url" }}{{ end }}
+{{- if or (eq $importClaim .Values.storage.existingClaim) (eq $importClaim (printf "data-%s-server-0" .Release.Name)) }}{{ fail "Use a separate import claim" }}{{ end }}
+{{- if not (and (kindIs "string" $pack.file) (le (len $pack.file) 255) (regexMatch `^[^/\\:[:cntrl:]]+$` $pack.file) (not (has $pack.file (list "." "..")))) }}{{ fail "modpack.file must be a single filename" }}{{ end }}
+{{- include "qumine-server.checksum" $pack }}
+{{- else }}
+{{- include "qumine-server.source" $pack }}
+{{- end }}
 {{- if hasKey .Values.modpack "exclude" }}
 {{- if not (and (kindIs "slice" .Values.modpack.exclude) (le (len .Values.modpack.exclude) 64)) }}{{ fail "modpack.exclude must list at most 64 path patterns" }}{{ end }}
 {{- range .Values.modpack.exclude }}

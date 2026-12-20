@@ -31,7 +31,7 @@ Start a Paper world on Kubernetes and join it from Minecraft Java Edition. Use t
 | I want to… | Guide |
 | --- | --- |
 | Choose between Vanilla, Paper, Fabric and other runtimes | [Software and versions](https://server.qumine.io/docs/helm/#software-and-versions) |
-| Install plugins, mods or a Modrinth pack | [Settings and addons](https://server.qumine.io/docs/customize/) |
+| Install plugins, mods, Modrinth packs or server ZIPs | [Settings and addons](https://server.qumine.io/docs/customize/) |
 | Host a Bedrock world or let Bedrock players join Java | [Bedrock](https://server.qumine.io/docs/bedrock/) · [Cross-play](https://server.qumine.io/docs/helm/#bedrock-players-on-java) |
 | Bring an existing world or back it up | [Storage and backups](https://server.qumine.io/docs/worlds/) |
 | Check player counts and send commands | [Console and status](https://server.qumine.io/docs/operations/) |

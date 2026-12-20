@@ -42,6 +42,9 @@ addons: []
 #   checksum: "sha512:<128 lowercase hex digits>"
 #   exclude: ["mods/optional-*.jar"]
 modpack: null
+# For a local ServerZip, mount an existing read-only claim at /imports.
+packImport:
+  existingClaim: ""
 # Ordered HTTPS .mcpack, .mcaddon or ZIP downloads for Bedrock only.
 # Each entry has a url and checksum. The manifest supplies the pack ID and version.
 bedrockPacks: []

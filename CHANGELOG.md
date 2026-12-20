@@ -4,6 +4,9 @@ Changes are grouped by release, newest first. Upgrade notes call out steps for e
 
 ## Unreleased
 
+- Install a [self-contained server ZIP](docs/helm.md#bring-your-own-server-zip) from a read-only import directory or HTTPS with an explicit loader version and archive checksum. The runtime adds optional `modpack.format` and `modpack.file` fields. Existing Modrinth settings keep their meaning.
+- Java modpacks now stop with `ModpackConflict` when destination directories are symbolic links, including on cached starts and removal. See [pack destinations](docs/reference.md#pack-destinations) before upgrading an existing volume.
+
 ## 0.1.0 · 2026-12-21
 
 The first release packages the standalone Helm chart, six multi-platform runtime images and a digest-pinned Operator catalog. See [installation](docs/quickstart.md) and [artifact verification](docs/releases.md#verify-delivery).

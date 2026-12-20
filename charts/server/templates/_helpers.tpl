@@ -37,6 +37,10 @@
 {{- define "qumine-server.source" -}}
 {{- if not (kindIs "map" .) }}{{ fail "A pack must specify url and checksum" }}{{ end }}
 {{- if not (and (kindIs "string" .url) (regexMatch "^https://[^/?#@[:space:]]+(/[^[:space:]]*)?$" .url)) }}{{ fail "Pack url must be HTTPS without credentials" }}{{ end }}
+{{- include "qumine-server.checksum" . }}
+{{- end -}}
+
+{{- define "qumine-server.checksum" -}}
 {{- if not (and (kindIs "string" .checksum) (regexMatch "^(sha256:[0-9a-f]{64}|sha512:[0-9a-f]{128})$" .checksum)) }}{{ fail "Pack checksum must be sha256: or sha512: followed by its lowercase hex digest" }}{{ end }}
 {{- end -}}
 
