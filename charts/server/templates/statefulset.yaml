@@ -1,3 +1,10 @@
+{{- $metrics := int .Values.metrics.port }}
+{{- if or (not (regexMatch "^(0|[1-9][0-9]{0,4})$" (toString .Values.metrics.port))) (gt $metrics 65535) (and (ne $metrics 0) (lt $metrics 1024)) (has $metrics (list 8080 19132 25565)) }}
+{{- fail "metrics.port must be 0 or a free port from 1024 to 65535" }}
+{{- end }}
+{{- if not (and (has .Values.logging.level (list "debug" "info" "warn" "error")) (has .Values.logging.format (list "json" "text"))) }}
+{{- fail "logging requires level debug, info, warn or error and format json or text" }}
+{{- end }}
 {{- $bedrock := eq .Values.software "Bedrock" }}
 apiVersion: apps/v1
 kind: StatefulSet
@@ -17,6 +24,9 @@ spec:
         app.kubernetes.io/name: qumine-server
         app.kubernetes.io/instance: {{ .Release.Name }}
       annotations:
+        {{- with omit .Values.podAnnotations "checksum/config" }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
         checksum/config: {{ include (print $.Template.BasePath "/config.yaml") . | sha256sum }}
     spec:
       {{- with .Values.imagePullSecrets }}
@@ -39,8 +49,13 @@ spec:
       - name: server
         image: {{ include "qumine-server.image" . | quote }}
         imagePullPolicy: {{ .Values.image.pullPolicy }}
-        {{- with include "qumine-server.downloadProxy" . }}
+        args: ["run", "--metrics-bind-address={{ if $metrics }}:{{ end }}{{ $metrics }}"]
         env:
+        - name: QUMINE_LOG_FORMAT
+          value: {{ .Values.logging.format | quote }}
+        - name: QUMINE_LOG_LEVEL
+          value: {{ .Values.logging.level | quote }}
+        {{- with include "qumine-server.downloadProxy" . }}
         - name: QUMINE_DOWNLOAD_PROXY
           value: {{ . | quote }}
         {{- end }}
@@ -51,6 +66,10 @@ spec:
           capabilities:
             drop: [ALL]
         ports:
+        {{- if $metrics }}
+        - name: metrics
+          containerPort: {{ $metrics }}
+        {{- end }}
         - name: game
           containerPort: {{ ternary 19132 25565 $bedrock }}
         {{- if $bedrock }}

@@ -23,6 +23,25 @@ func TestHelmConfig(t *testing.T) {
 	if _, err := render(); err == nil {
 		t.Fatal("rendered without EULA acceptance")
 	}
+	t.Run("metrics stay off Services", func(t *testing.T) {
+		for chart, values := range map[string]string{"server": "eulaAccepted=true", "mirror": "image=local/mirror"} {
+			for _, port := range []string{"9091", "0"} {
+				out, err := exec.Command(helm, "template", "test", "../charts/"+chart, "--kube-version", "1.35.0", "--set", values+",metrics.port="+port).CombinedOutput()
+				if err != nil {
+					t.Fatalf("%s: %v: %s", chart, err, out)
+				}
+				enabled := port != "0"
+				if bytes.Contains(out, []byte("containerPort: 9091")) != enabled || bytes.Contains(out, []byte("--metrics-bind-address=:9091")) != enabled {
+					t.Errorf("%s: metrics listener and named port disagree for %s", chart, port)
+				}
+				for doc := range strings.SplitSeq(string(out), "\n---") {
+					if strings.Contains(doc, "kind: Service\n") && (strings.Contains(doc, "9091") || strings.Contains(doc, "metrics")) {
+						t.Errorf("%s exposed metrics through a Service", chart)
+					}
+				}
+			}
+		}
+	})
 	t.Run("Geyser Standalone", func(t *testing.T) {
 		args := []string{"template", "test", "../charts/server", "--kube-version", "1.35.0", "--set", "eulaAccepted=true,geyser.enabled=true,software=Vanilla", "--set-string", "version=26.3"}
 		out, err := exec.Command(helm, args...).CombinedOutput()
