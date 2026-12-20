@@ -44,6 +44,15 @@ const maxResponse = 1 << 20
 
 // Ping returns the server's status. The context bounds the whole exchange.
 func Ping(ctx context.Context, addr string, proxyProtocol bool) (*Status, error) {
+	_, portStr, err := net.SplitHostPort(addr)
+	if err != nil {
+		return nil, err
+	}
+	port, err := strconv.ParseUint(portStr, 10, 16)
+	if err != nil {
+		return nil, err
+	}
+
 	var d net.Dialer
 	conn, err := d.DialContext(ctx, "tcp", addr)
 	if err != nil {
@@ -57,15 +66,6 @@ func Ping(ctx context.Context, addr string, proxyProtocol bool) (*Status, error)
 	}
 	stop := context.AfterFunc(ctx, func() { _ = conn.SetDeadline(time.Unix(1, 0)) })
 	defer stop()
-
-	_, portStr, err := net.SplitHostPort(addr)
-	if err != nil {
-		return nil, err
-	}
-	port, err := strconv.Atoi(portStr)
-	if err != nil {
-		return nil, err
-	}
 
 	var out bytes.Buffer
 	if proxyProtocol {

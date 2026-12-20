@@ -198,4 +198,9 @@ func parseInt(s string) (int64, error) {
 	return n, nil
 }
 
-func clampInt(v uint64) int64 { return int64(min(v, math.MaxInt64)) }
+func clampInt(v uint64) int64 {
+	if v > math.MaxInt64 {
+		return math.MaxInt64
+	}
+	return int64(v)
+}
