@@ -46,7 +46,7 @@ jobs:
         if: inputs.approved_commit == ''
         run: |
           for runtime in java8 java11 java17 java21 java25 native; do
-            docker buildx build --platform linux/amd64,linux/arm64 --output=type=cacheonly \
+            docker buildx build --platform linux/amd64,linux/arm64 --output=type=cacheonly --sbom=true \
               --build-arg RUNTIME="$runtime" --build-arg AGENT_VERSION="$GITHUB_REF_NAME" .
           done
       - name: Preview the grouped release notes
@@ -123,7 +123,7 @@ jobs:
           sha256sum --check checksums.txt
           python3 ../hack/release-notes.py > notes.md
           gh release create "$GITHUB_REF_NAME" --draft --verify-tag --notes-file notes.md \
-            --title "QuMine Server $VERSION" catalog.yaml images.txt "$chart" checksums.txt
+            --title "QuMine Server $GITHUB_REF_NAME" catalog.yaml images.txt "$chart" checksums.txt
       - name: Attest the release files
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:

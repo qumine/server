@@ -260,7 +260,7 @@ func publish(ctx context.Context, opts Options, group string) (string, error) {
 		meta := f.Name()
 		f.Close()
 		defer os.Remove(meta)
-		args := append([]string{"buildx", "build", "--platform", opts.Platform, "--push", "--metadata-file", meta}, buildArgs...)
+		args := append([]string{"buildx", "build", "--platform", opts.Platform, "--push", "--sbom=true", "--metadata-file", meta}, buildArgs...)
 		if _, err := docker(ctx, opts.Stderr, append(args, opts.Context)...); err != nil {
 			return "", err
 		}
