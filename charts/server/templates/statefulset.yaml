@@ -55,6 +55,10 @@ spec:
           value: {{ .Values.logging.format | quote }}
         - name: QUMINE_LOG_LEVEL
           value: {{ .Values.logging.level | quote }}
+        {{- with .Values.backupOrigin }}
+        - name: QUMINE_BACKUP_ORIGIN
+          value: {{ . | quote }}
+        {{- end }}
         {{- with include "qumine-server.downloadProxy" . }}
         - name: QUMINE_DOWNLOAD_PROXY
           value: {{ . | quote }}

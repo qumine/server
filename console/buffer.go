@@ -2,6 +2,7 @@ package console
 
 import (
 	"bytes"
+	"slices"
 	"sync"
 	"unicode/utf8"
 )
@@ -120,11 +121,10 @@ func (b *Buffer) tailLocked(n int) []string {
 	if n <= 0 {
 		return nil
 	}
-	out := make([]string, 0, n)
-	for i := total - n; i < total; i++ {
-		out = append(out, b.lines[(b.start+i)%total])
-	}
-	return out
+	// A wrapped tail spans at most two contiguous parts of the ring.
+	first := (b.start + total - n) % total
+	end := min(total, first+n)
+	return slices.Concat(b.lines[first:end], b.lines[:n-(end-first)])
 }
 
 // Subscribe returns the last n lines and a subscription to new ones,

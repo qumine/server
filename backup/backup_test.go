@@ -67,7 +67,7 @@ func TestUploaderParts(t *testing.T) {
 			f := fakes3.New(t)
 			data := randomBytes(c.size)
 			var progress []int
-			u, err := newUploader(t.Context(), f.Client(), upload(f, 10, testPart, 1<<30), "", func(_ int64, parts int) {
+			u, err := newUploader(t.Context(), f.Client(), "https://s3.example", upload(f, 10, testPart, 1<<30), "", func(_ int64, parts int) {
 				progress = append(progress, parts)
 			})
 			if err != nil {
@@ -113,12 +113,12 @@ func TestUploaderParts(t *testing.T) {
 func TestUploaderLimits(t *testing.T) {
 	f := fakes3.New(t)
 	// MaxBytes below the part capacity.
-	u, _ := newUploader(t.Context(), f.Client(), upload(f, 10, testPart, 1000), "", nil)
+	u, _ := newUploader(t.Context(), f.Client(), "https://s3.example", upload(f, 10, testPart, 1000), "", nil)
 	if _, err := u.Write(randomBytes(1001)); !errors.Is(err, errTooLarge) {
 		t.Fatalf("err = %v", err)
 	}
 	// Part capacity below MaxBytes: nothing beyond the last part URL.
-	u, _ = newUploader(t.Context(), f.Client(), upload(f, 2, testPart, 1<<30), "", nil)
+	u, _ = newUploader(t.Context(), f.Client(), "https://s3.example", upload(f, 2, testPart, 1<<30), "", nil)
 	if _, err := u.Write(randomBytes(2*testPart + 1)); !errors.Is(err, errTooLarge) {
 		t.Fatalf("err = %v", err)
 	}
@@ -131,7 +131,7 @@ func TestUploaderRetries(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := fakes3.New(t)
 		f.FailOnce[2] = true
-		u, _ := newUploader(t.Context(), f.Client(), upload(f, 4, testPart, 1<<30), "", nil)
+		u, _ := newUploader(t.Context(), f.Client(), "https://s3.example", upload(f, 4, testPart, 1<<30), "", nil)
 		data := randomBytes(2*testPart + 5)
 		if _, err := u.Write(data); err != nil {
 			t.Fatal(err)
@@ -145,7 +145,7 @@ func TestUploaderRetries(t *testing.T) {
 
 		denied := fakes3.New(t)
 		denied.Reject = http.StatusForbidden
-		u, _ = newUploader(t.Context(), denied.Client(), upload(denied, 4, testPart, 1<<30), "", nil)
+		u, _ = newUploader(t.Context(), denied.Client(), "https://s3.example", upload(denied, 4, testPart, 1<<30), "", nil)
 		if _, err := u.Write(randomBytes(10)); err != nil {
 			t.Fatal(err)
 		}
@@ -170,7 +170,7 @@ func TestUploaderGivesUpOnAStalledStore(t *testing.T) {
 			<-release
 		}))
 		t.Cleanup(func() { close(release) })
-		u, _ := newUploader(t.Context(), srv.Client(), agentv1.Upload{PartURLs: []string{"https://s3.example/part?partNumber=1"}, PartSize: testPart, MaxBytes: 1 << 30}, "", nil)
+		u, _ := newUploader(t.Context(), srv.Client(), "https://s3.example", agentv1.Upload{PartURLs: []string{"https://s3.example/part?partNumber=1"}, PartSize: testPart, MaxBytes: 1 << 30}, "", nil)
 		if _, err := u.Write(randomBytes(testPart / 2)); err != nil {
 			t.Fatal(err)
 		}
@@ -195,7 +195,7 @@ func TestUploaderRefusesRedirects(t *testing.T) {
 		}
 		gets.Add(1)
 	}))
-	u, _ := newUploader(t.Context(), srv.Client(), agentv1.Upload{PartURLs: []string{"https://s3.example/part?partNumber=1"}, PartSize: testPart, MaxBytes: 1 << 30}, "", nil)
+	u, _ := newUploader(t.Context(), srv.Client(), "https://s3.example", agentv1.Upload{PartURLs: []string{"https://s3.example/part?partNumber=1"}, PartSize: testPart, MaxBytes: 1 << 30}, "", nil)
 	if _, err := u.Write(randomBytes(10)); err != nil {
 		t.Fatal(err)
 	}
@@ -377,6 +377,7 @@ func wait(m *Manager, id string) agentv1.BackupOperation {
 }
 
 func TestLiveBackup(t *testing.T) {
+	t.Setenv("QUMINE_BACKUP_ORIGIN", "https://s3.example")
 	const saved = "save-off,save-all flush,save-on"
 	for _, c := range []struct {
 		name                                          string
@@ -437,6 +438,7 @@ func TestLiveBackup(t *testing.T) {
 }
 
 func TestBackupConflictAndRepeat(t *testing.T) {
+	t.Setenv("QUMINE_BACKUP_ORIGIN", "https://s3.example")
 	// In a bubble, a pause that ignores the slot fails as a deadlock instead
 	// of hanging on the held flush.
 	synctest.Test(t, func(t *testing.T) {
@@ -611,6 +613,7 @@ func TestSavePause(t *testing.T) {
 }
 
 func TestShutdownTurnsSavingBackOn(t *testing.T) {
+	t.Setenv("QUMINE_BACKUP_ORIGIN", "https://s3.example")
 	// Cancelled while waiting for an answer: saving is off on the server
 	// either way, so save-on must be sent before Shutdown returns.
 	for _, hold := range []string{"save-off", "save-all flush"} {
@@ -662,6 +665,7 @@ func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { retu
 // directory and writing its upload, also past its deadline when a step
 // does not see the cancellation, like a read blocked in the kernel.
 func TestShutdownWaitsForTheArchive(t *testing.T) {
+	t.Setenv("QUMINE_BACKUP_ORIGIN", "https://s3.example")
 	synctest.Test(t, func(t *testing.T) {
 		putting, release := make(chan struct{}), make(chan struct{})
 		var once sync.Once
@@ -702,6 +706,7 @@ func TestShutdownWaitsForTheArchive(t *testing.T) {
 }
 
 func TestSaveOnUntilConfirmed(t *testing.T) {
+	t.Setenv("QUMINE_BACKUP_ORIGIN", "https://s3.example")
 	synctest.Test(t, func(t *testing.T) {
 		f := fakes3.New(t)
 		req := agentv1.BackupRequest{ID: "a", Upload: upload(f, 100, agentv1.MinPartSize, 1<<30)}
@@ -753,6 +758,7 @@ func TestSaveOnUntilConfirmed(t *testing.T) {
 }
 
 func TestShutdownReportsSavingLeftOff(t *testing.T) {
+	t.Setenv("QUMINE_BACKUP_ORIGIN", "https://s3.example")
 	synctest.Test(t, func(t *testing.T) {
 		f := fakes3.New(t)
 		console := &fakeConsole{hold: "save-all flush", held: make(chan struct{}), saveOnFailures: math.MaxInt}
@@ -775,6 +781,7 @@ func TestShutdownReportsSavingLeftOff(t *testing.T) {
 }
 
 func TestNoBackupAfterShutdown(t *testing.T) {
+	t.Setenv("QUMINE_BACKUP_ORIGIN", "https://s3.example")
 	f := fakes3.New(t)
 	m := &Manager{DataDir: dataDir(t), Console: &fakeConsole{}, Client: f.Client()}
 	if err := m.Shutdown(t.Context()); err != nil {
@@ -1026,4 +1033,103 @@ func openDir(t *testing.T, path string) *datadir.Dir {
 	}
 	t.Cleanup(func() { d.Close() })
 	return d
+}
+
+func TestUploadDestinationPolicy(t *testing.T) {
+	t.Setenv("QUMINE_BACKUP_ORIGIN", "")
+	const signed = "https://storage.example/backup%2B1?partNumber=1&X-Amz-Signature=secret"
+	if dest, err := uploadDestination(signed, os.Getenv("QUMINE_BACKUP_ORIGIN")); err != nil || dest.String() != signed {
+		t.Fatal("public presigned URL changed")
+	}
+	for _, raw := range []string{"http://storage.example/part", "https://storage.example:8080/part", "https://user@storage.example/part", "https://storage.example/part#fragment", "https://127.0.0.1/part", "https://[::ffff:10.0.0.1]/part", "https://[::1]/part"} {
+		if _, err := uploadDestination(raw, ""); err == nil {
+			t.Errorf("accepted %s", raw)
+		}
+	}
+	// A DNS name may resolve to a private address after request validation.
+	resp, err := publicUploadClient().Get("https://127.0.0.1/")
+	if err == nil {
+		resp.Body.Close()
+		t.Fatal("loopback dial succeeded")
+	}
+	if !strings.Contains(err.Error(), "private upload destination") {
+		t.Fatalf("expected the dialer to reject loopback, got %v", err)
+	}
+	t.Setenv("QUMINE_BACKUP_ORIGIN", "http://store.test:9000")
+	if _, err := uploadDestination("http://store.test:9000/part", "http://store.test:9000"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := uploadDestination(signed, os.Getenv("QUMINE_BACKUP_ORIGIN")); err == nil || strings.Contains(err.Error(), "secret") {
+		t.Fatal("origin restriction or URL redaction failed")
+	}
+}
+
+func TestLargePartRequiresSpooling(t *testing.T) {
+	up := agentv1.Upload{PartURLs: []string{"https://store.example/part"}, PartSize: agentv1.MaxPartSize, MaxBytes: 1 << 30}
+	if _, err := newUploader(t.Context(), nil, "https://s3.example", up, "", nil); err == nil {
+		t.Fatal("unbounded memory buffer")
+	}
+	u, err := newUploader(t.Context(), nil, "https://s3.example", up, t.TempDir(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer u.Abort()
+	if _, ok := u.part.(*fileBuffer); !ok {
+		t.Fatal("large part did not spool")
+	}
+}
+
+func TestLiveBackupRequiresPinnedOrigin(t *testing.T) {
+	const origin = "https://store.example"
+	const target = "/bucket/object%2B1?partNumber=1&uploadId=a%2Fb&X-Amz-Signature=signed"
+	req := agentv1.BackupRequest{ID: "check", Upload: agentv1.Upload{PartURLs: []string{origin + target}, PartSize: agentv1.MinPartSize, MaxBytes: 1 << 30}}
+	for _, pin := range []string{"", "https://another.example"} {
+		t.Setenv("QUMINE_BACKUP_ORIGIN", pin)
+		// No console is attached. Rejection must precede any save operation.
+		if _, err := new(Manager).Start(t.Context(), req); !errors.Is(err, ErrInvalid) {
+			t.Fatalf("pin %q: %v", pin, err)
+		}
+	}
+	t.Setenv("QUMINE_BACKUP_ORIGIN", origin)
+	var calls int
+	client := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		calls++
+		if r.Method != http.MethodPut || r.URL.Scheme != "https" || r.Host != "store.example" || r.URL.RequestURI() != target {
+			t.Error("changed authority or signed request target")
+		}
+		return &http.Response{StatusCode: http.StatusOK, Body: http.NoBody}, nil
+	})}
+	u, err := newUploader(t.Context(), client, origin, req.Upload, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := u.Close(); err != nil || calls != 1 {
+		t.Fatalf("calls=%d err=%v", calls, err)
+	}
+}
+
+func TestProjectedBackupOrigin(t *testing.T) {
+	t.Setenv("QUMINE_BACKUP_ORIGIN", "")
+	m := &Manager{OriginFile: filepath.Join(t.TempDir(), "backup-origin")}
+	req := agentv1.BackupRequest{ID: "current", Upload: agentv1.Upload{
+		PartURLs: []string{"https://bucket.example:9443/key?partNumber=1"}, PartSize: agentv1.MinPartSize, MaxBytes: 1 << 30}}
+	for _, tc := range []struct {
+		pin  string
+		want error
+	}{
+		{"", ErrConflict},
+		{"old\nhttps://bucket.example:9443", ErrConflict},
+		{"current\nhttps://other.example", ErrInvalid},
+		// Matching the pin allows Start to reach the console readiness check.
+		{"current\nhttps://bucket.example:9443", ErrNotRunning},
+	} {
+		if tc.pin != "" {
+			if err := os.WriteFile(m.OriginFile, []byte(tc.pin), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := m.Start(t.Context(), req); !errors.Is(err, tc.want) {
+			t.Fatalf("pin %q: %v, want %v", tc.pin, err, tc.want)
+		}
+	}
 }

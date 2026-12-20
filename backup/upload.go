@@ -12,7 +12,6 @@ import (
 	"hash"
 	"io"
 	"net/http"
-	"net/url"
 	"os"
 	"time"
 
@@ -24,7 +23,7 @@ import (
 // errTooLarge means the archive does not fit the upload.
 var errTooLarge = errors.New("archive exceeds the upload's size limit")
 
-func validateUpload(up agentv1.Upload) error {
+func validateUpload(up agentv1.Upload, approved string) error {
 	if len(up.PartURLs) == 0 {
 		return errors.New("upload.partURLs is empty")
 	}
@@ -37,10 +36,16 @@ func validateUpload(up agentv1.Upload) error {
 	if up.MaxBytes <= 0 {
 		return errors.New("upload.maxBytes must be positive")
 	}
-	for i, u := range up.PartURLs {
-		pu, err := url.Parse(u)
-		if err != nil || (pu.Scheme != "https" && pu.Scheme != "http") || pu.Host == "" {
-			return fmt.Errorf("upload.partURLs[%d] is not an http(s) URL", i)
+	var origin string
+	for i, raw := range up.PartURLs {
+		dest, err := uploadDestination(raw, approved)
+		if err != nil {
+			return fmt.Errorf("upload.partURLs[%d]: %w", i, err)
+		}
+		if i == 0 {
+			origin = dest.Host
+		} else if dest.Host != origin {
+			return errors.New("all upload parts must use one origin")
 		}
 	}
 	return nil
@@ -56,6 +61,7 @@ type uploader struct {
 	ctx       context.Context
 	client    *http.Client
 	userAgent string
+	origin    string
 	up        agentv1.Upload
 	limit     int64
 	part      partBuffer
@@ -73,7 +79,7 @@ const maxMemoryPart = 16 << 20
 // newUploader calls progress, if set, after every part. Large parts spool
 // to spoolDir, if set. client never follows redirects: a 302 would turn
 // the PUT into a GET whose 200 stores nothing, so a 3xx fails the attempt.
-func newUploader(ctx context.Context, client *http.Client, up agentv1.Upload, spoolDir string, progress func(int64, int)) (*uploader, error) {
+func newUploader(ctx context.Context, client *http.Client, origin string, up agentv1.Upload, spoolDir string, progress func(int64, int)) (*uploader, error) {
 	limit := up.MaxBytes
 	if byParts := int64(len(up.PartURLs)) * up.PartSize; byParts < limit {
 		limit = byParts
@@ -83,15 +89,21 @@ func newUploader(ctx context.Context, client *http.Client, up agentv1.Upload, sp
 	}
 	noRedirects := *client
 	noRedirects.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	u := &uploader{ctx: ctx, client: &noRedirects, up: up, limit: limit, sha: sha256.New(), progress: progress}
-	if up.PartSize > maxMemoryPart && spoolDir != "" {
+	u := &uploader{origin: origin, ctx: ctx, client: &noRedirects, up: up, limit: limit, sha: sha256.New(), progress: progress}
+	if up.PartSize <= 0 || up.PartSize > agentv1.MaxPartSize {
+		return nil, errors.New("invalid upload part size")
+	}
+	if up.PartSize > maxMemoryPart {
+		if spoolDir == "" {
+			return nil, errors.New("large upload parts require a spool directory")
+		}
 		fb, err := newFileBuffer(spoolDir)
 		if err != nil {
 			return nil, err
 		}
 		u.part = fb
 	} else {
-		u.part = &memBuffer{buf: make([]byte, 0, up.PartSize)}
+		u.part = &memBuffer{buf: make([]byte, 0, min(up.PartSize, maxMemoryPart))}
 	}
 	return u, nil
 }
@@ -181,10 +193,21 @@ func partTimeout(size int64) time.Duration {
 func (u *uploader) put(partURL string, body io.Reader, size int64) error {
 	ctx, cancel := context.WithTimeout(u.ctx, partTimeout(size))
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPut, partURL, body)
+	dest, err := uploadDestination(partURL, u.origin)
 	if err != nil {
-		return fetch.StripURL(err)
+		return err
 	}
+	if u.origin == "" {
+		return errors.New("part URL does not match the approved backup origin")
+	}
+	// Only copy the signed object path and query. Never resolve a network
+	// reference or rebuild the authority from the request.
+	req, err := http.NewRequestWithContext(ctx, http.MethodPut, u.origin, body)
+	if err != nil {
+		return errors.New("invalid backup origin")
+	}
+	req.URL.Path, req.URL.RawPath = dest.Path, dest.RawPath
+	req.URL.RawQuery, req.URL.ForceQuery = dest.RawQuery, dest.ForceQuery
 	req.ContentLength = size
 	if size == 0 {
 		req.Body = http.NoBody

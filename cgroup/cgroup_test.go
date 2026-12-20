@@ -2,6 +2,7 @@ package cgroup
 
 import (
 	"errors"
+	"math"
 	"os"
 	"path/filepath"
 	"testing"
@@ -131,5 +132,11 @@ func TestCPUMax(t *testing.T) {
 		if got, err := cpuMax(in); err == nil {
 			t.Errorf("cpuMax(%q) = %d, want an error", in, got)
 		}
+	}
+}
+
+func TestInactiveCounterSaturates(t *testing.T) {
+	if clampInt(math.MaxUint64) != math.MaxInt64 {
+		t.Fatal("inactive_file must not wrap negative")
 	}
 }

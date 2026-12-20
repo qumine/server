@@ -284,6 +284,7 @@ func (h *harness) backup(id string) *fakes3.Server {
 	s3 := fakes3.New(h.t)
 	loop := httptest.NewServer(s3.Handler())
 	h.t.Cleanup(loop.Close)
+	h.t.Setenv("QUMINE_BACKUP_ORIGIN", loop.URL)
 	req := agentv1.BackupRequest{ID: id, Upload: agentv1.Upload{PartURLs: s3.PartURLs(loop.URL, 50), PartSize: agentv1.MinPartSize, MaxBytes: 1 << 30}}
 	if code, body := h.request("POST", "/v1/backups", req); code != 202 {
 		h.t.Fatalf("backup %d %s", code, body)
@@ -548,6 +549,7 @@ func TestServerExitEndsBackup(t *testing.T) {
 	}))
 	t.Cleanup(store.Close)
 	t.Cleanup(func() { close(release) })
+	t.Setenv("QUMINE_BACKUP_ORIGIN", store.URL)
 	parts := []string{store.URL + "/archive?partNumber=1"}
 	req := agentv1.BackupRequest{ID: "b1", Upload: agentv1.Upload{PartURLs: parts, PartSize: agentv1.MinPartSize, MaxBytes: 1 << 30}}
 	if code, body := h.request("POST", "/v1/backups", req); code != 202 {

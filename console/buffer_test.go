@@ -1,6 +1,7 @@
 package console
 
 import (
+	"math"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -10,7 +11,7 @@ func TestRingAndPartialLines(t *testing.T) {
 	b := NewBuffer(3)
 	_, _ = b.Write([]byte("one\ntw"))
 	_, _ = b.Write([]byte("o\r\nthree\nfour\nfi"))
-	if got := strings.Join(b.Tail(10), ","); got != "two,three,four" {
+	if got := strings.Join(b.Tail(math.MaxInt), ","); got != "two,three,four" {
 		t.Errorf("tail = %s", got)
 	}
 	if got := strings.Join(b.Tail(1), ","); got != "four" {

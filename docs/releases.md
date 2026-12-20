@@ -10,6 +10,8 @@ The [main image workflow](../.github/workflows/main-image.yml) is opt-in. Set `S
 
 Check for Temurin digest updates within each supported Java major before tagging, including the build JDK. Confirm the selected image indexes support both Linux amd64 and arm64. Review the pinned Docker frontend, BuildKit and QEMU images when upgrading release tooling.
 
+Before rollout, confirm that every installation using live backups pins the correct object-store origin on its game Pods. For managed installations confirm the Operator projects the backup-specific pin into the agent Secret. Run a backup on a disposable server and verify the resulting archive. See [backup configuration](reference.md#http-api).
+
 1. Pick an unused version. Set `version` and `appVersion` in [Chart.yaml](../charts/server/Chart.yaml) to the same version without the leading `v`. Keep `appVersion` quoted.
 2. Smoke-test the [quickstart](quickstart.md) and [chart guide](helm.md). Move the relevant [Unreleased](../CHANGELOG.md#unreleased) entries under a dated version heading. Leave a new Unreleased section at the top.
 3. Run the [contributor checks](../CONTRIBUTING.md#test-your-changes). Review the chart in `bin/` and confirm that the default image matches the release.
@@ -64,7 +66,7 @@ gh workflow run release.yml -R qumine/server --ref "v$version" \
 
 The workflow reruns [both CI checks](ci.md) on the tag, verifies the signature and approved commit, checks that the tag is on the history of `main` and compares it with both chart versions. The stable publish job runs only on the public repository. It requests write access to contents and packages and uses GitHub OIDC to create provenance attestations. The dispatch is an explicit approval by a maintainer with write access. It does not enforce a second approver. GitHub Actions needs permission to publish both GHCR packages. Check the repository link and package access if those names already exist.
 
-The workflow runs the catalog builder for Linux amd64 and arm64. Each image tag includes the QuMine version. The six tags use `<runtime>-v<appVersion>` for `java8`, `java11`, `java17`, `java21`, `java25` and `native`. Entries using the same runtime share an image digest. The GitHub release contains `catalog.yaml`, the chart, `images.txt` and `checksums.txt`. The image list pairs each versioned tag with its verified multi-platform registry digest. The operator consumes the digest references in the catalog. The release stays in draft until the workflow pushes the Helm package to GitHub Container Registry, pulls it back and verifies that the downloaded archive matches the original byte for byte.
+The workflow runs the catalog builder for Linux amd64 and arm64 with BuildKit SBOMs enabled for each platform. Each image tag includes the QuMine version. The six tags use `<runtime>-v<appVersion>` for `java8`, `java11`, `java17`, `java21`, `java25` and `native`. Entries using the same runtime share an image digest. The GitHub release contains `catalog.yaml`, the chart, `images.txt` and `checksums.txt`. The image list pairs each versioned tag with its verified multi-platform registry digest. The operator consumes the digest references in the catalog. The release stays in draft until the workflow pushes the Helm package to GitHub Container Registry, pulls it back and verifies that the downloaded archive matches the original byte for byte.
 
 ## Verify delivery
 

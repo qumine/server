@@ -88,11 +88,11 @@ type dependency struct {
 
 var uuid = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
-func (p *Plan) addManifest(dir string) error {
+func (p *Plan) addManifest(root *os.Root, dir string) error {
 	if len(p.Packs) >= maxPacks {
 		return fmt.Errorf("more than %d Bedrock packs", maxPacks)
 	}
-	data, err := os.ReadFile(filepath.Join(dir, "manifest.json"))
+	data, err := root.ReadFile(filepath.Join(dir, "manifest.json"))
 	if err != nil {
 		return err
 	}
@@ -141,18 +141,22 @@ func (p *Plan) addManifest(dir string) error {
 	default:
 		return fmt.Errorf("pack %s has unsupported module type %q, expected data or resources", id, kind)
 	}
-	p.Packs = append(p.Packs, Pack{ID: id, Version: *h.Version, Folder: folder, Dependencies: m.Dependencies, dir: dir})
+	p.Packs = append(p.Packs, Pack{ID: id, Version: *h.Version, Folder: folder, Dependencies: m.Dependencies, dir: filepath.Join(root.Name(), dir)})
 	return nil
 }
 
 // The byte and entry budgets cover all input archives, including .mcpack
 // files inside an .mcaddon. Only one level of nesting is supported.
-func (p *Plan) extract(ctx context.Context, filename string, nested bool) error {
+func (p *Plan) extract(ctx context.Context, filename string) error {
 	f, err := os.Open(filename)
 	if err != nil {
 		return err
 	}
 	defer f.Close()
+	return p.extractFile(ctx, f, false)
+}
+
+func (p *Plan) extractFile(ctx context.Context, f *os.File, nested bool) error {
 	info, err := f.Stat()
 	if err != nil {
 		return err
@@ -168,6 +172,12 @@ func (p *Plan) extract(ctx context.Context, filename string, nested bool) error 
 	if err != nil {
 		return err
 	}
+	// Constrain archive writes and nested reads to this extraction directory.
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
 	before := len(p.Packs)
 	buf := make([]byte, 32<<10)
 	seen := map[string]bool{}
@@ -193,7 +203,10 @@ func (p *Plan) extract(ctx context.Context, filename string, nested bool) error 
 		if !entry.Mode().IsRegular() {
 			return fmt.Errorf("non-regular pack file %q", name)
 		}
-		dst := filepath.Join(dir, filepath.FromSlash(name))
+		dst, err := filepath.Localize(name)
+		if err != nil || !filepath.IsLocal(dst) {
+			return fmt.Errorf("non-local pack path %.128q", name)
+		}
 		if path.Base(name) == "manifest.json" {
 			if entry.UncompressedSize64 > maxJSON {
 				return errors.New("oversized manifest.json")
@@ -211,25 +224,31 @@ func (p *Plan) extract(ctx context.Context, filename string, nested bool) error 
 				return errors.New("too many embedded packs")
 			}
 		}
-		if err := unzipFile(entry, dst, buf); err != nil {
+		if err := unzipFile(root, entry, dst, buf); err != nil {
 			return fmt.Errorf("extracting %q: %w", name, err)
 		}
 	}
 	if len(roots) > 0 && len(embedded) > 0 {
 		return errors.New("archive mixes embedded .mcpack files and unpacked manifests")
 	}
-	for _, root := range roots {
+	for _, packDir := range roots {
 		for _, other := range roots {
-			if strings.HasPrefix(root, other+string(os.PathSeparator)) {
+			if packDir != other && (other == "." || strings.HasPrefix(packDir, other+string(os.PathSeparator))) {
 				return errors.New("one pack contains another manifest")
 			}
 		}
-		if err := p.addManifest(root); err != nil {
+		if err := p.addManifest(root, packDir); err != nil {
 			return err
 		}
 	}
 	for _, child := range embedded {
-		if err := p.extract(ctx, child, true); err != nil {
+		file, err := root.Open(child)
+		if err != nil {
+			return err
+		}
+		err = p.extractFile(ctx, file, true)
+		file.Close()
+		if err != nil {
 			return err
 		}
 	}
@@ -239,16 +258,16 @@ func (p *Plan) extract(ctx context.Context, filename string, nested bool) error 
 	return nil
 }
 
-func unzipFile(entry *zip.File, dst string, buf []byte) error {
+func unzipFile(root *os.Root, entry *zip.File, dst string, buf []byte) error {
 	r, err := entry.Open()
 	if err != nil {
 		return err
 	}
 	defer r.Close()
-	if err := os.MkdirAll(filepath.Dir(dst), 0755); err != nil {
+	if err := root.MkdirAll(filepath.Dir(dst), 0755); err != nil {
 		return err
 	}
-	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0644)
+	out, err := root.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0644)
 	if err != nil {
 		return err
 	}

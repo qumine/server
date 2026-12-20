@@ -173,7 +173,7 @@ func run(ctx context.Context, opts Options) (int, error) {
 	}
 	logs := console.NewBuffer(10000)
 	con := console.New(logs)
-	backups := &backup.Manager{DataDir: paths.Data, Console: con, UserAgent: opts.UserAgent, Log: log}
+	backups := &backup.Manager{DataDir: paths.Data, OriginFile: filepath.Join(runtimev1.AgentTokenDir, "backup-origin"), Console: con, UserAgent: opts.UserAgent, Log: log}
 
 	// Liveness must answer while addons download, and the API serves until
 	// the server exited, also after a stop request.
