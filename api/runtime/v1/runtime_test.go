@@ -81,6 +81,7 @@ func TestWire(t *testing.T) {
 				ProxyProtocol: ProxyProtocolNone,
 			},
 		}},
+		{"modpack-server-zip.json", Modpack{Format: ModpackServerZip, File: "pack.zip", Checksum: "sha256:" + strings.Repeat("a", 64)}},
 		{"bootstrap-new-world.json", Bootstrap{NewWorld: &NewWorld{}}},
 		{"bootstrap-archive.json", Bootstrap{Archive: &Archive{
 			URL: "https://bucket.example.com/world.tar.zst?X-Amz-Signature=abc", Checksum: "sha256:" + strings.Repeat("c", 64)}}},

@@ -54,6 +54,9 @@ const (
 	// JobDir holds the request of a one-shot agent Job (see agent/v1).
 	JobDir = "/etc/qumine/job"
 
+	EnvPackImports = "QUMINE_PACK_IMPORTS"
+	PackImports    = "/imports"
+
 	EnvConfig          = "QUMINE_CONFIG"
 	EnvAccess          = "QUMINE_ACCESS"
 	EnvData            = "QUMINE_DATA"
@@ -202,7 +205,7 @@ type ServerConfig struct {
 	Game         Game       `json:"game"`
 	Properties   []Property `json:"properties,omitempty"`
 	Addons       []Addon    `json:"addons,omitempty"`
-	// Modpack is a Modrinth modpack the runtime installs, on Fabric, Quilt, Forge and
+	// Modpack is a Java modpack the runtime installs, on Fabric, Quilt, Forge and
 	// NeoForge only.
 	Modpack *Modpack `json:"modpack,omitempty"`
 	// BedrockPacks are checked and activated in order for this Bedrock world.
@@ -316,10 +319,16 @@ type BedrockPack struct {
 	Checksum string `json:"checksum"`
 }
 
-// Modpack is a Modrinth modpack (.mrpack) file, verified by checksum.
+const ModpackServerZip = "ServerZip"
+
+// Modpack pins one Java modpack. An omitted format selects Modrinth.
 type Modpack struct {
-	URL string `json:"url"`
-	// Checksum is "<algorithm>:<hex>" (sha256 or sha512) of the .mrpack.
+	Format string `json:"format,omitempty"`
+	URL    string `json:"url,omitempty"`
+	// File is a ZIP name in the read-only imports directory.
+	File string `json:"file,omitempty"`
+
+	// Checksum is "<algorithm>:<hex>" (sha256 or sha512) of the entire archive.
 	Checksum string `json:"checksum"`
 	// Exclude are path.Match patterns of paths, relative to the data
 	// directory, not to install.

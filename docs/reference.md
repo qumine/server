@@ -127,7 +127,7 @@ go run ./cmd/qumine-agent check --config config.json --versions charts/server/ve
 
 A successful check prints JSON with the selected runtime, pack information when applicable and `worldChecked`. A failure exits nonzero with the reason. The check does not start Minecraft, install the game or write into the world. Supply a data directory to check the world format, known Java data version, mod destinations, available space and existing Bedrock pack activations. Legacy worlds without a recorded Java data version cannot establish a downgrade on their own.
 
-A volume-free Helm or operator check downloads and verifies the candidate pack. For a Modrinth pack it checks the index, loader, game, paths and addon conflicts. It requests the first byte from each distinct required server file, trying alternate sources if needed. Startup verifies the full file digests before replacing mods. The Bedrock check reads the selected manifests and archive contents. A check cannot predict mod code behavior or a successful player login.
+A Helm or operator check verifies the candidate pack without mounting the world. A local server ZIP uses a separate read-only import mount. For a Modrinth pack it checks the index, loader, game, paths and addon conflicts. It requests the first byte from each distinct required server file, trying alternate sources if needed. Startup verifies the full file digests before replacing mods. For a server ZIP, the check reads the selected entries and checks for path and addon conflicts. The Bedrock check reads the selected manifests and archive contents. A check cannot predict mod code behavior or a successful player login.
 
 On a standalone installation the game Pod prepares the world. The operator can first check an additional selection with a volume-free Job. The Job has no world claim, server token or object-store request. `check --prepare-runtime` additionally prepares an upstream release with its installer and reports the installation digest. It requires EULA acceptance in the config and the corresponding shared image. See [candidate checks and locks](compatibility.md#keep-restarts-reproducible).
 
@@ -149,9 +149,34 @@ Install individual mods as `addons` of kind `Mod`, or `spec.addons` on a Minecra
 
 A server takes at most 128 individual addons. A larger set of mods belongs in a modpack.
 
+### Pack destinations
+
+Both pack formats require real directories for managed files, overrides, their saved originals and the pack cache. A relative symlink in a parent directory could otherwise redirect a write or removal into a saved world. The agent checks new and previously managed paths before applying changes, including on restart and removal. A conflict stops startup with `ModpackConflict`. Back up the stopped volume and inspect the reported path before replacing a link with a real directory. A check without the world volume can validate only the archive and configuration.
+
+### Server ZIP files
+
+The standalone chart and agent accept a [self-contained server ZIP](helm.md#bring-your-own-server-zip) for Fabric, Quilt, Forge or NeoForge. Set `server.software.loaderVersion` explicitly. When present, a ServerPackCreator manifest must agree with the selected game, loader family and exact version. Other server ZIPs may carry no version metadata. The check cannot confirm that every mod works with the selected versions.
+
+For a standalone container, mount the directory holding the pack read-only at `/imports` or set `QUMINE_PACK_IMPORTS` to its mount point. This example shows the `server.modpack` object in the runtime JSON.
+
+```json
+{
+  "format": "ServerZip",
+  "file": "server.zip",
+  "checksum": "sha256:<64 lowercase hex digits>",
+  "exclude": ["mods/optional-*.jar"]
+}
+```
+
+Supply exactly one filename without directory components or an HTTPS `url`. The agent verifies a private copy against the SHA-256 or SHA-512 checksum. It accepts one ZIP inside an outer archive containing only that ZIP and optional top-level `.txt` or `.md` files. It removes a single enclosing directory before applying exclusions. A server ZIP must supply at least one nonempty mod JAR after exclusions.
+
+- JARs under `mods/` become managed files. QuMine computes SHA-512 for each, refuses to overwrite conflicting mods and repairs missing files from the cache or the pinned ZIP.
+- Other files under `mods/`, `config/`, `defaultconfigs/`, `kubejs/`, `scripts/`, `global_packs/`, `openloader/`, `patchouli_books/`, `resources/`, `crafttweaker/`, `structures/`, `resourcepacks/`, `datapacks/`, `local/`, `world/datapacks/` and `world/serverconfig/` use the override rules below. Edits survive upgrades. Install only trusted packs because mods can execute bundled scripts.
+- Other paths are ignored, including root launchers, runtime libraries, agent state and saved terrain. The agent rejects unsafe paths, symlinks, duplicate destinations and client manifests. It checks the selected entries before installing files. Server ZIPs allow up to 8 GiB of selected uncompressed content and up to 255 bytes per installed filename or directory component. A wrapped pack can temporarily need 4 GiB in `/tmp` for both ZIPs.
+
 ### The modpack
 
-Use [`modpack` in standalone Helm](helm.md#modrinth-modpacks) or `spec.modpack` on a MinecraftServer. Supply one HTTPS `.mrpack` URL, its `sha256:` or `sha512:` checksum and optional `exclude` patterns. Patterns use Go `path.Match` against paths relative to the data directory. A directory match also excludes its children. The checksum pins the index, which supplies a SHA-512 digest per file.
+For Modrinth, omit `format` or set it to `Modrinth`. Use [`modpack` in standalone Helm](helm.md#modrinth-modpacks) or `spec.modpack` on a MinecraftServer. Supply one HTTPS `.mrpack` URL, its `sha256:` or `sha512:` checksum and optional `exclude` patterns. Patterns use Go `path.Match` against paths relative to the data directory. A directory match also excludes its children. The checksum pins the index, which supplies a SHA-512 digest per file.
 
 1. **Verify the selection.** The agent checks a new archive in private temporary storage. The index must name the exact game and one exact loader pin, including any build suffix. Supported keys are `fabric-loader`, `quilt-loader`, `forge` and `neoforge`. A mismatch stops the start with `ModpackIncompatible`. The agent rechecks older installation records that omit the loader pin.
 2. **Reuse a matching install.** If the checksum, exclusions, software and loader pin match, the agent checks recorded file sizes and timestamps and hashes changed files. It repairs missing indexed files from the cache or their original URLs. It preserves edits to overrides. A changed mod blocks startup.
@@ -195,10 +220,11 @@ To update the pack, change `url` and `checksum`; to remove it, delete `modpack`.
 
 | Limit | Value |
 |---|---|
-| The `.mrpack` download | 1 GiB |
+| Modrinth archive | 1 GiB |
+| Server ZIP | 2 GiB each for the supplied archive and optional inner ZIP |
 | Its zip directory | 150 000 entries, 32 MiB |
 | The index (`modrinth.index.json`) | 8 MiB |
-| Files in the index | 5000 |
+| Indexed files or bundled mod JARs | 5000 |
 | One file | 1 GiB, and its declared `fileSize` |
 | Download URLs of one file | 1 to 8, https, 2048 characters each, no credentials |
 | Override entries | 100 000 |

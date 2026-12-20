@@ -1,3 +1,4 @@
+{{- $importClaim := (default dict .Values.packImport).existingClaim }}
 {{- $pin := index (.Files.Get "versions.json" | fromJson) (printf "%s:%s" (lower .Values.software) (toString .Values.version)) }}
 {{- if and .Release.IsUpgrade (or (not $pin) .Values.modpack .Values.bedrockPacks .Values.runtimeLock .Values.loaderVersion .Values.build) }}
 {{- $cm := include (print $.Template.BasePath "/config.yaml") . | fromYaml }}
@@ -5,7 +6,7 @@
 {{- $old := lookup "v1" "ConfigMap" .Release.Namespace $cm.metadata.name }}
 {{- $set := lookup "apps/v1" "StatefulSet" .Release.Namespace $cm.metadata.name }}
 {{- $image := include "qumine-server.image" . }}
-{{- if or (not $old) (not $set) (ne (index $old.data "config.json") $config) (ne (index $set.spec.template.spec.containers 0).image $image) }}
+{{- if or $importClaim (not $old) (not $set) (ne (index $old.data "config.json") $config) (ne (index $set.spec.template.spec.containers 0).image $image) }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -65,11 +66,20 @@ spec:
             drop: [ALL]
         resources:
           requests: {cpu: 100m, memory: 128Mi}
-          limits: {memory: 512Mi, ephemeral-storage: 2Gi}
+          limits: {memory: 512Mi, ephemeral-storage: {{ ternary "5Gi" "2Gi" (eq (default dict .Values.modpack).format "ServerZip") }}}
         volumeMounts:
+        {{- with $importClaim }}
+        - {name: imports, mountPath: /imports, readOnly: true}
+        {{- end }}
         - {name: config, mountPath: /etc/qumine/config, readOnly: true}
         - {name: tmp, mountPath: /tmp}
       volumes:
+      {{- with $importClaim }}
+      - name: imports
+        persistentVolumeClaim:
+          claimName: {{ . | quote }}
+          readOnly: true
+      {{- end }}
       - name: config
         configMap:
           name: {{ .Release.Name }}-check

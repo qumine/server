@@ -9,7 +9,7 @@ Keep a single values file for each release. Start with the [quickstart](quicksta
 | The original Java server | Vanilla |
 | Bukkit or Paper plugins | Paper, Purpur or Leaf |
 | Region-based scheduling | Folia, with plugins that explicitly support it |
-| Java mods or a Modrinth pack | The exact Fabric, Quilt, Forge or NeoForge loader required by the pack |
+| Java mods, a Modrinth pack or a server ZIP | The exact Fabric, Quilt, Forge or NeoForge loader required by the pack |
 | A native Bedrock world | [Bedrock Dedicated Server](bedrock.md) |
 | A Rust server for Java clients | Pumpkin on a new volume |
 
@@ -44,7 +44,7 @@ addons:
 
 The agent verifies the download before installing it as `plugins/ExamplePlugin.jar`. Choose a name distinct from any files you manage manually. Only install code from sources you trust. Helm values and rendered chart configuration are not secret storage.
 
-For a loader-based server, use `kind: Mod` and a compatible JAR. For a collection of mods, see [Modrinth modpacks](helm.md#modrinth-modpacks). Bedrock uses [resource and behavior packs](bedrock.md#add-resource-and-behavior-packs).
+For a loader-based server, use `kind: Mod` and a compatible JAR. For a collection of mods, see [Modrinth modpacks](helm.md#modrinth-modpacks) or [bring your own server ZIP](helm.md#bring-your-own-server-zip). Bedrock uses [resource and behavior packs](bedrock.md#add-resource-and-behavior-packs).
 
 ## Apply your changes
 

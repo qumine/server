@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -90,6 +91,49 @@ func TestHelmConfig(t *testing.T) {
 	if err != nil || !bytes.Contains(hook, []byte("kind: Job")) || !bytes.Contains(hook, []byte(sum)) || bytes.Contains(hook, []byte("persistentVolumeClaim:")) {
 		t.Fatalf("expected a volume-free check for the candidate: %v %s", err, hook)
 	}
+	// --reuse-values can supply the previous chart's defaults, which
+	// lack packImport entirely. Null removes that key during coalescing.
+	if out, err := exec.Command(helm, "template", "test", "../charts/server", "--is-upgrade", "--kube-version", "1.35.0",
+		"--set", "eulaAccepted=true,software=Fabric,loaderVersion=0.20.1,version=1.21.1,packImport=null").CombinedOutput(); err != nil || !bytes.Contains(out, []byte("kind: Job")) || bytes.Contains(out, []byte("mountPath: /imports")) {
+		t.Fatalf("upgrade without packImport: %v\n%s", err, out)
+	}
+	t.Run("server ZIP", func(t *testing.T) {
+		opts := []string{"--set", "eulaAccepted=true,software=Forge,version=1.20.1,modpack.format=ServerZip", "--set-string", "modpack.checksum=" + sum, "--set-string", "loaderVersion=47.4.28"}
+		zipArgs := append(slices.Clone(opts), "--set", "modpack.file=server.zip,packImport.existingClaim=pack-input,storage.existingClaim=world-claim")
+		out, err := render(zipArgs...)
+		if err != nil {
+			t.Fatal(err, string(out))
+		}
+		var configMap struct{ Data map[string]string }
+		if err := yaml.Unmarshal(out, &configMap); err != nil {
+			t.Fatal(err)
+		}
+		file := filepath.Join(t.TempDir(), "config.json")
+		if err := os.WriteFile(file, []byte(configMap.Data["config.json"]), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := LoadConfig(file)
+		if err != nil || cfg.Server.Modpack == nil || cfg.Server.Modpack.File != "server.zip" || cfg.Server.Modpack.Format != "ServerZip" || cfg.Server.Software.LoaderVersion != "47.4.28" {
+			t.Fatalf("wrong server ZIP config: %+v %v", cfg, err)
+		}
+		all, err := exec.Command(helm, append([]string{"template", "test", "../charts/server", "--is-upgrade", "--kube-version", "1.35.0"}, zipArgs...)...).CombinedOutput()
+		if err != nil || bytes.Count(all, []byte("mountPath: /imports, readOnly: true")) != 2 || bytes.Count(all, []byte(`claimName: "pack-input"`)) != 2 || bytes.Count(all, []byte("claimName: world-claim")) != 1 {
+			t.Fatalf("expected read-only imports for preflight and startup, world only for startup: %v %s", err, all)
+		}
+		// Helm's regex quantifiers count runes. The import name limit is bytes.
+		fullName := strings.Repeat("é", 125) + "a.zip"
+		if _, err := render(append(zipArgs, "--set-string", "modpack.file="+fullName)...); err != nil {
+			t.Fatal(err)
+		}
+		for _, bad := range []string{"loaderVersion=", "modpack.file=x" + fullName, "modpack.file=../outside.zip", "modpack.url=https://example.org/server.zip", "packImport.existingClaim=world-claim", "packImport.existingClaim=", "modpack.format=Modrinth"} {
+			if _, err := render(append(zipArgs, "--set-string", bad)...); err == nil {
+				t.Errorf("accepted %s", bad)
+			}
+		}
+		if _, err := render(append(opts, "--set-string", "modpack.url=https://example.org/server.zip")...); err != nil {
+			t.Fatal(err)
+		}
+	})
 	native, err := render("--set", "eulaAccepted=true", "--set", "software=Bedrock", "--set-string", "version=1.26.71.1", "--set-string", "bedrockPacks[0].url=https://example.com/pack.mcpack", "--set-string", "bedrockPacks[0].checksum="+sum)
 	if err != nil || !bytes.Contains(native, []byte("bedrockPacks")) || !bytes.Contains(native, []byte(sum)) {
 		t.Fatalf("Bedrock config: %v %s", err, native)

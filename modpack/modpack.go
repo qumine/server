@@ -1,9 +1,6 @@
-// Package modpack installs a Modrinth modpack (.mrpack): the server files
-// its index lists, each verified by the SHA-512 the index gives, then its
-// overrides/ and server-overrides/. Like addons, it records what it
-// installed in .qumine/modpack.json and only replaces or removes files it
-// installed and that are unchanged since, except that an override
-// replaces a file the runtime did not install after saving a copy.
+// Package modpack installs Modrinth packs and self-contained server ZIPs.
+// It journals ownership in .qumine/modpack.json and only replaces or removes
+// unchanged managed files. Overrides save an original before replacing it.
 package modpack
 
 import (
@@ -39,8 +36,9 @@ const (
 	stateFile = "modpack.json"
 	// replacedDir keeps the files overrides replaced, by pack.
 	replacedDir = datadir.StateDir + "/modpack-replaced"
-	// maxPackBytes caps the .mrpack download.
-	maxPackBytes = 1 << 30
+	// Server ZIPs bundle the mods that a Modrinth index lists remotely.
+	maxPackBytes      = 1 << 30
+	maxServerZipBytes = 2 << 30
 	// parallel downloads.
 	parallel = 4
 )
@@ -156,6 +154,8 @@ type Plan struct {
 	files         []mrpack.File
 	overrides     []override
 	archive       *os.File
+	embedded      map[string]*zip.File // mod JARs supplied by a server ZIP
+	identity      string
 }
 
 func (p *Plan) Close() {
@@ -176,13 +176,20 @@ func (s *Syncer) Check(ctx context.Context, spec *runtimev1.Modpack, sw Software
 		return nil, &Error{Reason: agentv1.ReasonModpackInvalid, Err: err}
 	}
 	exclude := slices.Compact(slices.Sorted(slices.Values(spec.Exclude)))
-	p := &Plan{sw: sw, sum: sum, exclude: exclude}
+	p := &Plan{sw: sw, sum: sum, exclude: exclude, identity: sum.String()}
+	serverZip := spec.Format == runtimev1.ModpackServerZip
+	if serverZip {
+		if !sw.Type.ModLoader() || !runtimev1.ValidPin(sw.LoaderVersion) {
+			return nil, modpackError(agentv1.ReasonModpackIncompatible, "", "server ZIPs need an exact loader version")
+		}
+		p.identity = "serverzip:v2:" + sw.LoaderVersion + ":" + sum.String()
+	}
 	if s.Dir != nil && !datadir.Exists(path.Join(s.Dir.Path, datadir.Restoring)) {
 		var st state
 		if err := s.Dir.LoadState(stateFile, &st); err != nil {
 			return nil, err
 		}
-		if st.Pack == sum.String() && st.Software == sw.key() && st.LoaderVersion != "" {
+		if st.Pack == p.identity && st.Software == sw.key() && st.LoaderVersion != "" {
 			if err := p.requireLoader(st.LoaderVersion); err != nil {
 				return nil, err
 			}
@@ -194,18 +201,30 @@ func (s *Syncer) Check(ctx context.Context, spec *runtimev1.Modpack, sw Software
 				}
 				p.Name, p.VersionID, p.Cached = st.Name, st.VersionID, true
 				p.ServerFiles, p.Overrides = len(st.Files), len(st.Overrides)
-				return p, nil
+				if !serverZip || !s.needsArchive(st.Files) {
+					return p, nil
+				}
+				// Reopen the archive for missing JARs only. This is still a
+				// cached install, so deleted overrides must stay deleted.
 			}
 		}
 	}
 	// Keep the checked archive off the game volume. A bootstrap may
 	// still need to populate it, and the first launch must see it empty.
 	var name string
-	err = fetch.Retry(ctx, 3, func() error {
-		var err error
-		name, _, err = s.Downloader.FetchFile(ctx, spec.URL, os.TempDir(), sum, maxPackBytes)
-		return err
-	})
+	if serverZip && spec.File != "" {
+		name, err = importArchive(spec.File, sum)
+	} else {
+		limit := int64(maxPackBytes)
+		if serverZip {
+			limit = maxServerZipBytes
+		}
+		err = fetch.Retry(ctx, 3, func() error {
+			var err error
+			name, _, err = s.Downloader.FetchFile(ctx, spec.URL, os.TempDir(), sum, limit)
+			return err
+		})
+	}
 	if err != nil {
 		return nil, downloadError(err, "")
 	}
@@ -215,17 +234,20 @@ func (s *Syncer) Check(ctx context.Context, spec *runtimev1.Modpack, sw Software
 		return nil, err
 	}
 	p.archive = f
-	if err := p.read(owned, s.log()); err != nil {
+	if err := p.read(ctx, serverZip, owned, s.log()); err != nil {
 		p.Close()
 		return nil, err
 	}
 	return p, nil
 }
 
-func (p *Plan) read(owned func(string) bool, log *slog.Logger) error {
+func (p *Plan) read(ctx context.Context, serverZip bool, owned func(string) bool, log *slog.Logger) error {
 	fi, err := p.archive.Stat()
 	if err != nil {
 		return err
+	}
+	if serverZip {
+		return p.readServerZip(ctx, p.archive, fi.Size(), owned)
 	}
 	pack, err := mrpack.Open(p.archive, fi.Size())
 	if err != nil {
@@ -279,7 +301,7 @@ func (p *Plan) read(owned func(string) bool, log *slog.Logger) error {
 // fastPath checks an applied pack's files by size and modification time,
 // hashing only those that differ, and restores missing ones. Overrides
 // are never restored.
-func (s *Syncer) fastPath(ctx context.Context, st *state) error {
+func (s *Syncer) fastPath(ctx context.Context, st *state, p *Plan) error {
 	root := s.Dir.Root()
 	dirty := false
 	for i, rec := range st.Files {
@@ -291,7 +313,7 @@ func (s *Syncer) fastPath(ctx context.Context, st *state) error {
 		switch {
 		case errors.Is(err, fs.ErrNotExist):
 			s.log().Info("restoring a missing modpack file", "path", rec.Path)
-			if err := s.fetch(ctx, rec.Path, rec.URLs, sum, rec.Size); err != nil {
+			if err := s.stageFile(ctx, p, rec.Path, rec.URLs, sum, rec.Size); err != nil {
 				return err
 			}
 			fi, err := s.install(rec.Path, sum, nil)
@@ -336,10 +358,86 @@ type override struct {
 	f   *zip.File
 }
 
+// os.Root confines writes to the volume, but a relative link can still
+// redirect a pack path into the world or agent state. Require real parents
+// so paths used for ownership and cleanup identify the same destinations.
+func (s *Syncer) checkDir(dir string) error {
+	if dir == "." {
+		return nil
+	}
+	if !fs.ValidPath(dir) {
+		return modpackError(agentv1.ReasonModpackConflict, dir, "invalid pack directory")
+	}
+	if err := s.checkDir(path.Dir(dir)); err != nil {
+		return err
+	}
+	fi, err := s.Dir.Root().Lstat(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return &Error{Reason: agentv1.ReasonModpackConflict, Path: dir, Err: err}
+	}
+	if !fi.IsDir() {
+		return modpackError(agentv1.ReasonModpackConflict, dir, "expected a directory without symbolic links")
+	}
+	return nil
+}
+
+// Check both the proposed files and the journal before making any changes.
+// A dropped or missing file can also cause a removal or repair on this run.
+func (s *Syncer) checkDestinations(st *state, p *Plan) error {
+	if p == nil && st.empty() {
+		return nil
+	}
+	if err := s.checkDir(cacheDir); err != nil {
+		return err
+	}
+	check := func(name string) error {
+		if mrpack.CheckPath(name) != nil || mrpack.Reserved(name) {
+			return modpackError(agentv1.ReasonModpackConflict, name, "invalid managed path")
+		}
+		return s.checkDir(path.Dir(name))
+	}
+	for _, r := range st.Files {
+		if err := check(r.Path); err != nil {
+			return err
+		}
+	}
+	for _, r := range st.Overrides {
+		if err := check(r.Path); err != nil {
+			return err
+		}
+	}
+	if p == nil || p.Cached {
+		return nil
+	}
+	for _, f := range p.files {
+		if err := check(f.Path); err != nil {
+			return err
+		}
+	}
+	saveDir := p.saveDir()
+	for _, o := range p.overrides {
+		if err := check(o.rel); err != nil {
+			return err
+		}
+		if err := s.checkDir(path.Join(saveDir, path.Dir(o.rel))); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (p *Plan) saveDir() string { return path.Join(replacedDir, hex.EncodeToString(p.sum.Sum[:6])) }
+
 // Apply commits the checked plan. A nil plan removes the previous pack.
 func (s *Syncer) Apply(ctx context.Context, p *Plan) error {
 	st := new(state)
 	if err := s.Dir.LoadState(stateFile, st); err != nil {
+		return err
+	}
+	if err := s.checkDestinations(st, p); err != nil {
 		return err
 	}
 	if p == nil {
@@ -349,16 +447,16 @@ func (s *Syncer) Apply(ctx context.Context, p *Plan) error {
 		return s.uninstall(ctx, st)
 	}
 	if p.Cached {
-		if st.Pack != p.sum.String() || st.Software != p.sw.key() || st.LoaderVersion != p.sw.LoaderVersion || !slices.Equal(st.Exclude, p.exclude) {
+		if st.Pack != p.identity || st.Software != p.sw.key() || st.LoaderVersion != p.sw.LoaderVersion || !slices.Equal(st.Exclude, p.exclude) {
 			return modpackError(agentv1.ReasonModpackConflict, "", "the installed pack changed during preparation")
 		}
-		return s.fastPath(ctx, st)
+		return s.fastPath(ctx, st, p)
 	}
 	if p.archive == nil {
 		return errors.New("modpack plan is closed")
 	}
 	files, overrides := p.files, p.overrides
-	sum, exclude, sw := p.sum, p.exclude, p.sw
+	exclude, sw := p.exclude, p.sw
 	overrideBytes, err := s.checkSpace(st, files, overrides)
 	if err != nil {
 		return err
@@ -390,10 +488,10 @@ func (s *Syncer) Apply(ctx context.Context, p *Plan) error {
 		entries = append(entries, staged{o.rel, tmp, digest})
 		overrideBytes -= n
 	}
-	if err := s.installFiles(ctx, st, files); err != nil {
+	if err := s.installFiles(ctx, st, p); err != nil {
 		return err
 	}
-	saveDir := path.Join(replacedDir, hex.EncodeToString(sum.Sum[:6]))
+	saveDir := p.saveDir()
 	for _, e := range entries {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -422,7 +520,7 @@ func (s *Syncer) Apply(ctx context.Context, p *Plan) error {
 		return err
 	}
 
-	st.Pack, st.Exclude, st.Software = sum.String(), exclude, sw.key()
+	st.Pack, st.Exclude, st.Software = p.identity, exclude, sw.key()
 	st.Name, st.VersionID, st.LoaderVersion = p.Name, p.VersionID, sw.LoaderVersion
 	if err := s.Dir.SaveState(stateFile, st); err != nil {
 		return err
@@ -543,6 +641,15 @@ admit:
 // the whole pack twice. Run it in a volume-free upgrade Job. A normal
 // startup uses its local files and only fetches missing content.
 func (s *Syncer) CheckSources(ctx context.Context, p *Plan) error {
+	var st state
+	if s.Dir != nil {
+		if err := s.Dir.LoadState(stateFile, &st); err != nil {
+			return err
+		}
+		if err := s.checkDestinations(&st, p); err != nil {
+			return err
+		}
+	}
 	if p == nil || p.Cached {
 		return nil
 	}
@@ -552,10 +659,6 @@ func (s *Syncer) CheckSources(ctx context.Context, p *Plan) error {
 			need = append(need, pending{f: f})
 		}
 	} else {
-		var st state
-		if err := s.Dir.LoadState(stateFile, &st); err != nil {
-			return err
-		}
 		if _, err := s.checkSpace(&st, p.files, p.overrides); err != nil {
 			return err
 		}
@@ -564,6 +667,10 @@ func (s *Syncer) CheckSources(ctx context.Context, p *Plan) error {
 		if err != nil {
 			return err
 		}
+	}
+	if p.embedded != nil {
+		// The archive check already streamed and verified these entries.
+		return nil
 	}
 	return forDownloads(ctx, need, func(in pending) error {
 		if s.Dir != nil {
@@ -650,12 +757,14 @@ func (s *Syncer) checkpoint(st *state) error {
 	return s.Dir.WriteFile(datadir.StateDir+"/"+stateFile, append(data, '\n'), 0o644)
 }
 
-func (s *Syncer) installFiles(ctx context.Context, st *state, files []mrpack.File) error {
-	need, err := s.requiredFiles(st, files)
+func (s *Syncer) installFiles(ctx context.Context, st *state, p *Plan) error {
+	need, err := s.requiredFiles(st, p.files)
 	if err != nil {
 		return err
 	}
-	if err := forDownloads(ctx, need, func(in pending) error { return s.fetch(ctx, in.f.Path, in.f.Downloads, in.sum, in.f.Size) }); err != nil {
+	if err := forDownloads(ctx, need, func(in pending) error {
+		return s.stageFile(ctx, p, in.f.Path, in.f.Downloads, in.sum, in.f.Size)
+	}); err != nil {
 		return err
 	}
 
@@ -747,15 +856,20 @@ func downloadError(err error, p string) error {
 	return &Error{Reason: reason, Path: p, Err: err}
 }
 
-// fetch puts a file's content into the cache, trying its URLs in order,
-// each capped at the size the index declares.
-func (s *Syncer) fetch(ctx context.Context, p string, urls []string, sum fetch.Checksum, size int64) error {
+// stageFile verifies the cache before reading a bundled JAR or trying mirrors.
+func (s *Syncer) stageFile(ctx context.Context, plan *Plan, p string, urls []string, sum fetch.Checksum, size int64) error {
 	cached := s.cachePath(sum)
 	root := s.Dir.Root()
+	if err := s.checkDir(cacheDir); err != nil {
+		return err
+	}
 	if ok, _ := verify(root, cached, sum); ok {
 		return nil
 	}
 	_ = s.Dir.Update(func() error { return root.Remove(cached) })
+	if zf := plan.embedded[p]; zf != nil {
+		return s.stageJar(ctx, zf, sum)
+	}
 	var errs []error
 	for _, u := range urls {
 		var name string
@@ -803,6 +917,9 @@ func (s *Syncer) fetch(ctx context.Context, p string, urls []string, sum fetch.C
 // runtime's own one replaced only while unchanged (nil: p was absent).
 func (s *Syncer) install(p string, sum fetch.Checksum, unchanged func() bool) (fs.FileInfo, error) {
 	root := s.Dir.Root()
+	if err := s.checkDir(path.Dir(p)); err != nil {
+		return nil, err
+	}
 	tmp, err := s.tempOf(s.cachePath(sum), p)
 	if err != nil {
 		return nil, fmt.Errorf("installing %s: %w", p, err)
@@ -810,6 +927,9 @@ func (s *Syncer) install(p string, sum fetch.Checksum, unchanged func() bool) (f
 	defer func() { _ = root.Remove(tmp) }()
 	var fi fs.FileInfo
 	err = s.Dir.Update(func() error {
+		if err := s.checkDir(path.Dir(p)); err != nil {
+			return err
+		}
 		if err := s.place(tmp, p, unchanged, func() bool {
 			ok, _ := verify(root, p, sum)
 			return ok
@@ -858,7 +978,7 @@ func exists(root *os.Root, p string) bool {
 // relative to the data directory.
 func (s *Syncer) tempOf(src, dst string) (string, error) {
 	root := s.Dir.Root()
-	f, name, err := s.Dir.CreateTemp(path.Dir(dst), "."+path.Base(dst)+".tmp-")
+	f, name, err := s.Dir.CreateTemp(path.Dir(dst), ".modpack-")
 	if err != nil {
 		return "", err
 	}
@@ -890,6 +1010,9 @@ func (s *Syncer) tempOf(src, dst string) (string, error) {
 }
 
 func (s *Syncer) placeOverride(st *state, rel, tmp string, sum []byte, saveDir string, buf []byte) (bool, error) {
+	if err := s.checkDir(path.Dir(rel)); err != nil {
+		return false, err
+	}
 	root := s.Dir.Root()
 	sha := hex.EncodeToString(sum)
 	recordNew := func() (bool, error) {
@@ -947,6 +1070,9 @@ func (s *Syncer) placeOverride(st *state, rel, tmp string, sum []byte, saveDir s
 	// Not the runtime's, such as a configuration a mod wrote on an
 	// earlier start: replaced, after a copy is put aside.
 	saved := path.Join(saveDir, rel)
+	if err := s.checkDir(path.Dir(saved)); err != nil {
+		return false, err
+	}
 	if err := root.MkdirAll(path.Dir(saved), 0o755); err != nil {
 		return false, err
 	}
@@ -972,7 +1098,10 @@ func (s *Syncer) extract(o override, limit int64, buf []byte) (string, []byte, i
 		return "", nil, 0, invalid(err)
 	}
 	defer rc.Close()
-	out, name, err := s.Dir.CreateTemp(path.Dir(o.rel), "."+path.Base(o.rel)+".tmp-")
+	if err := s.checkDir(path.Dir(o.rel)); err != nil {
+		return "", nil, 0, err
+	}
+	out, name, err := s.Dir.CreateTemp(path.Dir(o.rel), ".modpack-")
 	if err != nil {
 		return "", nil, 0, fmt.Errorf("installing %s: %w", o.rel, err)
 	}
@@ -1075,6 +1204,9 @@ func (s *Syncer) remove(ctx context.Context, st *state, keep map[string]bool) er
 
 func (s *Syncer) removeIfUnchanged(p string, unchanged func() bool) error {
 	return s.Dir.Update(func() error {
+		if err := s.checkDir(path.Dir(p)); err != nil {
+			return err
+		}
 		root := s.Dir.Root()
 		if !exists(root, p) {
 			return nil
@@ -1101,6 +1233,9 @@ func (s *Syncer) removeIfUnchanged(p string, unchanged func() bool) error {
 // temporary downloads.
 func (s *Syncer) pruneCache(keep map[string]bool) {
 	_ = s.Dir.Update(func() error {
+		if err := s.checkDir(cacheDir); err != nil {
+			return err
+		}
 		entries, err := fs.ReadDir(s.Dir.Root().FS(), cacheDir)
 		if err != nil {
 			return nil
@@ -1127,7 +1262,7 @@ var verify = func(root *os.Root, p string, sum fetch.Checksum) (bool, error) {
 }
 
 func verifyWithBuffer(root *os.Root, p string, sum fetch.Checksum, buf []byte) (bool, error) {
-	f, err := root.OpenFile(p, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	f, err := root.OpenFile(p, os.O_RDONLY|syscall.O_NONBLOCK|syscall.O_NOFOLLOW, 0)
 	if errors.Is(err, fs.ErrNotExist) {
 		return false, nil
 	}

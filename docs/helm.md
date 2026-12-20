@@ -84,6 +84,36 @@ helm upgrade --install modded oci://ghcr.io/qumine/charts/qumine-server \
 
 The Job checks compatibility and file availability. The server repeats validation at startup and checks the actual world, file conflicts, space and full hashes. A Helm rollback cannot undo changes to a saved world. Restore the matching data backup and values together if necessary. See [check an upgrade](reference.md#check-an-upgrade) for an optional read-only volume check.
 
+### Bring your own server ZIP
+
+Use a self-contained Java **server pack** such as the Server Files download attached to a CurseForge release. Open the ZIP first. It must already contain JARs under `mods/`, either at the root or inside one enclosing folder. A single inner server ZIP with an optional text or Markdown README also works. Use the outer filename and checksum. A CurseForge client export or a pack that needs an installer to download the mods will fail the check. QuMine does not run the supplied launch scripts or contact CurseForge to resolve files. No API key is needed.
+
+Choose the exact Minecraft version, loader family and `loaderVersion` from the pack author. If the ZIP contains a ServerPackCreator manifest, the agent checks these settings against it. Back up an existing world before changing mods. Check that the [pack destination directories](reference.md#pack-destinations) are real directories. Calculate the checksum over the **entire ZIP**.
+
+```sh
+shasum -a 256 server.zip
+```
+
+For a file you already downloaded, put `server.zip` at the root of a separate claim in the release namespace. The server and the upgrade Job both need read access as UID 10001, potentially on different nodes. Use storage that allows concurrent readers. Only the server mounts the world claim.
+
+```yaml
+software: Forge
+version: "1.20.1"
+loaderVersion: "47.4.28"
+modpack:
+  format: ServerZip
+  file: server.zip
+  checksum: "sha256:<64 lowercase hex digits>"
+packImport:
+  existingClaim: modpack-inputs
+```
+
+For a ZIP hosted on your own HTTPS server, replace `file` with `url: https://example.org/server.zip` and omit `packImport`. Use a direct file URL without credentials. Both sources support the same `modpack.exclude` path patterns as Modrinth.
+
+Use the [quickstart installation steps](quickstart.md#install-the-chart) with these values. The agent installs the [supported server directories](reference.md#server-zip-files), prepares the loader and launches Minecraft. Check the pack author's memory and world-generation settings separately. Root files such as `server.properties` and JVM arguments are ignored.
+
+To update, supply a new ZIP and checksum together. Keep the previous ZIP and a matching world backup. An unchanged restart reuses installed files. A missing mod may require the original ZIP after a restore. To remove the pack, clear both `modpack` and `packImport.existingClaim`.
+
 ### Bedrock and Pumpkin
 
 Use a **new volume** for either native runtime. QuMine does not convert worlds between Java, Bedrock and Pumpkin. Leave Java addons, access lists and JVM options unset. Use stopped-volume backups.
