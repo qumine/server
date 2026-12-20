@@ -25,6 +25,7 @@ import (
 	"math/big"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -246,6 +247,8 @@ func runImage(t *testing.T, key, image string) {
 			t.Fatalf("unexpected check result %s", report)
 		}
 	}
+	s3 := newHostS3(t)
+	opts = append(opts, "-e", "QUMINE_BACKUP_ORIGIN="+s3.origin())
 	srv := startServer(t, image, "qumine-smoke-"+sw, dir, dataDir, opts...)
 	took := srv.waitReady(5 * time.Minute)
 	t.Logf("%s ready after %s", sw, took.Round(time.Second))
@@ -298,7 +301,6 @@ func runImage(t *testing.T, key, image string) {
 	// Live backup through a fake S3 on the host. Folia has no save-all, so
 	// the agent must refuse to archive a world it cannot flush.
 	live := sw != "folia"
-	s3 := newHostS3(t)
 	breq := agentv1.BackupRequest{ID: "smoke-" + sw, Upload: agentv1.Upload{PartURLs: s3.partURLs(400), PartSize: 5 << 20, MaxBytes: 2 << 30}}
 	if code, body := srv.request("POST", "/v1/backups", breq); code != 202 {
 		t.Fatalf("backup %d %s", code, body)
@@ -432,6 +434,13 @@ func runJob(t *testing.T, image, dataDir, jobDir, outDir, caFile string, req age
 	if caFile != "" {
 		args = append(args, "-v", caFile+":/etc/qumine-test/ca.pem:ro", "-e", "SSL_CERT_FILE=/etc/qumine-test/ca.pem")
 	}
+	if req.Backup != nil {
+		origin, err := url.Parse(req.Backup.Upload.PartURLs[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		args = append(args, "-e", "QUMINE_BACKUP_ORIGIN="+origin.Scheme+"://"+origin.Host)
+	}
 	out, err := exec.Command("docker", append(args, image, "job")...).CombinedOutput()
 	resData, _ := os.ReadFile(filepath.Join(outDir, "termination-log"))
 	var res agentv1.JobResult
@@ -486,8 +495,10 @@ func newHostS3(t *testing.T) *hostS3 {
 	return &hostS3{fake: f, port: ln.Addr().(*net.TCPAddr).Port}
 }
 
+func (h *hostS3) origin() string { return fmt.Sprintf("http://host.docker.internal:%d", h.port) }
+
 func (h *hostS3) partURLs(n int) []string {
-	return h.fake.PartURLs(fmt.Sprintf("http://host.docker.internal:%d", h.port), n)
+	return h.fake.PartURLs(h.origin(), n)
 }
 
 // serveTLS serves data over https with a certificate for

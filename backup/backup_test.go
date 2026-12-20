@@ -1027,3 +1027,47 @@ func openDir(t *testing.T, path string) *datadir.Dir {
 	t.Cleanup(func() { d.Close() })
 	return d
 }
+
+func TestUploadDestinationPolicy(t *testing.T) {
+	t.Setenv("QUMINE_BACKUP_ORIGIN", "")
+	const signed = "https://storage.example/backup%2B1?partNumber=1&X-Amz-Signature=secret"
+	if dest, err := uploadDestination(signed); err != nil || dest.String() != signed {
+		t.Fatal("public presigned URL changed")
+	}
+	for _, raw := range []string{"http://storage.example/part", "https://storage.example:8080/part", "https://user@storage.example/part", "https://storage.example/part#fragment", "https://127.0.0.1/part", "https://[::ffff:10.0.0.1]/part", "https://[::1]/part"} {
+		if _, err := uploadDestination(raw); err == nil {
+			t.Errorf("accepted %s", raw)
+		}
+	}
+	// A DNS name may resolve to a private address after request validation.
+	resp, err := publicUploadClient().Get("https://127.0.0.1/")
+	if err == nil {
+		resp.Body.Close()
+		t.Fatal("loopback dial succeeded")
+	}
+	if !strings.Contains(err.Error(), "private upload destination") {
+		t.Fatalf("expected the dialer to reject loopback, got %v", err)
+	}
+	t.Setenv("QUMINE_BACKUP_ORIGIN", "http://store.test:9000")
+	if _, err := uploadDestination("http://store.test:9000/part"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := uploadDestination(signed); err == nil || strings.Contains(err.Error(), "secret") {
+		t.Fatal("origin restriction or URL redaction failed")
+	}
+}
+
+func TestLargePartRequiresSpooling(t *testing.T) {
+	up := agentv1.Upload{PartURLs: []string{"https://store.example/part"}, PartSize: agentv1.MaxPartSize, MaxBytes: 1 << 30}
+	if _, err := newUploader(t.Context(), nil, up, "", nil); err == nil {
+		t.Fatal("unbounded memory buffer")
+	}
+	u, err := newUploader(t.Context(), nil, up, t.TempDir(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer u.Abort()
+	if _, ok := u.part.(*fileBuffer); !ok {
+		t.Fatal("large part did not spool")
+	}
+}

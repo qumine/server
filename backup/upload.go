@@ -12,7 +12,6 @@ import (
 	"hash"
 	"io"
 	"net/http"
-	"net/url"
 	"os"
 	"time"
 
@@ -37,10 +36,16 @@ func validateUpload(up agentv1.Upload) error {
 	if up.MaxBytes <= 0 {
 		return errors.New("upload.maxBytes must be positive")
 	}
-	for i, u := range up.PartURLs {
-		pu, err := url.Parse(u)
-		if err != nil || (pu.Scheme != "https" && pu.Scheme != "http") || pu.Host == "" {
-			return fmt.Errorf("upload.partURLs[%d] is not an http(s) URL", i)
+	var origin string
+	for i, raw := range up.PartURLs {
+		dest, err := uploadDestination(raw)
+		if err != nil {
+			return fmt.Errorf("upload.partURLs[%d]: %w", i, err)
+		}
+		if i == 0 {
+			origin = dest.Host
+		} else if dest.Host != origin {
+			return errors.New("all upload parts must use one origin")
 		}
 	}
 	return nil
@@ -79,19 +84,29 @@ func newUploader(ctx context.Context, client *http.Client, up agentv1.Upload, sp
 		limit = byParts
 	}
 	if client == nil {
-		client = fetch.HTTPClient()
+		if os.Getenv("QUMINE_BACKUP_ORIGIN") != "" {
+			client = fetch.HTTPClient()
+		} else {
+			client = publicUploadClient()
+		}
 	}
 	noRedirects := *client
 	noRedirects.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	u := &uploader{ctx: ctx, client: &noRedirects, up: up, limit: limit, sha: sha256.New(), progress: progress}
-	if up.PartSize > maxMemoryPart && spoolDir != "" {
+	if up.PartSize <= 0 || up.PartSize > agentv1.MaxPartSize {
+		return nil, errors.New("invalid upload part size")
+	}
+	if up.PartSize > maxMemoryPart {
+		if spoolDir == "" {
+			return nil, errors.New("large upload parts require a spool directory")
+		}
 		fb, err := newFileBuffer(spoolDir)
 		if err != nil {
 			return nil, err
 		}
 		u.part = fb
 	} else {
-		u.part = &memBuffer{buf: make([]byte, 0, up.PartSize)}
+		u.part = &memBuffer{buf: make([]byte, 0, min(up.PartSize, maxMemoryPart))}
 	}
 	return u, nil
 }
@@ -181,7 +196,11 @@ func partTimeout(size int64) time.Duration {
 func (u *uploader) put(partURL string, body io.Reader, size int64) error {
 	ctx, cancel := context.WithTimeout(u.ctx, partTimeout(size))
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPut, partURL, body)
+	dest, err := uploadDestination(partURL)
+	if err != nil {
+		return err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPut, dest.String(), body)
 	if err != nil {
 		return fetch.StripURL(err)
 	}
