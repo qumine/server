@@ -24,7 +24,7 @@ export default defineConfig({
       sidebar: [
         { label: 'Start here', items: ['quickstart', 'helm', 'compatibility'] },
         { label: 'Build your world', items: ['customize', 'bedrock', 'worlds'] },
-        { label: 'Operations', items: ['operations', 'troubleshooting', 'mirror'] },
+        { label: 'Operations', items: ['operations', 'monitoring', 'troubleshooting', 'mirror'] },
         { label: 'Reference', items: ['reference', 'values', 'changelog'] },
         { label: 'Project', items: ['contributing', 'ci', 'releases', 'security'] },
       ].map(({ label, items }) => ({ label, items: items.map(docSlug) })),

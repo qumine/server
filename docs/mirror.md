@@ -2,6 +2,8 @@
 
 Use one private cache across independent worlds. A local installation cache still takes priority. The first request for a missing file downloads and verifies the pinned bytes. Simultaneous callers share the transfer. Later requests reuse the file, and the server agent checks the hash again.
 
+See [Logs and metrics](monitoring.md) for cache hits, transferred bytes and upstream failures.
+
 ## Install
 
 Run from the Server repository. Set `IMAGE` to a tag in your private registry and use the same Server revision as your runtime catalog. For repeatable deployments, install the image by its pushed digest.

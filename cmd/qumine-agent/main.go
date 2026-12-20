@@ -8,7 +8,6 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"log/slog"
 	"os"
 	"os/signal"
 	"runtime/debug"
@@ -19,6 +18,7 @@ import (
 	"github.com/qumine/server/agent"
 	"github.com/qumine/server/backup"
 	"github.com/qumine/server/config"
+	"github.com/qumine/server/internal/monitoring"
 )
 
 // version is the release, set at build time with -ldflags "-X main.version=...".
@@ -68,7 +68,11 @@ func run(args []string) int {
 	if len(args) > 0 && args[0] != "" && args[0][0] != '-' {
 		cmd, args = args[0], args[1:]
 	}
-	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: logLevel()})).With("component", "qumine-agent")
+	log, err := monitoring.Logger(os.Stderr, "qumine-agent")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 2
+	}
 	paths := config.PathsFromEnv()
 	listenDefault := fmt.Sprintf(":%d", runtimev1.AgentPort)
 
@@ -100,6 +104,7 @@ func run(args []string) int {
 		return agent.CheckJob(ctx, paths, *versions, *volume, *termination, userAgent, *prepare)
 	case "run":
 		fs := flag.NewFlagSet("run", flag.ContinueOnError)
+		metrics := fs.String("metrics-bind-address", "0", "private Prometheus listener (0 disables)")
 		listen := fs.String("listen-address", listenDefault, "address of the agent API")
 		if err := fs.Parse(args); err != nil {
 			return flagExit(err)
@@ -107,7 +112,7 @@ func run(args []string) int {
 		stop := make(chan os.Signal, 4)
 		signal.Notify(stop, syscall.SIGTERM, syscall.SIGINT)
 		defer signal.Stop(stop)
-		return agent.Run(context.Background(), agent.Options{Paths: paths, ListenAddr: *listen, UserAgent: userAgent, Log: log, Stop: stop})
+		return agent.Run(context.Background(), agent.Options{Paths: paths, ListenAddr: *listen, MetricsAddr: *metrics, UserAgent: userAgent, Log: log, Stop: stop})
 	case "serve":
 		fs := flag.NewFlagSet("serve", flag.ContinueOnError)
 		listen := fs.String("listen-address", listenDefault, "address of the agent API")
@@ -150,11 +155,4 @@ func flagExit(err error) int {
 		return 0
 	}
 	return 2
-}
-
-func logLevel() slog.Level {
-	if os.Getenv("QUMINE_DEBUG") != "" {
-		return slog.LevelDebug
-	}
-	return slog.LevelInfo
 }

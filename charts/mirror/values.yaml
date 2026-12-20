@@ -13,3 +13,16 @@ resources:
     memory: 64Mi
   limits:
     memory: 256Mi
+
+# Private Pod port only. Set port to 0 to disable the listener.
+metrics:
+  port: 9090
+  # Both selectors must match for a collector to scrape the mirror.
+  namespaceLabels:
+    kubernetes.io/metadata.name: monitoring
+  podLabels:
+    qumine.io/scrape: "true"
+podAnnotations: {}
+logging:
+  format: json
+  level: info

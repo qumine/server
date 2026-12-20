@@ -108,7 +108,9 @@ func (s *state) Running() bool {
 	return s.proc != nil && s.proc.Running() && !s.stopping
 }
 
-func (s *state) Status() agentv1.Status {
+// snapshot copies in-memory readings. Only authenticated status requests
+// need the access report, which can involve reading player files.
+func (s *state) snapshot() (agentv1.Status, accessReporter) {
 	s.mu.Lock()
 	st := agentv1.Status{State: agentv1.StateStopped}
 	if s.install.Phase != "" {
@@ -149,7 +151,12 @@ func (s *state) Status() agentv1.Status {
 		}
 	}
 	s.mu.Unlock()
-	st.DataUsedBytes = s.usage.get(s.dataDir)
+	return st, acc
+}
+
+func (s *state) Status() agentv1.Status {
+	st, acc := s.snapshot()
+	st.DataUsedBytes, _ = s.usage.sample(s.dataDir, true)
 	if acc != nil {
 		// Reads files, so without the lock.
 		st.Access = acc.Report()
@@ -228,7 +235,9 @@ type usageCache struct {
 
 const usageTTL = 5 * time.Minute
 
-func (u *usageCache) get(dir string) int64 {
+// Scrapes trigger the same cached scan as status requests but never wait
+// for the first directory walk or publish a guessed zero.
+func (u *usageCache) sample(dir string, wait bool) (int64, bool) {
 	u.mu.Lock()
 	if u.first == nil {
 		u.first = make(chan struct{})
@@ -252,7 +261,7 @@ func (u *usageCache) get(dir string) int64 {
 	}
 	first, waitFirst := u.first, u.at.IsZero() && !u.stopped
 	u.mu.Unlock()
-	if waitFirst {
+	if wait && waitFirst {
 		select {
 		case <-first:
 		case <-time.After(2 * time.Second):
@@ -260,7 +269,7 @@ func (u *usageCache) get(dir string) int64 {
 	}
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	return u.bytes
+	return u.bytes, !u.at.IsZero()
 }
 
 // stop ends a running scan and waits for it; no scan starts after.

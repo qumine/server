@@ -36,7 +36,7 @@ func startAPI(ctx context.Context, opts Options, d *datadir.Dir, st *state, con 
 		}
 	}
 	srv := &http.Server{Handler: s.Handler(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute,
-		ErrorLog: slog.NewLogLogger(opts.Log.Handler(), slog.LevelInfo)}
+		ErrorLog: slog.NewLogLogger(opts.Log.Handler(), slog.LevelDebug)}
 	var res *sampler
 	if con != nil {
 		// Before the JVM starts, for the GC log follower.

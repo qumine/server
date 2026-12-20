@@ -63,3 +63,11 @@ resources:
     memory: 2Gi
   limits:
     memory: 4Gi
+
+# Private Pod port only. Set port to 0 to disable the listener.
+metrics:
+  port: 9090
+podAnnotations: {}
+logging:
+  format: json
+  level: info

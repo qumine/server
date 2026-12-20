@@ -12,6 +12,7 @@ const pages = {
   'docs/bedrock.md': ['bedrock', 'Bedrock Dedicated Server'],
   'docs/worlds.md': ['worlds', 'Storage and backups'],
   'docs/operations.md': ['operations', 'Console and status'],
+  'docs/monitoring.md': ['monitoring', 'Logs and metrics'],
   'docs/troubleshooting.md': ['troubleshooting', 'Troubleshooting'],
   'docs/mirror.md': ['mirror', 'Download mirror'],
   'docs/reference.md': ['reference', 'Agent reference'],

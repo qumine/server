@@ -20,10 +20,13 @@ import (
 // Mirror is a read-through cache of the exact public objects in a trusted
 // release manifest. Its cache directory must be private to one replica.
 type Mirror struct {
-	dir    string
-	files  map[string]*mirrorFile
-	client Client
-	slots  chan struct{}
+	// Set hooks before serving. A single fetch can satisfy many concurrent lookups.
+	OnFetch func(error)
+	OnServe func(result string, bytes int64)
+	dir     string
+	files   map[string]*mirrorFile
+	client  Client
+	slots   chan struct{}
 }
 
 type mirrorFile struct {
@@ -131,6 +134,11 @@ func (m *Mirror) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	var response countedResponse
+	result := "error"
+	if m.OnServe != nil {
+		defer func() { m.OnServe(result, response.bytes) }()
+	}
 	path := filepath.Join(m.dir, f.algorithm+"-"+f.digest)
 	hit, err := m.ensure(r.Context(), f, path)
 	if err != nil {
@@ -146,11 +154,35 @@ func (m *Mirror) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("ETag", "\""+f.algorithm+"-"+f.digest+"\"")
+	result = "miss"
 	w.Header().Set("X-Cache", "MISS")
 	if hit {
+		result = "hit"
 		w.Header().Set("X-Cache", "HIT")
 	}
+	if m.OnServe != nil {
+		response.ResponseWriter = w
+		w = &response
+	}
 	http.ServeContent(w, r, "artifact", time.Time{}, file)
+}
+
+type countedResponse struct {
+	http.ResponseWriter
+	bytes int64
+}
+
+func (w *countedResponse) Write(p []byte) (int, error) {
+	n, err := w.ResponseWriter.Write(p)
+	w.bytes += int64(n)
+	return n, err
+}
+
+// Preserve net/http's sendfile path on large cache hits.
+func (w *countedResponse) ReadFrom(src io.Reader) (int64, error) {
+	n, err := io.Copy(w.ResponseWriter, src)
+	w.bytes += n
+	return n, err
 }
 
 // Do not queue duplicate downloads behind a failed fill. All its current
@@ -189,7 +221,11 @@ func (m *Mirror) ensure(ctx context.Context, f *mirrorFile, path string) (bool, 
 	}
 	hit := err == nil && st.Mode().IsRegular() && st.Size() <= f.limit && f.valid(path)
 	if !hit {
-		if err := m.client.fetchVerified(ctx, f.url, f.algorithm, f.digest, path, f.limit); err != nil {
+		err = m.client.fetchVerified(ctx, f.url, f.algorithm, f.digest, path, f.limit)
+		if m.OnFetch != nil {
+			m.OnFetch(err)
+		}
+		if err != nil {
 			return false, err
 		}
 		st, err = os.Stat(path)

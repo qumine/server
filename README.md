@@ -35,6 +35,7 @@ Start a Paper world on Kubernetes and join it from Minecraft Java Edition. The [
 | Host a Bedrock world or let Bedrock players join Java | [Bedrock](https://server.qumine.io/docs/bedrock/) · [Cross-play](https://server.qumine.io/docs/helm/#bedrock-players-on-java) |
 | Bring an existing world or back it up | [Storage and backups](https://server.qumine.io/docs/worlds/) |
 | Check player counts and send commands | [Console and status](https://server.qumine.io/docs/operations/) |
+| Scrape Prometheus or VictoriaMetrics and configure logging | [Logs and metrics](https://server.qumine.io/docs/monitoring/) |
 | Check an upgrade or diagnose a failed start | [Compatibility](https://server.qumine.io/docs/compatibility/) · [Troubleshooting](https://server.qumine.io/docs/troubleshooting/) |
 
 Server runs independently of QuMine Operator and [QuMine Gateway](https://gateway.qumine.io/). The agent verifies game downloads, supervises the process and keeps your data on a persistent volume.

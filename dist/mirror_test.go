@@ -37,6 +37,21 @@ func TestMirrorOnlyServesVerifiedPins(t *testing.T) {
 		return m
 	}
 	m := mirror()
+	var hits, misses, failures, transferred atomic.Int64
+	m.OnServe = func(result string, n int64) {
+		transferred.Add(n)
+		switch result {
+		case "hit":
+			hits.Add(1)
+		case "miss":
+			misses.Add(1)
+		}
+	}
+	m.OnFetch = func(err error) {
+		if err != nil {
+			failures.Add(1)
+		}
+	}
 	path := "/" + strings.TrimPrefix(origin.URL, "https://") + "/path/game%2B1.jar"
 	get := func(path string) *httptest.ResponseRecorder {
 		w := httptest.NewRecorder()
@@ -61,6 +76,9 @@ func TestMirrorOnlyServesVerifiedPins(t *testing.T) {
 		})
 	}
 	wg.Wait()
+	if hits.Load() != 9 || misses.Load() != 1 || failures.Load() != 1 || transferred.Load() != 40 {
+		t.Errorf("cache hits %d, misses %d, failed fetches %d, bytes %d", hits.Load(), misses.Load(), failures.Load(), transferred.Load())
+	}
 	if calls.Load() != 2 {
 		t.Fatalf("concurrent requests made %d total origin calls", calls.Load())
 	}
