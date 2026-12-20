@@ -2,6 +2,8 @@
 
 The agent supervises the game inside the Pod. The default Service exposes the game port only. Use kubectl to read startup logs, or enable the authenticated agent API when you need player counts and console commands.
 
+For collector setup and logging options, see [Logs and metrics](monitoring.md).
+
 ## Watch startup
 
 ```sh

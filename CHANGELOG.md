@@ -4,6 +4,8 @@ Changes are grouped by release, newest first. Upgrade notes call out steps for e
 
 ## Unreleased
 
+- The Server and mirror charts expose [Prometheus metrics](docs/monitoring.md) on Pod port 9090. Set `metrics.port=0` to disable. Operational logs now default to JSON.
+
 - Signed release tags trigger a read-only rehearsal. Approved releases include [verification instructions](docs/releases.md#verify-delivery), provenance for the catalog, chart and runtime images, and grouped release notes.
 
 - The [QuMine Discord](https://discord.gg/BaHJGws575) hosts the support forum. Maintainers can enable [stable release announcements](docs/releases.md#discord-announcements).
