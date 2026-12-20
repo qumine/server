@@ -12,7 +12,7 @@ For Bedrock Edition, start with [Bedrock Dedicated Server](bedrock.md). Joining 
 
 ## Install the chart
 
-**Before the first release**, use the source installation below. If a [stable release](https://github.com/qumine/server/releases) is available, you can install the published chart directly.
+Check [stable releases](https://github.com/qumine/server/releases) for published chart versions. If no version is published yet, use the [source installation](#from-source).
 
 Start with a file named `world.yaml`. You can also use the [software picker](https://server.qumine.io/#software) to create one. Use a new volume when changing world formats.
 

@@ -4,6 +4,18 @@ Changes are grouped by release, newest first. Upgrade notes call out steps for e
 
 ## Unreleased
 
+## 0.1.0 · 2026-12-21
+
+The first release packages the standalone Helm chart, six multi-platform runtime images and a digest-pinned Operator catalog. See [installation](docs/quickstart.md) and [artifact verification](docs/releases.md#verify-delivery).
+
+### Security and upgrade notes
+
+- Backup uploads default to public HTTPS on port 443. Configure [the trusted backup origin](docs/reference.md#http-api) before upgrading installations using private object storage or nonstandard ports. Large upload parts require disk spooling.
+- Confine Bedrock pack extraction to its staging directory. Bound console history copies, status ping ports and cgroup counters.
+- Use the patched CSS selector parser in the documentation build.
+
+### Monitoring and distribution
+
 - The Server and mirror charts expose [Prometheus metrics](docs/monitoring.md) on Pod port 9090. Set `metrics.port=0` to disable. Operational logs now default to JSON.
 
 - Signed release tags trigger a read-only rehearsal. Approved releases include [verification instructions](docs/releases.md#verify-delivery), provenance for the catalog, chart and runtime images, and grouped release notes.

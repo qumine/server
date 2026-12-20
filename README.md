@@ -24,7 +24,7 @@
 
 [**Start your first Minecraft server →**](https://server.qumine.io/docs/)
 
-Start a Paper world on Kubernetes and join it from Minecraft Java Edition. The [source installation](docs/quickstart.md#from-source) works before the first chart release.
+Start a Paper world on Kubernetes and join it from Minecraft Java Edition. Use the [published Helm chart](docs/quickstart.md#from-a-published-release) for a released version or [build from source](docs/quickstart.md#from-source) for development.
 
 ## What can I do with Server?
 
