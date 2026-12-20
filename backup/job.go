@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"time"
 
 	agentv1 "github.com/qumine/server/api/agent/v1"
 
@@ -37,12 +38,9 @@ func RunJob(ctx context.Context, opts JobOptions) int {
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
-	res := run(ctx, opts, log)
-	if res.Phase == agentv1.PhaseSucceeded {
-		log.Info("job succeeded", "message", res.Message)
-	} else {
-		log.Error("job failed", "message", res.Message)
-	}
+	start := time.Now()
+	operation, res := run(ctx, opts, log)
+	log = log.With("operation", operation, "durationSeconds", time.Since(start).Seconds())
 	data := EncodeResult(res)
 	fmt.Fprintln(os.Stdout, string(data))
 	// Without the result the operator cannot use the work: fail the Job.
@@ -51,8 +49,10 @@ func RunJob(ctx context.Context, opts JobOptions) int {
 		return 1
 	}
 	if res.Phase != agentv1.PhaseSucceeded {
+		log.Error("job failed", "message", res.Message)
 		return 1
 	}
+	log.Info("job succeeded", "message", res.Message)
 	return 0
 }
 
@@ -82,22 +82,22 @@ func failed(err error) agentv1.JobResult {
 	return agentv1.JobResult{Phase: agentv1.PhaseFailed, Message: err.Error()}
 }
 
-func run(ctx context.Context, opts JobOptions, log *slog.Logger) agentv1.JobResult {
+func run(ctx context.Context, opts JobOptions, log *slog.Logger) (string, agentv1.JobResult) {
 	data, err := os.ReadFile(opts.RequestPath)
 	if err != nil {
-		return failed(fmt.Errorf("reading job request: %w", err))
+		return "invalid", failed(fmt.Errorf("reading job request: %w", err))
 	}
 	var req agentv1.JobRequest
 	if err := json.Unmarshal(data, &req); err != nil {
-		return failed(fmt.Errorf("parsing job request: %w", err))
+		return "invalid", failed(fmt.Errorf("parsing job request: %w", err))
 	}
 	switch {
 	case req.Backup != nil && req.Restore == nil:
-		return runBackup(ctx, opts, *req.Backup, log)
+		return "backup", runBackup(ctx, opts, *req.Backup, log)
 	case req.Restore != nil && req.Backup == nil:
-		return runRestore(ctx, opts, *req.Restore, log)
+		return "restore", runRestore(ctx, opts, *req.Restore, log)
 	default:
-		return failed(errors.New("job request must set exactly one of backup or restore"))
+		return "invalid", failed(errors.New("job request must set exactly one of backup or restore"))
 	}
 }
 
@@ -107,7 +107,7 @@ func runBackup(ctx context.Context, opts JobOptions, req agentv1.BackupRequest, 
 	}
 	log.Info("archiving the stopped data directory", "backup", req.ID)
 	op, err := ArchiveAndUpload(ctx, opts.DataDir, opts.UploadClient, opts.UserAgent, req, func(size int64, parts int) {
-		log.Info("uploaded part", "parts", parts, "bytes", size)
+		log.Debug("uploaded part", "parts", parts, "bytes", size)
 	})
 	if err != nil {
 		op.Phase, op.Message = agentv1.PhaseFailed, err.Error()

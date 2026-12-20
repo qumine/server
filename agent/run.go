@@ -30,22 +30,24 @@ import (
 	"github.com/qumine/server/datadir"
 	"github.com/qumine/server/dist"
 	"github.com/qumine/server/fetch"
+	"github.com/qumine/server/internal/monitoring"
 	"github.com/qumine/server/jvm"
 	"github.com/qumine/server/setup"
 	"github.com/qumine/server/voice"
 )
 
 type Options struct {
-	Paths      config.Paths
-	ListenAddr string
-	UserAgent  string
-	GameAddr   string // where the readiness ping goes
-	gameDir    string // the child process working directory
-	releases   dist.Releases
-	observe    func(dist.Progress)
-	Output     io.Writer
-	Log        *slog.Logger
-	Stop       <-chan os.Signal
+	Paths       config.Paths
+	ListenAddr  string
+	MetricsAddr string
+	UserAgent   string
+	GameAddr    string // where the readiness ping goes
+	gameDir     string // the child process working directory
+	releases    dist.Releases
+	observe     func(dist.Progress)
+	Output      io.Writer
+	Log         *slog.Logger
+	Stop        <-chan os.Signal
 
 	// Overrides for tests.
 	Listener           net.Listener // instead of listening on ListenAddr
@@ -93,7 +95,10 @@ func Run(ctx context.Context, opts Options) int {
 	log := opts.Log
 	code, err := run(ctx, opts)
 	if err != nil {
-		log.Error("server failed", "err", err)
+		// The termination message also contains the last game console lines.
+		// Keep those out of the structured operational stream.
+		summary, _, _ := strings.Cut(err.Error(), "\n")
+		log.Error("server failed", "err", summary)
 		msg := err.Error()
 		if _, ok := errors.AsType[*failure](err); !ok {
 			msg = agentv1.ReasonPrepareFailed + ": " + msg
@@ -178,6 +183,16 @@ func run(ctx context.Context, opts Options) (int, error) {
 	if ri.Type.Native() {
 		liveBackups = nil
 	}
+	defer st.usage.stop()
+	if opts.MetricsAddr != "" && opts.MetricsAddr != "0" {
+		bm := newBackupMetrics()
+		backups.OnComplete = bm.observe
+		stopMetrics, err := monitoring.Listen(opts.MetricsAddr, log, serverMetrics{st}, bm.count, bm.duration)
+		if err != nil {
+			return 1, fail(agentv1.ReasonPrepareFailed, err)
+		}
+		defer stopMetrics()
+	}
 	apiDone, err := startAPI(apiCtx, opts, d, st, con, logs, liveBackups)
 	if err != nil {
 		return 1, fail(agentv1.ReasonPrepareFailed, err)
@@ -186,7 +201,6 @@ func run(ctx context.Context, opts Options) (int, error) {
 		stopAPI()
 		for range apiDone {
 		}
-		st.usage.stop()
 	}()
 
 	opts.observe = st.observe
@@ -423,6 +437,7 @@ func watchAccess(ctx context.Context, path string, applied []byte, want *runtime
 	latest, invalid := applied, []byte(nil)
 	var backoff time.Duration
 	var retryAt time.Time
+	var readFailed bool
 	for {
 		select {
 		case <-ctx.Done():
@@ -433,10 +448,12 @@ func watchAccess(ctx context.Context, path string, applied []byte, want *runtime
 		if errors.Is(err, fs.ErrNotExist) {
 			data, err = nil, nil
 		}
-		switch {
-		case err != nil:
+		if err != nil && !readFailed {
 			log.Warn("reading access file", "err", err)
-		case bytes.Equal(data, latest) || invalid != nil && bytes.Equal(data, invalid):
+		}
+		readFailed = err != nil
+		switch {
+		case readFailed, bytes.Equal(data, latest), invalid != nil && bytes.Equal(data, invalid):
 		default:
 			a, err := config.ParseAccess(data)
 			if err != nil {

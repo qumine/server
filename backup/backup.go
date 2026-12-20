@@ -57,11 +57,12 @@ var (
 // Manager runs backups of a live server and pauses of its saves, one at a
 // time.
 type Manager struct {
-	DataDir   string
-	Console   Console
-	Client    *http.Client
-	UserAgent string
-	Log       *slog.Logger
+	DataDir    string
+	Console    Console
+	Client     *http.Client
+	UserAgent  string
+	Log        *slog.Logger
+	OnComplete func(time.Duration, error) // one observation per live backup, outside the manager lock
 
 	mu      sync.Mutex
 	closed  bool
@@ -197,6 +198,11 @@ func (m *Manager) run(ctx context.Context, req agentv1.BackupRequest, archived, 
 	log := m.log().With("backup", req.ID)
 	start := time.Now()
 	res, err := m.live(ctx, m.Console, req, archived, log)
+	elapsed := time.Since(start)
+	if m.OnComplete != nil {
+		m.OnComplete(elapsed, err)
+	}
+	log = log.With("durationSeconds", elapsed.Seconds())
 	m.mu.Lock()
 	op := m.ops[req.ID]
 	op.SizeBytes, op.Parts = res.SizeBytes, res.Parts

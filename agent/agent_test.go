@@ -301,8 +301,23 @@ const paperServer = `{
   "properties": [{"name": "op-permission-level", "value": "2"}]
 }`
 
+func (h *harness) scrape() string {
+	h.t.Helper()
+	resp, err := http.Get("http://" + h.opts.MetricsAddr + "/metrics")
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	b, err := io.ReadAll(resp.Body)
+	if err != nil || resp.StatusCode != http.StatusOK {
+		h.t.Fatalf("scrape: %d %v", resp.StatusCode, err)
+	}
+	return string(b)
+}
+
 func TestRunLifecycle(t *testing.T) {
 	h := newHarness(t, paperServer)
+	h.opts.MetricsAddr = fmt.Sprintf("127.0.0.1:%d", freePort(t))
 	h.start()
 	h.waitReady() // through a PROXY v2 LOCAL ping
 
@@ -325,6 +340,26 @@ func TestRunLifecycle(t *testing.T) {
 	code, body := h.request("GET", "/v1/backups/b1", nil)
 	if err := json.Unmarshal(body, &op); code != 200 || err != nil || op.Phase != agentv1.PhaseSucceeded {
 		t.Fatalf("backup %d %s", code, body)
+	}
+	metrics := h.scrape()
+	for _, want := range []string{"qumine_server_ready 1\n", "qumine_server_players_online 1\n", "qumine_server_players_max 7\n", `qumine_server_backups_total{result="success"} 1`, "qumine_server_backup_duration_seconds_count 1", "go_goroutines "} {
+		if !strings.Contains(metrics, want) {
+			t.Errorf("missing metric %q", want)
+		}
+	}
+	if strings.Contains(metrics, h.token) || strings.Contains(metrics, "Notch") || strings.Contains(metrics, "say hello") {
+		t.Error("private data in scrape")
+	}
+	if code, _ := h.request("GET", "/metrics", nil); code == 200 {
+		t.Error("management listener exposes metrics")
+	}
+	resp, err := http.Get("http://" + h.opts.MetricsAddr + "/v1/status")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusNotFound {
+		t.Error("management route on scrape listener")
 	}
 	logs := h.output.String()
 	iOff, iSaved, iOn := strings.Index(logs, "Automatic saving is now disabled"), strings.Index(logs, "Saved the game"), strings.Index(logs, "Automatic saving is now enabled")
@@ -425,6 +460,7 @@ func TestRunningStatus(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	h.opts.MetricsAddr = fmt.Sprintf("127.0.0.1:%d", freePort(t))
 	h.start()
 	h.waitReady()
 	if i := h.status().Installation; i == nil || i.Phase != "Ready" || i.PhaseStartedAt.IsZero() {
@@ -461,6 +497,12 @@ func TestRunningStatus(t *testing.T) {
 	if r.CPUUsageMicros != 4_200_000 || r.CPULimitMillis != 1500 || r.MemoryBytes != 500<<20 || r.MemoryLimitBytes != 1<<30 ||
 		len(r.Session) != 16 || r.At.IsZero() || r.Heap.UsedBytes != 14<<20 || r.Heap.MaxBytes != 768<<20 {
 		t.Errorf("resources %+v, heap %+v", r, r.Heap)
+	}
+	metrics := h.scrape()
+	for _, want := range []string{"qumine_server_cpu_seconds_total 4.2\n", "qumine_server_cpu_limit_cores 1.5\n", "qumine_server_heap_bytes ", "qumine_server_memory_bytes "} {
+		if !strings.Contains(metrics, want) {
+			t.Errorf("missing resource %q", want)
+		}
 	}
 	if a := st.Access; a == nil || a.Generation != 3 || a.Error != "" || len(a.OperatorsAdded)+len(a.OperatorsRemoved) != 0 {
 		t.Fatalf("access right after the start: %+v", a)
