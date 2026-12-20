@@ -106,7 +106,7 @@ func Check(ctx context.Context, d *datadir.Dir, dl *fetch.Downloader, game strin
 			p.downloads[sum.String()] = file
 		}
 		remaining -= n
-		if err := p.extract(ctx, file, false); err != nil {
+		if err := p.extract(ctx, file); err != nil {
 			return nil, fmt.Errorf("Bedrock archive %d: %w", i+1, err)
 		}
 		p.Checksums = append(p.Checksums, sum.String())
