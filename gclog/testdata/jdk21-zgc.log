@@ -1,0 +1,51 @@
+[0.005s] Initializing The Z Garbage Collector
+[0.005s] Version: 21.0.13.1+2-LTS (release)
+[0.005s] Probing address space for the highest valid bit: 46
+[0.005s] NUMA Support: Disabled
+[0.005s] CPUs: 16 total, 16 available
+[0.005s] Memory: 512M
+[0.005s] Large Page Support: Disabled
+[0.005s] Address Space Type: Contiguous/Unrestricted/Complete
+[0.005s] Address Space Size: 4096M
+[0.005s] Heap Backing File: /memfd:java_heap
+[0.005s] Heap Backing Filesystem: tmpfs (0x1021994)
+[0.006s] Min Capacity: 8M
+[0.006s] Initial Capacity: 256M
+[0.006s] Max Capacity: 256M
+[0.006s] Soft Max Capacity: 256M
+[0.006s] Medium Page Size: 8M
+[0.006s] Pre-touch: Enabled
+[0.006s] Available space on backing filesystem: N/A
+[0.007s] Uncommit: Enabled
+[0.007s] Uncommit Delay: 300s
+[0.007s] GC Workers for Old Generation: 2 (dynamic)
+[0.008s] GC Workers for Young Generation: 2 (dynamic)
+[0.049s] GC Workers Max: 2 (dynamic)
+[0.049s] Runtime Workers: 2
+[0.049s] Using The Z Garbage Collector
+[0.253s] GC(0) Major Collection (Warmup)
+[0.270s] GC(0) Major Collection (Warmup) 26M(10%)->24M(9%) 0.018s
+[0.316s] GC(1) Major Collection (Warmup)
+[0.340s] GC(1) Major Collection (Warmup) 60M(23%)->256M(100%) 0.024s
+[0.340s] GC(2) Minor Collection (Allocation Rate)
+[0.344s] Allocation Stall (main) 10.932ms
+[0.345s] GC(2) Minor Collection (Allocation Rate) 256M(100%)->68M(27%) 0.005s
+[0.345s] GC(3) Major Collection (Warmup)
+[0.351s] GC(4) Minor Collection (Allocation Rate)
+[0.360s] GC(4) Minor Collection (Allocation Rate) 54M(21%)->116M(45%) 0.009s
+[0.366s] GC(5) Minor Collection (Allocation Rate)
+[0.370s] GC(5) Minor Collection (Allocation Rate) 130M(51%)->98M(38%) 0.004s
+[0.370s] GC(3) Major Collection (Warmup) 70M(27%)->98M(38%) 0.025s
+[0.376s] GC(6) Minor Collection (Allocation Rate)
+[0.380s] Allocation Stall (main) 1.246ms
+[0.381s] GC(6) Minor Collection (Allocation Rate) 154M(60%)->158M(62%) 0.006s
+[0.382s] GC(7) Minor Collection (Allocation Rate)
+[0.387s] GC(7) Minor Collection (Allocation Rate) 158M(62%)->90M(35%) 0.005s
+[0.387s] GC(8) Minor Collection (Allocation Rate)
+[0.391s] GC(8) Minor Collection (Allocation Rate) 90M(35%)->78M(30%) 0.004s
+[3.308s] GC(454) Minor Collection (Allocation Rate)
+[3.308s] Allocation Stall (main) 0.650ms
+[3.311s] Allocation Stall (main) 1.328ms
+[3.312s] GC(454) Minor Collection (Allocation Rate) 178M(70%)->204M(80%) 0.004s
+[3.312s] GC(455) Major Collection (Allocation Rate)
+[3.316s] GC(455) Major Collection (Allocation Rate) Aborted

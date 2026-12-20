@@ -1,0 +1,40 @@
+package agent
+
+import (
+	"testing"
+	"time"
+)
+
+// Lag reduces completed ticks per second, but idle time is never tick work.
+func TestProbeWindow(t *testing.T) {
+	ticks, roster := parseTicks("80 5000000000 800000000 2 Alex .Sam")
+	if ticks == nil || ticks.TPS != 16 || ticks.MSPT == nil || *ticks.MSPT != 10 || roster == nil || !roster.Complete || len(roster.Names) != 2 {
+		t.Fatalf("probe: %+v, %+v", ticks, roster)
+	}
+	for _, msg := range []string{"0 0 0", "3 5000000000 6000000000", "100 1 0", "invalid"} {
+		if ticks, _ := parseTicks(msg); ticks != nil {
+			t.Fatal(msg)
+		}
+	}
+	if ticks, roster := parseTicks("100 5000000000 1000000000 1 @a"); ticks == nil || roster != nil {
+		t.Fatal("unsafe player name")
+	}
+}
+
+func TestNativeMeasurements(t *testing.T) {
+	s := &state{bedrock: true}
+	m := nativeMetrics{state: s, requested: time.Now()}
+	if m.observe("Alex: Gametime is 9") || !m.observe("[2026-12-19 02:39:39:829 INFO] Gametime is 358") || s.ticks != nil {
+		t.Fatal("first reading is only a baseline")
+	}
+	m.requested = time.Now()
+	m.baseline = m.requested.Add(-5 * time.Second)
+	if !m.observe("[2026-12-19 02:39:44:829 INFO] Gametime is 458") || s.ticks == nil || s.ticks.MSPT != nil || s.ticks.TPS < 19.5 || s.ticks.TPS > 20.1 {
+		t.Fatalf("Bedrock: %+v", s.ticks)
+	}
+	m.requested = time.Now()
+	s.bedrock = false
+	if !m.observe("TPS: 20.0 MSPT: 0.24ms") || s.ticks == nil || s.ticks.MSPT == nil || *s.ticks.MSPT != 0.24 || m.observe("TPS: 20.0 MSPT: 0.24ms") {
+		t.Fatal("only the requested Pumpkin reply should be consumed")
+	}
+}

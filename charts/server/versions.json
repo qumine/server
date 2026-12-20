@@ -1,0 +1,828 @@
+{
+  "bedrock:1.26.71.1": {
+    "software": "bedrock",
+    "version": "1.26.71.1",
+    "javaMajor": 0,
+    "dataVersion": 0
+  },
+  "fabric:1.16.5": {
+    "software": "fabric",
+    "version": "1.16.5",
+    "loaderVersion": "0.20.1",
+    "url": "https://piston-data.mojang.com/v1/objects/1b557e7b033b583cd9f66746b7a9ab1ec1673ced/server.jar",
+    "algorithm": "sha1",
+    "digest": "1b557e7b033b583cd9f66746b7a9ab1ec1673ced",
+    "javaMajor": 17,
+    "mainClass": "net.fabricmc.loader.impl.launch.knot.KnotServer",
+    "libraries": [
+      {
+        "name": "org.ow2.asm:asm:9.10.1",
+        "path": "org/ow2/asm/asm/9.10.1/asm-9.10.1.jar",
+        "url": "https://maven.fabricmc.net/org/ow2/asm/asm/9.10.1/asm-9.10.1.jar",
+        "algorithm": "sha256",
+        "digest": "ed825d10ab1399c8c0cb669e688cf0c8c82629b4c8399b58352b68e92ca10fcb"
+      },
+      {
+        "name": "org.ow2.asm:asm-analysis:9.10.1",
+        "path": "org/ow2/asm/asm-analysis/9.10.1/asm-analysis-9.10.1.jar",
+        "url": "https://maven.fabricmc.net/org/ow2/asm/asm-analysis/9.10.1/asm-analysis-9.10.1.jar",
+        "algorithm": "sha256",
+        "digest": "dede75a21306b65974ecd8f87114ff6970f09fb794157a4ca09ab25c888c2bfc"
+      },
+      {
+        "name": "org.ow2.asm:asm-commons:9.10.1",
+        "path": "org/ow2/asm/asm-commons/9.10.1/asm-commons-9.10.1.jar",
+        "url": "https://maven.fabricmc.net/org/ow2/asm/asm-commons/9.10.1/asm-commons-9.10.1.jar",
+        "algorithm": "sha256",
+        "digest": "6d0abefb7cbf972ea16edb37ec14835372505063a45f976ab7ea889ed9497895"
+      },
+      {
+        "name": "org.ow2.asm:asm-tree:9.10.1",
+        "path": "org/ow2/asm/asm-tree/9.10.1/asm-tree-9.10.1.jar",
+        "url": "https://maven.fabricmc.net/org/ow2/asm/asm-tree/9.10.1/asm-tree-9.10.1.jar",
+        "algorithm": "sha256",
+        "digest": "3dfb0d5b6a106cd40b5b250e39935fbf2f927f4477546a5369a3ac609cf0506b"
+      },
+      {
+        "name": "org.ow2.asm:asm-util:9.10.1",
+        "path": "org/ow2/asm/asm-util/9.10.1/asm-util-9.10.1.jar",
+        "url": "https://maven.fabricmc.net/org/ow2/asm/asm-util/9.10.1/asm-util-9.10.1.jar",
+        "algorithm": "sha256",
+        "digest": "1bb99d091fba2597dc6d51193e9bbcf0d8447e7ed96bd8f0198b18152f09655c"
+      },
+      {
+        "name": "net.fabricmc:sponge-mixin:0.17.5+mixin.0.8.7",
+        "path": "net/fabricmc/sponge-mixin/0.17.5+mixin.0.8.7/sponge-mixin-0.17.5+mixin.0.8.7.jar",
+        "url": "https://maven.fabricmc.net/net/fabricmc/sponge-mixin/0.17.5+mixin.0.8.7/sponge-mixin-0.17.5+mixin.0.8.7.jar",
+        "algorithm": "sha256",
+        "digest": "03f0065023bfc3045d71bfb99872451d9ad5a0800a5a0dac34ab8c7d5c134f5d"
+      },
+      {
+        "name": "net.fabricmc:intermediary:1.16.5",
+        "path": "net/fabricmc/intermediary/1.16.5/intermediary-1.16.5.jar",
+        "url": "https://maven.fabricmc.net/net/fabricmc/intermediary/1.16.5/intermediary-1.16.5.jar",
+        "algorithm": "sha256",
+        "digest": "81ce6ae1ac18393416227a0afb805b1923b88a3aed308966ccc3f1badf61d4e2"
+      },
+      {
+        "name": "net.fabricmc:fabric-loader:0.20.1",
+        "path": "net/fabricmc/fabric-loader/0.20.1/fabric-loader-0.20.1.jar",
+        "url": "https://maven.fabricmc.net/net/fabricmc/fabric-loader/0.20.1/fabric-loader-0.20.1.jar",
+        "algorithm": "sha256",
+        "digest": "d0c5a082e07410aaff9de7ab196aa6b4236002870f9ba3ad5c1260fcce5110ad"
+      }
+    ],
+    "dataVersion": 2586,
+    "installSHA256": "118043f0e143995e9a6ab43caceb92cb801ec253d9aa03878a8bd00827cbebe1"
+  },
+  "fabric:1.21.1": {
+    "software": "fabric",
+    "version": "1.21.1",
+    "loaderVersion": "0.20.1",
+    "url": "https://piston-data.mojang.com/v1/objects/59353fb40c36d304f2035d51e7d6e6baa98dc05c/server.jar",
+    "algorithm": "sha1",
+    "digest": "59353fb40c36d304f2035d51e7d6e6baa98dc05c",
+    "javaMajor": 21,
+    "mainClass": "net.fabricmc.loader.impl.launch.knot.KnotServer",
+    "jvmArgs": [
+      "-XX:+UnlockDiagnosticVMOptions",
+      "-XX:-UseBASE64Intrinsics"
+    ],
+    "libraries": [
+      {
+        "name": "org.ow2.asm:asm:9.10.1",
+        "path": "org/ow2/asm/asm/9.10.1/asm-9.10.1.jar",
+        "url": "https://maven.fabricmc.net/org/ow2/asm/asm/9.10.1/asm-9.10.1.jar",
+        "algorithm": "sha256",
+        "digest": "ed825d10ab1399c8c0cb669e688cf0c8c82629b4c8399b58352b68e92ca10fcb"
+      },
+      {
+        "name": "org.ow2.asm:asm-analysis:9.10.1",
+        "path": "org/ow2/asm/asm-analysis/9.10.1/asm-analysis-9.10.1.jar",
+        "url": "https://maven.fabricmc.net/org/ow2/asm/asm-analysis/9.10.1/asm-analysis-9.10.1.jar",
+        "algorithm": "sha256",
+        "digest": "dede75a21306b65974ecd8f87114ff6970f09fb794157a4ca09ab25c888c2bfc"
+      },
+      {
+        "name": "org.ow2.asm:asm-commons:9.10.1",
+        "path": "org/ow2/asm/asm-commons/9.10.1/asm-commons-9.10.1.jar",
+        "url": "https://maven.fabricmc.net/org/ow2/asm/asm-commons/9.10.1/asm-commons-9.10.1.jar",
+        "algorithm": "sha256",
+        "digest": "6d0abefb7cbf972ea16edb37ec14835372505063a45f976ab7ea889ed9497895"
+      },
+      {
+        "name": "org.ow2.asm:asm-tree:9.10.1",
+        "path": "org/ow2/asm/asm-tree/9.10.1/asm-tree-9.10.1.jar",
+        "url": "https://maven.fabricmc.net/org/ow2/asm/asm-tree/9.10.1/asm-tree-9.10.1.jar",
+        "algorithm": "sha256",
+        "digest": "3dfb0d5b6a106cd40b5b250e39935fbf2f927f4477546a5369a3ac609cf0506b"
+      },
+      {
+        "name": "org.ow2.asm:asm-util:9.10.1",
+        "path": "org/ow2/asm/asm-util/9.10.1/asm-util-9.10.1.jar",
+        "url": "https://maven.fabricmc.net/org/ow2/asm/asm-util/9.10.1/asm-util-9.10.1.jar",
+        "algorithm": "sha256",
+        "digest": "1bb99d091fba2597dc6d51193e9bbcf0d8447e7ed96bd8f0198b18152f09655c"
+      },
+      {
+        "name": "net.fabricmc:sponge-mixin:0.17.5+mixin.0.8.7",
+        "path": "net/fabricmc/sponge-mixin/0.17.5+mixin.0.8.7/sponge-mixin-0.17.5+mixin.0.8.7.jar",
+        "url": "https://maven.fabricmc.net/net/fabricmc/sponge-mixin/0.17.5+mixin.0.8.7/sponge-mixin-0.17.5+mixin.0.8.7.jar",
+        "algorithm": "sha256",
+        "digest": "03f0065023bfc3045d71bfb99872451d9ad5a0800a5a0dac34ab8c7d5c134f5d"
+      },
+      {
+        "name": "net.fabricmc:intermediary:1.21.1",
+        "path": "net/fabricmc/intermediary/1.21.1/intermediary-1.21.1.jar",
+        "url": "https://maven.fabricmc.net/net/fabricmc/intermediary/1.21.1/intermediary-1.21.1.jar",
+        "algorithm": "sha256",
+        "digest": "6059157dfb4a536ec151697004f74f6004b7d346b289c2f89849e0e585aa36fa"
+      },
+      {
+        "name": "net.fabricmc:fabric-loader:0.20.1",
+        "path": "net/fabricmc/fabric-loader/0.20.1/fabric-loader-0.20.1.jar",
+        "url": "https://maven.fabricmc.net/net/fabricmc/fabric-loader/0.20.1/fabric-loader-0.20.1.jar",
+        "algorithm": "sha256",
+        "digest": "d0c5a082e07410aaff9de7ab196aa6b4236002870f9ba3ad5c1260fcce5110ad"
+      }
+    ],
+    "dataVersion": 3955,
+    "installSHA256": "b12a20e5aed218bede32bc2b314701586d85ee9d503c38e28caf141f1f3198d6"
+  },
+  "fabric:26.4": {
+    "software": "fabric",
+    "version": "26.4",
+    "loaderVersion": "0.20.1",
+    "url": "https://piston-data.mojang.com/v1/objects/61082a6d523bb729ae1e775a0c3c74bdee576c27/server.jar",
+    "algorithm": "sha1",
+    "digest": "61082a6d523bb729ae1e775a0c3c74bdee576c27",
+    "javaMajor": 25,
+    "mainClass": "net.fabricmc.loader.impl.launch.knot.KnotServer",
+    "jvmArgs": [
+      "-XX:+UnlockDiagnosticVMOptions",
+      "-XX:-UseBASE64Intrinsics"
+    ],
+    "libraries": [
+      {
+        "name": "org.ow2.asm:asm:9.10.1",
+        "path": "org/ow2/asm/asm/9.10.1/asm-9.10.1.jar",
+        "url": "https://maven.fabricmc.net/org/ow2/asm/asm/9.10.1/asm-9.10.1.jar",
+        "algorithm": "sha256",
+        "digest": "ed825d10ab1399c8c0cb669e688cf0c8c82629b4c8399b58352b68e92ca10fcb"
+      },
+      {
+        "name": "org.ow2.asm:asm-analysis:9.10.1",
+        "path": "org/ow2/asm/asm-analysis/9.10.1/asm-analysis-9.10.1.jar",
+        "url": "https://maven.fabricmc.net/org/ow2/asm/asm-analysis/9.10.1/asm-analysis-9.10.1.jar",
+        "algorithm": "sha256",
+        "digest": "dede75a21306b65974ecd8f87114ff6970f09fb794157a4ca09ab25c888c2bfc"
+      },
+      {
+        "name": "org.ow2.asm:asm-commons:9.10.1",
+        "path": "org/ow2/asm/asm-commons/9.10.1/asm-commons-9.10.1.jar",
+        "url": "https://maven.fabricmc.net/org/ow2/asm/asm-commons/9.10.1/asm-commons-9.10.1.jar",
+        "algorithm": "sha256",
+        "digest": "6d0abefb7cbf972ea16edb37ec14835372505063a45f976ab7ea889ed9497895"
+      },
+      {
+        "name": "org.ow2.asm:asm-tree:9.10.1",
+        "path": "org/ow2/asm/asm-tree/9.10.1/asm-tree-9.10.1.jar",
+        "url": "https://maven.fabricmc.net/org/ow2/asm/asm-tree/9.10.1/asm-tree-9.10.1.jar",
+        "algorithm": "sha256",
+        "digest": "3dfb0d5b6a106cd40b5b250e39935fbf2f927f4477546a5369a3ac609cf0506b"
+      },
+      {
+        "name": "org.ow2.asm:asm-util:9.10.1",
+        "path": "org/ow2/asm/asm-util/9.10.1/asm-util-9.10.1.jar",
+        "url": "https://maven.fabricmc.net/org/ow2/asm/asm-util/9.10.1/asm-util-9.10.1.jar",
+        "algorithm": "sha256",
+        "digest": "1bb99d091fba2597dc6d51193e9bbcf0d8447e7ed96bd8f0198b18152f09655c"
+      },
+      {
+        "name": "net.fabricmc:sponge-mixin:0.17.5+mixin.0.8.7",
+        "path": "net/fabricmc/sponge-mixin/0.17.5+mixin.0.8.7/sponge-mixin-0.17.5+mixin.0.8.7.jar",
+        "url": "https://maven.fabricmc.net/net/fabricmc/sponge-mixin/0.17.5+mixin.0.8.7/sponge-mixin-0.17.5+mixin.0.8.7.jar",
+        "algorithm": "sha256",
+        "digest": "03f0065023bfc3045d71bfb99872451d9ad5a0800a5a0dac34ab8c7d5c134f5d"
+      },
+      {
+        "name": "net.fabricmc:fabric-loader:0.20.1",
+        "path": "net/fabricmc/fabric-loader/0.20.1/fabric-loader-0.20.1.jar",
+        "url": "https://maven.fabricmc.net/net/fabricmc/fabric-loader/0.20.1/fabric-loader-0.20.1.jar",
+        "algorithm": "sha256",
+        "digest": "d0c5a082e07410aaff9de7ab196aa6b4236002870f9ba3ad5c1260fcce5110ad"
+      }
+    ],
+    "dataVersion": 5136,
+    "installSHA256": "e857bf3d6f1c1ac71464cca12557c53c42e22d6b6570fa0dd95313c316eafac2"
+  },
+  "folia:26.3": {
+    "software": "folia",
+    "version": "26.3",
+    "build": "31",
+    "url": "https://fill-data.papermc.io/v1/objects/c6c4db65d72cad13f3c6b3ebb994298c787db4b71e849ce44153876b349a086e/folia-26.3-31.jar",
+    "algorithm": "sha256",
+    "digest": "c6c4db65d72cad13f3c6b3ebb994298c787db4b71e849ce44153876b349a086e",
+    "javaMajor": 25,
+    "gameSHA1": "33680f5f2ac32864d6d7cf5e56a705fdb3e05f4c",
+    "gameURL": "https://piston-data.mojang.com/v1/objects/33680f5f2ac32864d6d7cf5e56a705fdb3e05f4c/server.jar",
+    "dataVersion": 5023,
+    "installSHA256": "6d0038dcb589c840948cf00487973729836e6cb7eb13919fc2d1bb4f945a9ae7"
+  },
+  "forge:1.12.2": {
+    "software": "forge",
+    "version": "1.12.2",
+    "loaderVersion": "14.23.5.2859",
+    "url": "https://maven.minecraftforge.net/net/minecraftforge/forge/1.12.2-14.23.5.2859/forge-1.12.2-14.23.5.2859-installer.jar",
+    "algorithm": "sha256",
+    "digest": "dbba1cd1bf34a4b82148bac50a6150f63ffcb2d5dc7d88a0508c27fdcff15b76",
+    "javaMajor": 8,
+    "gameSHA1": "886945bfb2b978778c3a0288fd7fab09d315b25f",
+    "gameURL": "https://piston-data.mojang.com/v1/objects/886945bfb2b978778c3a0288fd7fab09d315b25f/server.jar",
+    "dataVersion": 1343,
+    "installSHA256": "4781b872cbb7cdc809650c76d504678d1d86223c85221f503d91b9d1789e2619"
+  },
+  "forge:1.16.5": {
+    "software": "forge",
+    "version": "1.16.5",
+    "loaderVersion": "36.2.34",
+    "url": "https://maven.minecraftforge.net/net/minecraftforge/forge/1.16.5-36.2.34/forge-1.16.5-36.2.34-installer.jar",
+    "algorithm": "sha256",
+    "digest": "53b73dbbcc486f38726e76ce923b13381044984c83c762847c7193340f97130f",
+    "javaMajor": 8,
+    "gameSHA1": "1b557e7b033b583cd9f66746b7a9ab1ec1673ced",
+    "gameURL": "https://piston-data.mojang.com/v1/objects/1b557e7b033b583cd9f66746b7a9ab1ec1673ced/server.jar",
+    "dataVersion": 2586,
+    "installSHA256": "024b1dcd7521c71b1a4b87d463feb543f336ec2438e8e68b13e68e119d22c610"
+  },
+  "forge:1.20.1": {
+    "software": "forge",
+    "version": "1.20.1",
+    "loaderVersion": "47.4.28",
+    "url": "https://maven.minecraftforge.net/net/minecraftforge/forge/1.20.1-47.4.28/forge-1.20.1-47.4.28-installer.jar",
+    "algorithm": "sha256",
+    "digest": "d615397a6b2f1e99d4b454e2db2b4ca2e94be91d5e0243c8c7e023d965db39e7",
+    "javaMajor": 17,
+    "gameSHA1": "84194a2f286ef7c14ed7ce0090dba59902951553",
+    "gameURL": "https://piston-data.mojang.com/v1/objects/84194a2f286ef7c14ed7ce0090dba59902951553/server.jar",
+    "dataVersion": 3465,
+    "installSHA256": "a22ab4c810ced029dded7f4b4b622e1630853efe49aa07ba2f8ff2ef342ef38c"
+  },
+  "forge:1.21.1": {
+    "software": "forge",
+    "version": "1.21.1",
+    "loaderVersion": "52.1.20",
+    "url": "https://maven.minecraftforge.net/net/minecraftforge/forge/1.21.1-52.1.20/forge-1.21.1-52.1.20-installer.jar",
+    "algorithm": "sha256",
+    "digest": "6b83521a70aaf5371af8c4c9f97d930d51ec4266ac6ec3bc975182fba2ef9f62",
+    "javaMajor": 21,
+    "gameSHA1": "59353fb40c36d304f2035d51e7d6e6baa98dc05c",
+    "gameURL": "https://piston-data.mojang.com/v1/objects/59353fb40c36d304f2035d51e7d6e6baa98dc05c/server.jar",
+    "dataVersion": 3955,
+    "installSHA256": "6ecd9222a86c44fa07dd7c09cfbc1c398f5d20997d0d46424b8a0901355fabd0"
+  },
+  "forge:1.8": {
+    "software": "forge",
+    "version": "1.8",
+    "loaderVersion": "11.14.4.1563",
+    "url": "https://maven.minecraftforge.net/net/minecraftforge/forge/1.8-11.14.4.1563/forge-1.8-11.14.4.1563-installer.jar",
+    "algorithm": "sha256",
+    "digest": "d9fc5ecf85ab40f8a2a14f3a728aab216fccc7234dc388e71bb16c1c9f5b68b9",
+    "javaMajor": 8,
+    "gameSHA1": "a028f00e678ee5c6aef0e29656dca091b5df11c7",
+    "gameURL": "https://launcher.mojang.com/v1/objects/a028f00e678ee5c6aef0e29656dca091b5df11c7/server.jar",
+    "dataVersion": 74,
+    "installSHA256": "0c3206a0e9c74bfeec1b6fddd117dc586fe790fcc3cf7fca895985877f672ae2"
+  },
+  "forge:1.8.9": {
+    "software": "forge",
+    "version": "1.8.9",
+    "loaderVersion": "11.15.1.2318",
+    "url": "https://maven.minecraftforge.net/net/minecraftforge/forge/1.8.9-11.15.1.2318-1.8.9/forge-1.8.9-11.15.1.2318-1.8.9-installer.jar",
+    "algorithm": "sha256",
+    "digest": "f9fdf4945ca02d73ec6cc46300942f4e199e4add068877d517157b3677563656",
+    "javaMajor": 8,
+    "gameSHA1": "b58b2ceb36e01bcd8dbf49c8fb66c55a9f0676cd",
+    "gameURL": "https://launcher.mojang.com/v1/objects/b58b2ceb36e01bcd8dbf49c8fb66c55a9f0676cd/server.jar",
+    "dataVersion": 95,
+    "installSHA256": "a777bee782bc5c84971b35d5a5cb5158af149598d7c63a4255aa99ab319856dd"
+  },
+  "forge:26.3": {
+    "software": "forge",
+    "version": "26.3",
+    "loaderVersion": "66.1.12",
+    "url": "https://maven.minecraftforge.net/net/minecraftforge/forge/26.3-66.1.12/forge-26.3-66.1.12-installer.jar",
+    "algorithm": "sha256",
+    "digest": "cb2844db4ac9abae8edf9bce6f48e18522eb9aeb2f4d2134126d88a628108f4a",
+    "javaMajor": 25,
+    "gameSHA1": "33680f5f2ac32864d6d7cf5e56a705fdb3e05f4c",
+    "gameURL": "https://piston-data.mojang.com/v1/objects/33680f5f2ac32864d6d7cf5e56a705fdb3e05f4c/server.jar",
+    "dataVersion": 5023,
+    "installSHA256": "d4c0db5c61668cb1aa0441cf95e3f39691dab583ed4626da7ff89e9ce0cefa57"
+  },
+  "leaf:1.21.11": {
+    "software": "leaf",
+    "version": "1.21.11",
+    "build": "185",
+    "url": "https://dl-data.leafmc.one/leaf/1.21.11/185/leaf-1.21.11-185.jar",
+    "algorithm": "sha256",
+    "digest": "770de08e38a207e814be0154fd0bea6606b301581338a113bcfc989765977432",
+    "javaMajor": 21,
+    "gameSHA1": "64bb6d763bed0a9f1d632ec347938594144943ed",
+    "gameURL": "https://piston-data.mojang.com/v1/objects/64bb6d763bed0a9f1d632ec347938594144943ed/server.jar",
+    "dataVersion": 4671,
+    "installSHA256": "77e301121c6b4629c9978faf7a4025e27f14caea7a5d0793902c3bec23dae818"
+  },
+  "neoforge:1.21.1": {
+    "software": "neoforge",
+    "version": "1.21.1",
+    "loaderVersion": "21.1.268",
+    "url": "https://maven.neoforged.net/releases/net/neoforged/neoforge/21.1.268/neoforge-21.1.268-installer.jar",
+    "algorithm": "sha256",
+    "digest": "6e9da1f350ab34b303ebdec2d446389bd176632d84b61f7ba52eb5a80086c8ff",
+    "javaMajor": 21,
+    "gameSHA1": "59353fb40c36d304f2035d51e7d6e6baa98dc05c",
+    "gameURL": "https://piston-data.mojang.com/v1/objects/59353fb40c36d304f2035d51e7d6e6baa98dc05c/server.jar",
+    "dataVersion": 3955,
+    "installSHA256": "2ffaf8059739befe335ca55699cdc7ed40d04a98e0be595fd4748bf282d204c3"
+  },
+  "neoforge:26.3": {
+    "software": "neoforge",
+    "version": "26.3",
+    "loaderVersion": "26.3.0.119",
+    "url": "https://maven.neoforged.net/releases/net/neoforged/neoforge/26.3.0.119/neoforge-26.3.0.119-installer.jar",
+    "algorithm": "sha256",
+    "digest": "59c2e0cc29382afba2935f8314e42d5f4ce8b22b361a7ed27a15cedcd21a7309",
+    "javaMajor": 25,
+    "gameSHA1": "33680f5f2ac32864d6d7cf5e56a705fdb3e05f4c",
+    "gameURL": "https://piston-data.mojang.com/v1/objects/33680f5f2ac32864d6d7cf5e56a705fdb3e05f4c/server.jar",
+    "dataVersion": 5023,
+    "installSHA256": "e4eadc1793c2c9561806373d0a04e28297b8b2504fd64c6f1d7d7cbf1b838d83"
+  },
+  "paper:1.12.2": {
+    "software": "paper",
+    "version": "1.12.2",
+    "build": "1620",
+    "url": "https://fill-data.papermc.io/v1/objects/3a2041807f492dcdc34ebb324a287414946e3e05ec3df6fd03f5b5f7d9afc210/paper-1.12.2-1620.jar",
+    "algorithm": "sha256",
+    "digest": "3a2041807f492dcdc34ebb324a287414946e3e05ec3df6fd03f5b5f7d9afc210",
+    "javaMajor": 11,
+    "gameSHA1": "886945bfb2b978778c3a0288fd7fab09d315b25f",
+    "gameURL": "https://piston-data.mojang.com/v1/objects/886945bfb2b978778c3a0288fd7fab09d315b25f/server.jar",
+    "dataVersion": 1343,
+    "installSHA256": "e55f491db61f70c0c9183bda914d0344f08d059182af3738bcb80cbcf295ee2c"
+  },
+  "paper:1.16.5": {
+    "software": "paper",
+    "version": "1.16.5",
+    "build": "794",
+    "url": "https://fill-data.papermc.io/v1/objects/e67da4851d08cde378ab2b89be58849238c303351ed2482181a99c2c2b489276/paper-1.16.5-794.jar",
+    "algorithm": "sha256",
+    "digest": "e67da4851d08cde378ab2b89be58849238c303351ed2482181a99c2c2b489276",
+    "javaMajor": 11,
+    "gameSHA1": "1b557e7b033b583cd9f66746b7a9ab1ec1673ced",
+    "gameURL": "https://piston-data.mojang.com/v1/objects/1b557e7b033b583cd9f66746b7a9ab1ec1673ced/server.jar",
+    "dataVersion": 2586,
+    "installSHA256": "7697dbc66c7792d799f1fbb12f2961db542c3e5fca990fff78856abd2dfbc4ca"
+  },
+  "paper:1.17.1": {
+    "software": "paper",
+    "version": "1.17.1",
+    "build": "411",
+    "url": "https://fill-data.papermc.io/v1/objects/6cc1ee2f94253ce10b5374ed85fffc735a97d8f1b64db293683dfa24dd3cc05f/paper-1.17.1-411.jar",
+    "algorithm": "sha256",
+    "digest": "6cc1ee2f94253ce10b5374ed85fffc735a97d8f1b64db293683dfa24dd3cc05f",
+    "javaMajor": 17,
+    "gameSHA1": "a16d67e5807f57fc4e550299cf20226194497dc2",
+    "gameURL": "https://piston-data.mojang.com/v1/objects/a16d67e5807f57fc4e550299cf20226194497dc2/server.jar",
+    "dataVersion": 2730,
+    "installSHA256": "fe9a768363fd12e25129f585c9373849899a7917426032887c4a5ec3ebbda68c"
+  },
+  "paper:1.8.8": {
+    "software": "paper",
+    "version": "1.8.8",
+    "build": "445",
+    "url": "https://fill-data.papermc.io/v1/objects/7ff6d2cec671ef0d95b3723b5c92890118fb882d73b7f8fa0a2cd31d97c55f86/paper-1.8.8-445.jar",
+    "algorithm": "sha256",
+    "digest": "7ff6d2cec671ef0d95b3723b5c92890118fb882d73b7f8fa0a2cd31d97c55f86",
+    "javaMajor": 11,
+    "gameSHA1": "5fafba3f58c40dc51b5c3ca72a98f62dfdae1db7",
+    "gameURL": "https://launcher.mojang.com/v1/objects/5fafba3f58c40dc51b5c3ca72a98f62dfdae1db7/server.jar",
+    "dataVersion": 94,
+    "installSHA256": "883ec0cd61307f92f17fee37398e4cce29e4dc4974e03ba7ccedf0b609c8ee21"
+  },
+  "paper:26.3": {
+    "software": "paper",
+    "version": "26.3",
+    "build": "277",
+    "url": "https://fill-data.papermc.io/v1/objects/7b1ede07ecd07adea3b6fa1f6438a4e05c9ad7884306f9f91529e702be66c425/paper-26.3-277.jar",
+    "algorithm": "sha256",
+    "digest": "7b1ede07ecd07adea3b6fa1f6438a4e05c9ad7884306f9f91529e702be66c425",
+    "javaMajor": 25,
+    "gameSHA1": "33680f5f2ac32864d6d7cf5e56a705fdb3e05f4c",
+    "gameURL": "https://piston-data.mojang.com/v1/objects/33680f5f2ac32864d6d7cf5e56a705fdb3e05f4c/server.jar",
+    "dataVersion": 5023,
+    "installSHA256": "634f34015ba7d16fe3aa65abbeb1687a225d8f07f18ad366d7fe2a67eb4e4754"
+  },
+  "pumpkin:26.4": {
+    "software": "pumpkin",
+    "version": "26.4",
+    "build": "0.3.0",
+    "javaMajor": 0,
+    "dataVersion": 0
+  },
+  "purpur:1.21.11": {
+    "software": "purpur",
+    "version": "1.21.11",
+    "build": "2568",
+    "url": "https://api.purpurmc.org/v2/purpur/1.21.11/2568/download",
+    "algorithm": "sha256",
+    "digest": "ee199511bf0a970ee8459fe3a351703fec37293f00bc2de1c5cb746c7e4acc34",
+    "javaMajor": 21,
+    "gameSHA1": "64bb6d763bed0a9f1d632ec347938594144943ed",
+    "gameURL": "https://piston-data.mojang.com/v1/objects/64bb6d763bed0a9f1d632ec347938594144943ed/server.jar",
+    "dataVersion": 4671,
+    "installSHA256": "576c22b513392a6f49d6b9072e23aa0ab4391440b46881f577a3a9efe2f132f2"
+  },
+  "purpur:26.3": {
+    "software": "purpur",
+    "version": "26.3",
+    "build": "2662",
+    "url": "https://api.purpurmc.org/v2/purpur/26.3/2662/download",
+    "algorithm": "sha256",
+    "digest": "7de4b76859d6611764c250833d5f658166f8a756440c01a27904d2400cf7a1d3",
+    "javaMajor": 25,
+    "gameSHA1": "33680f5f2ac32864d6d7cf5e56a705fdb3e05f4c",
+    "gameURL": "https://piston-data.mojang.com/v1/objects/33680f5f2ac32864d6d7cf5e56a705fdb3e05f4c/server.jar",
+    "dataVersion": 5023,
+    "installSHA256": "579b630f83f4abb0da42a35a03a9332245553de55fd59efb2e040bbdfdfb6be9"
+  },
+  "quilt:1.21.1": {
+    "software": "quilt",
+    "version": "1.21.1",
+    "loaderVersion": "0.30.2",
+    "url": "https://piston-data.mojang.com/v1/objects/59353fb40c36d304f2035d51e7d6e6baa98dc05c/server.jar",
+    "algorithm": "sha1",
+    "digest": "59353fb40c36d304f2035d51e7d6e6baa98dc05c",
+    "javaMajor": 21,
+    "mainClass": "org.quiltmc.loader.impl.launch.knot.KnotServer",
+    "libraries": [
+      {
+        "name": "net.fabricmc:sponge-mixin:0.17.4+mixin.0.8.7",
+        "path": "net/fabricmc/sponge-mixin/0.17.4+mixin.0.8.7/sponge-mixin-0.17.4+mixin.0.8.7.jar",
+        "url": "https://maven.fabricmc.net/net/fabricmc/sponge-mixin/0.17.4+mixin.0.8.7/sponge-mixin-0.17.4+mixin.0.8.7.jar",
+        "algorithm": "sha256",
+        "digest": "1f0ae44db7295f8626f33b1dc0ad7f043d8954a8d6847247875fcc5dfcecc934"
+      },
+      {
+        "name": "org.quiltmc:quilt-json5:1.0.4+final",
+        "path": "org/quiltmc/quilt-json5/1.0.4+final/quilt-json5-1.0.4+final.jar",
+        "url": "https://maven.quiltmc.org/repository/release/org/quiltmc/quilt-json5/1.0.4+final/quilt-json5-1.0.4+final.jar",
+        "algorithm": "sha256",
+        "digest": "c07d781820af7dc304de7c7fda9c4dd9c479851d451b1cb473851d6af226ac37"
+      },
+      {
+        "name": "org.ow2.asm:asm:9.10.1",
+        "path": "org/ow2/asm/asm/9.10.1/asm-9.10.1.jar",
+        "url": "https://maven.fabricmc.net/org/ow2/asm/asm/9.10.1/asm-9.10.1.jar",
+        "algorithm": "sha256",
+        "digest": "ed825d10ab1399c8c0cb669e688cf0c8c82629b4c8399b58352b68e92ca10fcb"
+      },
+      {
+        "name": "org.ow2.asm:asm-analysis:9.10.1",
+        "path": "org/ow2/asm/asm-analysis/9.10.1/asm-analysis-9.10.1.jar",
+        "url": "https://maven.fabricmc.net/org/ow2/asm/asm-analysis/9.10.1/asm-analysis-9.10.1.jar",
+        "algorithm": "sha256",
+        "digest": "dede75a21306b65974ecd8f87114ff6970f09fb794157a4ca09ab25c888c2bfc"
+      },
+      {
+        "name": "org.ow2.asm:asm-commons:9.10.1",
+        "path": "org/ow2/asm/asm-commons/9.10.1/asm-commons-9.10.1.jar",
+        "url": "https://maven.fabricmc.net/org/ow2/asm/asm-commons/9.10.1/asm-commons-9.10.1.jar",
+        "algorithm": "sha256",
+        "digest": "6d0abefb7cbf972ea16edb37ec14835372505063a45f976ab7ea889ed9497895"
+      },
+      {
+        "name": "org.ow2.asm:asm-tree:9.10.1",
+        "path": "org/ow2/asm/asm-tree/9.10.1/asm-tree-9.10.1.jar",
+        "url": "https://maven.fabricmc.net/org/ow2/asm/asm-tree/9.10.1/asm-tree-9.10.1.jar",
+        "algorithm": "sha256",
+        "digest": "3dfb0d5b6a106cd40b5b250e39935fbf2f927f4477546a5369a3ac609cf0506b"
+      },
+      {
+        "name": "org.ow2.asm:asm-util:9.10.1",
+        "path": "org/ow2/asm/asm-util/9.10.1/asm-util-9.10.1.jar",
+        "url": "https://maven.fabricmc.net/org/ow2/asm/asm-util/9.10.1/asm-util-9.10.1.jar",
+        "algorithm": "sha256",
+        "digest": "1bb99d091fba2597dc6d51193e9bbcf0d8447e7ed96bd8f0198b18152f09655c"
+      },
+      {
+        "name": "org.quiltmc:quilt-config:1.3.3",
+        "path": "org/quiltmc/quilt-config/1.3.3/quilt-config-1.3.3.jar",
+        "url": "https://maven.quiltmc.org/repository/release/org/quiltmc/quilt-config/1.3.3/quilt-config-1.3.3.jar",
+        "algorithm": "sha256",
+        "digest": "891fe9eb45fa8bd83e27925264e75e9b2e592d3ead7e494af9638d3006c51e27"
+      },
+      {
+        "name": "org.quiltmc:quilt-loader:0.30.2",
+        "path": "org/quiltmc/quilt-loader/0.30.2/quilt-loader-0.30.2.jar",
+        "url": "https://maven.quiltmc.org/repository/release/org/quiltmc/quilt-loader/0.30.2/quilt-loader-0.30.2.jar",
+        "algorithm": "sha256",
+        "digest": "273033b1e92793e87f4800b02c6f3d8a89e14cbb71a8087a1f008837f24ab945"
+      },
+      {
+        "name": "org.quiltmc:hashed:1.21.1",
+        "path": "org/quiltmc/hashed/1.21.1/hashed-1.21.1.jar",
+        "url": "https://maven.quiltmc.org/repository/release/org/quiltmc/hashed/1.21.1/hashed-1.21.1.jar",
+        "algorithm": "sha256",
+        "digest": "efb6f3a6b82d9a8d30ca5d4fce2a699347bd8fb0fe21d0734107d159ed9324cb"
+      },
+      {
+        "name": "net.fabricmc:intermediary:1.21.1",
+        "path": "net/fabricmc/intermediary/1.21.1/intermediary-1.21.1.jar",
+        "url": "https://maven.fabricmc.net/net/fabricmc/intermediary/1.21.1/intermediary-1.21.1.jar",
+        "algorithm": "sha256",
+        "digest": "6059157dfb4a536ec151697004f74f6004b7d346b289c2f89849e0e585aa36fa"
+      }
+    ],
+    "dataVersion": 3955,
+    "installSHA256": "47142cbe51eff1bc37dc18ce1be80c9b2f681a58353c204dd69faaa6d53c04f7"
+  },
+  "quilt:26.3": {
+    "software": "quilt",
+    "version": "26.3",
+    "loaderVersion": "0.30.2",
+    "url": "https://piston-data.mojang.com/v1/objects/33680f5f2ac32864d6d7cf5e56a705fdb3e05f4c/server.jar",
+    "algorithm": "sha1",
+    "digest": "33680f5f2ac32864d6d7cf5e56a705fdb3e05f4c",
+    "javaMajor": 25,
+    "mainClass": "org.quiltmc.loader.impl.launch.knot.KnotServer",
+    "libraries": [
+      {
+        "name": "net.fabricmc:sponge-mixin:0.17.4+mixin.0.8.7",
+        "path": "net/fabricmc/sponge-mixin/0.17.4+mixin.0.8.7/sponge-mixin-0.17.4+mixin.0.8.7.jar",
+        "url": "https://maven.fabricmc.net/net/fabricmc/sponge-mixin/0.17.4+mixin.0.8.7/sponge-mixin-0.17.4+mixin.0.8.7.jar",
+        "algorithm": "sha256",
+        "digest": "1f0ae44db7295f8626f33b1dc0ad7f043d8954a8d6847247875fcc5dfcecc934"
+      },
+      {
+        "name": "org.quiltmc:quilt-json5:1.0.4+final",
+        "path": "org/quiltmc/quilt-json5/1.0.4+final/quilt-json5-1.0.4+final.jar",
+        "url": "https://maven.quiltmc.org/repository/release/org/quiltmc/quilt-json5/1.0.4+final/quilt-json5-1.0.4+final.jar",
+        "algorithm": "sha256",
+        "digest": "c07d781820af7dc304de7c7fda9c4dd9c479851d451b1cb473851d6af226ac37"
+      },
+      {
+        "name": "org.ow2.asm:asm:9.10.1",
+        "path": "org/ow2/asm/asm/9.10.1/asm-9.10.1.jar",
+        "url": "https://maven.fabricmc.net/org/ow2/asm/asm/9.10.1/asm-9.10.1.jar",
+        "algorithm": "sha256",
+        "digest": "ed825d10ab1399c8c0cb669e688cf0c8c82629b4c8399b58352b68e92ca10fcb"
+      },
+      {
+        "name": "org.ow2.asm:asm-analysis:9.10.1",
+        "path": "org/ow2/asm/asm-analysis/9.10.1/asm-analysis-9.10.1.jar",
+        "url": "https://maven.fabricmc.net/org/ow2/asm/asm-analysis/9.10.1/asm-analysis-9.10.1.jar",
+        "algorithm": "sha256",
+        "digest": "dede75a21306b65974ecd8f87114ff6970f09fb794157a4ca09ab25c888c2bfc"
+      },
+      {
+        "name": "org.ow2.asm:asm-commons:9.10.1",
+        "path": "org/ow2/asm/asm-commons/9.10.1/asm-commons-9.10.1.jar",
+        "url": "https://maven.fabricmc.net/org/ow2/asm/asm-commons/9.10.1/asm-commons-9.10.1.jar",
+        "algorithm": "sha256",
+        "digest": "6d0abefb7cbf972ea16edb37ec14835372505063a45f976ab7ea889ed9497895"
+      },
+      {
+        "name": "org.ow2.asm:asm-tree:9.10.1",
+        "path": "org/ow2/asm/asm-tree/9.10.1/asm-tree-9.10.1.jar",
+        "url": "https://maven.fabricmc.net/org/ow2/asm/asm-tree/9.10.1/asm-tree-9.10.1.jar",
+        "algorithm": "sha256",
+        "digest": "3dfb0d5b6a106cd40b5b250e39935fbf2f927f4477546a5369a3ac609cf0506b"
+      },
+      {
+        "name": "org.ow2.asm:asm-util:9.10.1",
+        "path": "org/ow2/asm/asm-util/9.10.1/asm-util-9.10.1.jar",
+        "url": "https://maven.fabricmc.net/org/ow2/asm/asm-util/9.10.1/asm-util-9.10.1.jar",
+        "algorithm": "sha256",
+        "digest": "1bb99d091fba2597dc6d51193e9bbcf0d8447e7ed96bd8f0198b18152f09655c"
+      },
+      {
+        "name": "org.quiltmc:quilt-config:1.3.3",
+        "path": "org/quiltmc/quilt-config/1.3.3/quilt-config-1.3.3.jar",
+        "url": "https://maven.quiltmc.org/repository/release/org/quiltmc/quilt-config/1.3.3/quilt-config-1.3.3.jar",
+        "algorithm": "sha256",
+        "digest": "891fe9eb45fa8bd83e27925264e75e9b2e592d3ead7e494af9638d3006c51e27"
+      },
+      {
+        "name": "org.quiltmc:quilt-loader:0.30.2",
+        "path": "org/quiltmc/quilt-loader/0.30.2/quilt-loader-0.30.2.jar",
+        "url": "https://maven.quiltmc.org/repository/release/org/quiltmc/quilt-loader/0.30.2/quilt-loader-0.30.2.jar",
+        "algorithm": "sha256",
+        "digest": "273033b1e92793e87f4800b02c6f3d8a89e14cbb71a8087a1f008837f24ab945"
+      }
+    ],
+    "dataVersion": 5023,
+    "installSHA256": "468aa7c67238f9e4c8b60016c5f96b3ccb30745e2f942db1485251c58fcaa0b2"
+  },
+  "vanilla:1.10.2": {
+    "software": "vanilla",
+    "version": "1.10.2",
+    "url": "https://piston-data.mojang.com/v1/objects/3d501b23df53c548254f5e3f66492d178a48db63/server.jar",
+    "algorithm": "sha1",
+    "digest": "3d501b23df53c548254f5e3f66492d178a48db63",
+    "javaMajor": 17,
+    "dataVersion": 512,
+    "installSHA256": "b8e09c3f113ad386b6be8059bfcd67d5f8fdd81734f1a5a1c750ca5b6280de3e"
+  },
+  "vanilla:1.11.2": {
+    "software": "vanilla",
+    "version": "1.11.2",
+    "url": "https://piston-data.mojang.com/v1/objects/f00c294a1576e03fddcac777c3cf4c7d404c4ba4/server.jar",
+    "algorithm": "sha1",
+    "digest": "f00c294a1576e03fddcac777c3cf4c7d404c4ba4",
+    "javaMajor": 17,
+    "dataVersion": 922,
+    "installSHA256": "ec81855955b36c1a6786b107439a0282a9503e37b62f1893efafff5cc4d72e9d"
+  },
+  "vanilla:1.12.2": {
+    "software": "vanilla",
+    "version": "1.12.2",
+    "url": "https://piston-data.mojang.com/v1/objects/886945bfb2b978778c3a0288fd7fab09d315b25f/server.jar",
+    "algorithm": "sha1",
+    "digest": "886945bfb2b978778c3a0288fd7fab09d315b25f",
+    "javaMajor": 17,
+    "dataVersion": 1343,
+    "installSHA256": "161afb35f1b662a9d02792b71c472495e37e30eeb3eb5ae133a3dfcce7769f03"
+  },
+  "vanilla:1.13.2": {
+    "software": "vanilla",
+    "version": "1.13.2",
+    "url": "https://piston-data.mojang.com/v1/objects/3737db93722a9e39eeada7c27e7aca28b144ffa7/server.jar",
+    "algorithm": "sha1",
+    "digest": "3737db93722a9e39eeada7c27e7aca28b144ffa7",
+    "javaMajor": 17,
+    "dataVersion": 1631,
+    "installSHA256": "83be1e5fded4bb66c84fb9d238dc58723222623a161edf0c875dd1a806e88618"
+  },
+  "vanilla:1.14.4": {
+    "software": "vanilla",
+    "version": "1.14.4",
+    "url": "https://piston-data.mojang.com/v1/objects/3dc3d84a581f14691199cf6831b71ed1296a9fdf/server.jar",
+    "algorithm": "sha1",
+    "digest": "3dc3d84a581f14691199cf6831b71ed1296a9fdf",
+    "javaMajor": 17,
+    "dataVersion": 1976,
+    "installSHA256": "e0d895116b115e0a99453180ae9384e08ded2c6c97e73a66b66498c45669030b"
+  },
+  "vanilla:1.15.2": {
+    "software": "vanilla",
+    "version": "1.15.2",
+    "url": "https://piston-data.mojang.com/v1/objects/bb2b6b1aefcd70dfd1892149ac3a215f6c636b07/server.jar",
+    "algorithm": "sha1",
+    "digest": "bb2b6b1aefcd70dfd1892149ac3a215f6c636b07",
+    "javaMajor": 17,
+    "dataVersion": 2230,
+    "installSHA256": "044143f2dcf4b108193be9beed01db8657945a023dcc678a1671bcca1e77f2c1"
+  },
+  "vanilla:1.16.5": {
+    "software": "vanilla",
+    "version": "1.16.5",
+    "url": "https://piston-data.mojang.com/v1/objects/1b557e7b033b583cd9f66746b7a9ab1ec1673ced/server.jar",
+    "algorithm": "sha1",
+    "digest": "1b557e7b033b583cd9f66746b7a9ab1ec1673ced",
+    "javaMajor": 17,
+    "dataVersion": 2586,
+    "installSHA256": "6d9f39531be69d6fa48029740b7a96496ad1507c601dc4eaf3754b7289d0fec5"
+  },
+  "vanilla:1.17.1": {
+    "software": "vanilla",
+    "version": "1.17.1",
+    "url": "https://piston-data.mojang.com/v1/objects/a16d67e5807f57fc4e550299cf20226194497dc2/server.jar",
+    "algorithm": "sha1",
+    "digest": "a16d67e5807f57fc4e550299cf20226194497dc2",
+    "javaMajor": 17,
+    "dataVersion": 2730,
+    "installSHA256": "f0520cceb62fa6dbeef58de4e9666db41bd3ba88ef384be0bd9717eb7947f820"
+  },
+  "vanilla:1.18.2": {
+    "software": "vanilla",
+    "version": "1.18.2",
+    "url": "https://piston-data.mojang.com/v1/objects/c8f83c5655308435b3dcf03c06d9fe8740a77469/server.jar",
+    "algorithm": "sha1",
+    "digest": "c8f83c5655308435b3dcf03c06d9fe8740a77469",
+    "javaMajor": 17,
+    "dataVersion": 2975,
+    "installSHA256": "a3532f827829186633e208fe04e9d7f8a77bd9cf764a0ab9c43ca2a538208217"
+  },
+  "vanilla:1.19.4": {
+    "software": "vanilla",
+    "version": "1.19.4",
+    "url": "https://piston-data.mojang.com/v1/objects/8f3112a1049751cc472ec13e397eade5336ca7ae/server.jar",
+    "algorithm": "sha1",
+    "digest": "8f3112a1049751cc472ec13e397eade5336ca7ae",
+    "javaMajor": 17,
+    "dataVersion": 3337,
+    "installSHA256": "e794bab60ebfbfa065d8a58b1c333f27bfccf7c9a1c3c7de9e64eb8535d9e135"
+  },
+  "vanilla:1.20.6": {
+    "software": "vanilla",
+    "version": "1.20.6",
+    "url": "https://piston-data.mojang.com/v1/objects/145ff0858209bcfc164859ba735d4199aafa1eea/server.jar",
+    "algorithm": "sha1",
+    "digest": "145ff0858209bcfc164859ba735d4199aafa1eea",
+    "javaMajor": 21,
+    "dataVersion": 3839,
+    "installSHA256": "a60e73ce4a6128bfe85c22f9735f1019d568731a7acad052f495ec9f044c4fd8"
+  },
+  "vanilla:1.21.11": {
+    "software": "vanilla",
+    "version": "1.21.11",
+    "url": "https://piston-data.mojang.com/v1/objects/64bb6d763bed0a9f1d632ec347938594144943ed/server.jar",
+    "algorithm": "sha1",
+    "digest": "64bb6d763bed0a9f1d632ec347938594144943ed",
+    "javaMajor": 21,
+    "dataVersion": 4671,
+    "installSHA256": "22f61539ea2c78ee3b02c52b864d498250c42ba40f92528771b7d6d0c1a402df"
+  },
+  "vanilla:1.8": {
+    "software": "vanilla",
+    "version": "1.8",
+    "url": "https://launcher.mojang.com/v1/objects/a028f00e678ee5c6aef0e29656dca091b5df11c7/server.jar",
+    "algorithm": "sha1",
+    "digest": "a028f00e678ee5c6aef0e29656dca091b5df11c7",
+    "javaMajor": 17,
+    "dataVersion": 74,
+    "installSHA256": "87e85df05ad7459c11339d4ceb462792ad9ec8f52edef4f5b24029508a9918a9"
+  },
+  "vanilla:1.8.8": {
+    "software": "vanilla",
+    "version": "1.8.8",
+    "url": "https://launcher.mojang.com/v1/objects/5fafba3f58c40dc51b5c3ca72a98f62dfdae1db7/server.jar",
+    "algorithm": "sha1",
+    "digest": "5fafba3f58c40dc51b5c3ca72a98f62dfdae1db7",
+    "javaMajor": 17,
+    "dataVersion": 94,
+    "installSHA256": "26db7aa02295b65ec1b06a39bdce81a2b5e8afcc531f2073a5f3f36bd882d791"
+  },
+  "vanilla:1.8.9": {
+    "software": "vanilla",
+    "version": "1.8.9",
+    "url": "https://launcher.mojang.com/v1/objects/b58b2ceb36e01bcd8dbf49c8fb66c55a9f0676cd/server.jar",
+    "algorithm": "sha1",
+    "digest": "b58b2ceb36e01bcd8dbf49c8fb66c55a9f0676cd",
+    "javaMajor": 17,
+    "dataVersion": 95,
+    "installSHA256": "0c17ef0fd744a8541080b2d85d0e8cd9ad6189cd908f7e1f055ad66829ded43c"
+  },
+  "vanilla:1.9.4": {
+    "software": "vanilla",
+    "version": "1.9.4",
+    "url": "https://piston-data.mojang.com/v1/objects/edbb7b1758af33d365bf835eb9d13de005b1e274/server.jar",
+    "algorithm": "sha1",
+    "digest": "edbb7b1758af33d365bf835eb9d13de005b1e274",
+    "javaMajor": 17,
+    "dataVersion": 184,
+    "installSHA256": "f3b59d671622a7038d487841be5d8570bcdfa26ab3ca2441dc1fd13e3fe955d9"
+  },
+  "vanilla:26.1.2": {
+    "software": "vanilla",
+    "version": "26.1.2",
+    "url": "https://piston-data.mojang.com/v1/objects/97ccd4c0ed3f81bbb7bfacddd1090b0c56f9bc51/server.jar",
+    "algorithm": "sha1",
+    "digest": "97ccd4c0ed3f81bbb7bfacddd1090b0c56f9bc51",
+    "javaMajor": 25,
+    "dataVersion": 4790,
+    "installSHA256": "4086c22282fa4a45bbe54895c06fe556b57b8ef7f1bd26e550bd3e88846fa2f1"
+  },
+  "vanilla:26.2": {
+    "software": "vanilla",
+    "version": "26.2",
+    "url": "https://piston-data.mojang.com/v1/objects/823e2250d24b3ddac457a60c92a6a941943fcd6a/server.jar",
+    "algorithm": "sha1",
+    "digest": "823e2250d24b3ddac457a60c92a6a941943fcd6a",
+    "javaMajor": 25,
+    "dataVersion": 4903,
+    "installSHA256": "2a6c08b96136250a1c3f03fd5c279ac23a25092241be2580f5ff69b775878752"
+  },
+  "vanilla:26.3": {
+    "software": "vanilla",
+    "version": "26.3",
+    "url": "https://piston-data.mojang.com/v1/objects/33680f5f2ac32864d6d7cf5e56a705fdb3e05f4c/server.jar",
+    "algorithm": "sha1",
+    "digest": "33680f5f2ac32864d6d7cf5e56a705fdb3e05f4c",
+    "javaMajor": 25,
+    "dataVersion": 5023,
+    "installSHA256": "247352b0a5180624257a5a56e3771f4b893b623e361f78f87f11698e706da3a0"
+  },
+  "vanilla:26.4": {
+    "software": "vanilla",
+    "version": "26.4",
+    "url": "https://piston-data.mojang.com/v1/objects/61082a6d523bb729ae1e775a0c3c74bdee576c27/server.jar",
+    "algorithm": "sha1",
+    "digest": "61082a6d523bb729ae1e775a0c3c74bdee576c27",
+    "javaMajor": 25,
+    "dataVersion": 5136,
+    "installSHA256": "82e15fda4e620b17453a18cedf94b99a26cd2dea9eafc27b566d7104d620a213"
+  }
+}

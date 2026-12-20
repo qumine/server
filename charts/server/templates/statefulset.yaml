@@ -1,0 +1,168 @@
+{{- $bedrock := eq .Values.software "Bedrock" }}
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ .Release.Name }}-server
+  namespace: {{ .Release.Namespace }}
+spec:
+  replicas: 1
+  serviceName: {{ .Release.Name }}-headless
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: qumine-server
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: qumine-server
+        app.kubernetes.io/instance: {{ .Release.Name }}
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/config.yaml") . | sha256sum }}
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      automountServiceAccountToken: false
+      {{- if $bedrock }}
+      nodeSelector:
+        kubernetes.io/arch: amd64
+      {{- end }}
+      terminationGracePeriodSeconds: 120
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+      - name: server
+        image: {{ include "qumine-server.image" . | quote }}
+        imagePullPolicy: {{ .Values.image.pullPolicy }}
+        {{- with include "qumine-server.downloadProxy" . }}
+        env:
+        - name: QUMINE_DOWNLOAD_PROXY
+          value: {{ . | quote }}
+        {{- end }}
+        resources: {{- toYaml .Values.resources | nindent 10 }}
+        securityContext:
+          readOnlyRootFilesystem: true
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop: [ALL]
+        ports:
+        - name: game
+          containerPort: {{ ternary 19132 25565 $bedrock }}
+        {{- if $bedrock }}
+        - name: game-udp
+          containerPort: 19132
+          protocol: UDP
+        {{- end }}
+        - name: agent
+          containerPort: 8080
+        startupProbe:
+          httpGet: {path: /readyz, port: agent}
+          periodSeconds: 5
+          failureThreshold: 120
+        readinessProbe:
+          httpGet: {path: /readyz, port: agent}
+        livenessProbe:
+          httpGet: {path: /healthz, port: agent}
+        volumeMounts:
+        - name: data
+          mountPath: /data
+        - name: tmp
+          mountPath: /tmp
+        - name: config
+          mountPath: /etc/qumine/config
+          readOnly: true
+        - name: access
+          mountPath: /etc/qumine/access
+          readOnly: true
+        {{- if .Values.agentTokenSecret }}
+        - name: agent-token
+          mountPath: /etc/qumine/agent
+          readOnly: true
+        {{- end }}
+      {{- if .Values.geyser.enabled }}
+      {{- $key := "" }}
+      {{- range .Values.addons }}
+      {{- if eq (lower .name) "mr-wkkoqhrh" }}{{ fail "Remove the Geyser plugin or mod before enabling the sidecar" }}{{ end }}
+      {{- if and (eq .kind "Plugin") (eq .name "geysermc-floodgate") }}{{ $key = "plugins/floodgate" }}{{ end }}
+      {{- if and (eq .kind "Mod") (eq (lower .name) "mr-bwrnnfkb") }}{{ $key = "config/floodgate" }}{{ end }}
+      {{- end }}
+      - name: geyser
+        image: {{ include "qumine-server.image" . | quote }}
+        imagePullPolicy: {{ .Values.image.pullPolicy }}
+        args: ["geyser"]
+        workingDir: /tmp
+        env:
+        - {name: GEYSER_BEDROCK_PORT, value: "19132"}
+        - {name: GEYSER_BEDROCK_SIGNALING_MODE, value: builtin}
+        - {name: GEYSER_BEDROCK_SIGNALING_STUN_DISCOVERY, value: "false"}
+        - {name: GEYSER_JAVA_ADDRESS, value: "127.0.0.1"}
+        - {name: GEYSER_JAVA_PORT, value: "25565"}
+        - {name: GEYSER_JAVA_AUTH_TYPE, value: {{ ternary "floodgate" "online" (ne $key "") | quote }}}
+        {{- with .Values.geyser.advertiseAddress }}
+        - {name: GEYSER_BEDROCK_SIGNALING_ADVERTISE_ADDRESSES, value: {{ . | quote }}}
+        {{- end }}
+        securityContext:
+          readOnlyRootFilesystem: true
+          allowPrivilegeEscalation: false
+          capabilities: {drop: [ALL]}
+        resources:
+          requests: {cpu: 100m, memory: 512Mi}
+          limits: {cpu: "1", memory: 768Mi}
+        ports:
+        - {name: bedrock, containerPort: 19132, protocol: TCP}
+        - {name: bedrock-rtc, containerPort: 19132, protocol: UDP}
+        readinessProbe:
+          httpGet: {path: /v1/join, port: bedrock}
+          timeoutSeconds: 3
+        volumeMounts:
+        - {name: geyser-tmp, mountPath: /tmp}
+        {{- if $key }}
+        - {name: data, mountPath: /floodgate, subPath: {{ $key | quote }}, readOnly: true}
+        {{- end }}
+      {{- end }}
+      volumes:
+      {{- if .Values.geyser.enabled }}
+      - name: geyser-tmp
+        emptyDir: {}
+      {{- end }}
+      - name: tmp
+        emptyDir: {}
+      - name: config
+        configMap:
+          name: {{ .Release.Name }}-server
+          items:
+          - {key: config.json, path: config.json}
+      - name: access
+        configMap:
+          name: {{ .Release.Name }}-server
+          items:
+          - {key: access.json, path: access.json}
+      {{- if .Values.agentTokenSecret }}
+      - name: agent-token
+        secret:
+          secretName: {{ .Values.agentTokenSecret }}
+          items:
+          - {key: token, path: token}
+      {{- end }}
+      {{- if .Values.storage.existingClaim }}
+      - name: data
+        persistentVolumeClaim:
+          claimName: {{ .Values.storage.existingClaim }}
+      {{- else }}
+  volumeClaimTemplates:
+  - metadata:
+      name: data
+    spec:
+      accessModes: [ReadWriteOnce]
+      {{- with .Values.storage.storageClassName }}
+      storageClassName: {{ . | quote }}
+      {{- end }}
+      resources:
+        requests:
+          storage: {{ .Values.storage.size }}
+      {{- end }}

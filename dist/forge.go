@@ -1,0 +1,221 @@
+package dist
+
+import (
+	"archive/zip"
+	"bufio"
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"time"
+)
+
+const (
+	forgePromotions = "https://files.minecraftforge.net/net/minecraftforge/forge/promotions_slim.json"
+	forgeMaven      = "https://maven.minecraftforge.net/net/minecraftforge/forge"
+)
+
+var forgeVersion = regexp.MustCompile(`^[0-9]+(?:\.[0-9]+){2,3}$`)
+
+// Forge's Maven version contains the game version. The runtime contract
+// records only the loader portion, as used in a Modrinth manifest.
+func (c *Client) resolveForge(ctx context.Context, a *Artifact, pin string) error {
+	if pin == "" {
+		var releases struct {
+			Promos map[string]string `json:"promos"`
+		}
+		if _, err := c.getJSON(ctx, cmp.Or(c.ForgePromotionsURL, forgePromotions), &releases); err != nil {
+			return err
+		}
+		pin = cmp.Or(releases.Promos[a.Version+"-recommended"], releases.Promos[a.Version+"-latest"])
+	}
+	if !forgeVersion.MatchString(pin) {
+		return fmt.Errorf("no valid Forge loader for Minecraft %s (got %q)", a.Version, pin)
+	}
+	v := a.Version + "-" + pin
+	if a.Version == "1.8.9" {
+		v += "-1.8.9"
+	}
+	installer := fmt.Sprintf("%s/%s/forge-%s-installer.jar", cmp.Or(c.ForgeURL, forgeMaven), v, v)
+	alg, digest, err := c.sidecar(ctx, installer)
+	if err != nil {
+		return fmt.Errorf("Forge %s installer: %w", v, err)
+	}
+	a.LoaderVersion = pin
+	a.URL, a.Algorithm, a.Digest = installer, alg, digest
+	return nil
+}
+
+// Forge's shim looks for libraries relative to the current directory.
+// Resolve its class path during installation so it can launch from /data with
+// no library copies or links out of the writable world volume.
+func forgeArgs(a *Artifact, loader, libs, raw string) (string, int, error) {
+	shim := "forge-" + a.Version + "-" + a.LoaderVersion + "-shim.jar"
+	prefix, ok := strings.CutSuffix(strings.TrimSpace(raw), "-jar "+shim)
+	if !ok {
+		return "", 0, errors.New("unrecognized Forge launch file")
+	}
+	z, err := zip.OpenReader(filepath.Join(loader, shim))
+	if err != nil {
+		return "", 0, err
+	}
+	defer z.Close()
+	list, err := z.Open("bootstrap-shim.list")
+	if err != nil {
+		return "", 0, err
+	}
+	defer list.Close()
+	var paths []string
+	scanner := bufio.NewScanner(list)
+	for scanner.Scan() {
+		fields := strings.Split(scanner.Text(), "\t")
+		if len(fields) != 3 || !hex64.MatchString(fields[0]) || !isLocal(fields[2]) || !argToken(fields[2]) || strings.Contains(fields[2], ":") {
+			return "", 0, errors.New("invalid Forge library entry")
+		}
+		path := filepath.Join(libs, filepath.FromSlash(fields[2]))
+		if err := verifyFile(path, fields[0]); err != nil {
+			return "", 0, err
+		}
+		paths = append(paths, path)
+	}
+	if err := scanner.Err(); err != nil {
+		return "", 0, err
+	}
+	if len(paths) == 0 {
+		return "", 0, errors.New("empty Forge class path")
+	}
+	args := prefix + "-DlibraryDirectory=" + libs + "\n-cp\n" + strings.Join(paths, ":") + "\nnet.minecraftforge.bootstrap.ForgeBootstrap\n--launchTarget\nforge_server\n"
+	return args, len(paths), nil
+}
+
+// Through 1.16 Forge installed a top-level executable jar whose manifest
+// locates libraries and minecraft_server.<game>.jar beside it.
+func (a *Artifact) classicForge() bool {
+	n := javaMinor(a.Version)
+	return a.Software == Forge && n >= 8 && n <= 16
+}
+
+func installClassicForge(ctx context.Context, a *Artifact, dir, java string, stdout, stderr io.Writer) (string, string, error) {
+	loader := filepath.Join(dir, "loader")
+	installer, err := filepath.Abs(filepath.Join(dir, installerJar))
+	if err != nil {
+		return "", "", err
+	}
+	if err := runInstaller(ctx, java, installer, loader, "", stdout, stderr); err != nil {
+		return "", "", fmt.Errorf("Forge installer: %w", err)
+	}
+	game := filepath.Join(loader, "minecraft_server."+a.Version+".jar")
+	if err := verifyFile(game, a.GameSHA1); err != nil {
+		return "", "", err
+	}
+	matches, err := filepath.Glob(filepath.Join(loader, "forge-"+a.Version+"-"+a.LoaderVersion+"*.jar"))
+	if err != nil || len(matches) != 1 {
+		return "", "", fmt.Errorf("expected a single Forge launcher for %s, got %v", a.Version, matches)
+	}
+	if err := os.Remove(installer); err != nil {
+		return "", "", err
+	}
+	os.Remove(filepath.Join(loader, "installer.jar.log"))
+	// The 1.16 installer timestamps every entry of the SRG jar at
+	// install time. Forge also loads this jar at run time.
+	files, err := filepath.Glob(filepath.Join(loader, "libraries/net/minecraft/server/*/*-srg.jar"))
+	if err != nil {
+		return "", "", err
+	}
+	for _, file := range files {
+		if err := normalizeJarTimes(file); err != nil {
+			return "", "", err
+		}
+	}
+	return game, matches[0], nil
+}
+
+// Preserve compressed class bytes and their CRCs. Only the zip metadata
+// varies across installations of the same verified Forge release.
+func normalizeJarTimes(name string) error {
+	z, err := zip.OpenReader(name)
+	if err != nil {
+		return err
+	}
+	defer z.Close()
+	dst, err := os.Create(name + ".tmp")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(name + ".tmp")
+	w := zip.NewWriter(dst)
+	buf := make([]byte, 32<<10)
+	for _, file := range z.File {
+		r, err := file.OpenRaw()
+		if err != nil {
+			dst.Close()
+			return err
+		}
+		h := file.FileHeader
+		h.Modified = time.Time{}
+		h.ModifiedTime, h.ModifiedDate, h.Extra = 0, 0, nil //nolint:staticcheck // CreateRaw writes the DOS timestamps even when Modified is zero.
+		out, err := w.CreateRaw(&h)
+		if err != nil {
+			dst.Close()
+			return err
+		}
+		if _, err := io.CopyBuffer(out, r, buf); err != nil {
+			dst.Close()
+			return err
+		}
+	}
+	if err := w.Close(); err != nil {
+		dst.Close()
+		return err
+	}
+	if err := dst.Close(); err != nil {
+		return err
+	}
+	return os.Rename(name+".tmp", name)
+}
+
+// Forge and NeoForge fetch additional dependencies in a Java subprocess.
+// Unlike Go, the JVM needs explicit proxy settings for those HTTPS requests.
+// An empty target installs into the working directory on older Forge.
+func runInstaller(ctx context.Context, java, installer, dir, target string, stdout, stderr io.Writer) error {
+	var args []string
+	if raw := cmp.Or(os.Getenv("HTTPS_PROXY"), os.Getenv("https_proxy")); raw != "" {
+		if !strings.Contains(raw, "://") {
+			raw = "http://" + raw
+		}
+		p, err := url.Parse(raw)
+		if err != nil || p.Scheme != "http" || p.Hostname() == "" || p.User != nil || (p.Path != "" && p.Path != "/") || p.RawQuery != "" || p.Fragment != "" {
+			return errors.New("Forge installers need an HTTP forward proxy without credentials in HTTPS_PROXY")
+		}
+		host, port := p.Hostname(), cmp.Or(p.Port(), "80")
+		args = append(args, "-Dhttps.proxyHost="+host, "-Dhttps.proxyPort="+port, "-Dhttp.proxyHost="+host, "-Dhttp.proxyPort="+port)
+		if bypass := cmp.Or(os.Getenv("NO_PROXY"), os.Getenv("no_proxy")); bypass != "" {
+			var hosts []string
+			for name := range strings.SplitSeq(bypass, ",") {
+				name = strings.TrimSpace(name)
+				if name == "" {
+					continue
+				}
+				if strings.HasPrefix(name, ".") {
+					name = "*" + name
+				}
+				hosts = append(hosts, name)
+			}
+			args = append(args, "-Dhttp.nonProxyHosts="+strings.Join(hosts, "|"))
+		}
+	}
+	args = append(args, "-jar", installer, "--installServer")
+	if target != "" {
+		args = append(args, target)
+	}
+	cmd := exec.CommandContext(ctx, java, args...)
+	cmd.Dir, cmd.Stdout, cmd.Stderr = dir, stdout, stderr
+	return cmd.Run()
+}

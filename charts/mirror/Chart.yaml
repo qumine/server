@@ -1,0 +1,8 @@
+apiVersion: v2
+name: qumine-mirror
+description: Private cache for verified QuMine runtime downloads
+home: https://server.qumine.io/docs/mirror/
+icon: https://server.qumine.io/images/logo.png
+version: 0.1.0
+type: application
+kubeVersion: ">=1.35.0-0"

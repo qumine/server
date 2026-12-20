@@ -1,0 +1,248 @@
+// Package backup archives the data directory into pre-signed multipart
+// uploads and restores archives into an empty data directory.
+package backup
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"hash"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"time"
+
+	agentv1 "github.com/qumine/server/api/agent/v1"
+
+	"github.com/qumine/server/fetch"
+)
+
+// errTooLarge means the archive does not fit the upload.
+var errTooLarge = errors.New("archive exceeds the upload's size limit")
+
+func validateUpload(up agentv1.Upload) error {
+	if len(up.PartURLs) == 0 {
+		return errors.New("upload.partURLs is empty")
+	}
+	if len(up.PartURLs) > 10000 {
+		return errors.New("upload.partURLs has more than 10000 parts")
+	}
+	if up.PartSize < agentv1.MinPartSize || up.PartSize > agentv1.MaxPartSize {
+		return fmt.Errorf("upload.partSize must be between %d and %d bytes", int64(agentv1.MinPartSize), int64(agentv1.MaxPartSize))
+	}
+	if up.MaxBytes <= 0 {
+		return errors.New("upload.maxBytes must be positive")
+	}
+	for i, u := range up.PartURLs {
+		pu, err := url.Parse(u)
+		if err != nil || (pu.Scheme != "https" && pu.Scheme != "http") || pu.Host == "" {
+			return fmt.Errorf("upload.partURLs[%d] is not an http(s) URL", i)
+		}
+	}
+	return nil
+}
+
+// uploader writes the parts of a pre-signed multipart upload, which the
+// operator completes, and fails rather than exceed MaxBytes or the part
+// URLs. Each part is buffered: a pre-signed PUT needs its length and a
+// retry its bytes. Parts over maxMemoryPart spool to the data volume,
+// because the agent shares the JVM's memory limit. It keeps ctx to
+// implement io.Writer.
+type uploader struct {
+	ctx       context.Context
+	client    *http.Client
+	userAgent string
+	up        agentv1.Upload
+	limit     int64
+	part      partBuffer
+	parts     int
+	total     int64
+	uploaded  int64
+	sha       hash.Hash
+	progress  func(uploaded int64, parts int)
+	closed    bool
+}
+
+// maxMemoryPart is the largest part buffered in memory.
+const maxMemoryPart = 16 << 20
+
+// newUploader calls progress, if set, after every part. Large parts spool
+// to spoolDir, if set. client never follows redirects: a 302 would turn
+// the PUT into a GET whose 200 stores nothing, so a 3xx fails the attempt.
+func newUploader(ctx context.Context, client *http.Client, up agentv1.Upload, spoolDir string, progress func(int64, int)) (*uploader, error) {
+	limit := up.MaxBytes
+	if byParts := int64(len(up.PartURLs)) * up.PartSize; byParts < limit {
+		limit = byParts
+	}
+	if client == nil {
+		client = fetch.HTTPClient()
+	}
+	noRedirects := *client
+	noRedirects.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	u := &uploader{ctx: ctx, client: &noRedirects, up: up, limit: limit, sha: sha256.New(), progress: progress}
+	if up.PartSize > maxMemoryPart && spoolDir != "" {
+		fb, err := newFileBuffer(spoolDir)
+		if err != nil {
+			return nil, err
+		}
+		u.part = fb
+	} else {
+		u.part = &memBuffer{buf: make([]byte, 0, up.PartSize)}
+	}
+	return u, nil
+}
+
+func (u *uploader) Write(p []byte) (int, error) {
+	if u.closed {
+		return 0, errors.New("uploader is closed")
+	}
+	if u.total+int64(len(p)) > u.limit {
+		return 0, fmt.Errorf("%w (%d bytes, %d parts of %d bytes)", errTooLarge, u.up.MaxBytes, len(u.up.PartURLs), u.up.PartSize)
+	}
+	n := len(p)
+	u.sha.Write(p)
+	u.total += int64(n)
+	for len(p) > 0 {
+		room := u.up.PartSize - u.part.Len()
+		take := int(min(room, int64(len(p))))
+		if err := u.part.Append(p[:take]); err != nil {
+			return 0, err
+		}
+		p = p[take:]
+		if u.part.Len() == u.up.PartSize {
+			if err := u.flush(); err != nil {
+				return 0, err
+			}
+		}
+	}
+	return n, nil
+}
+
+// Close uploads the last part and releases the buffer.
+func (u *uploader) Close() error {
+	if u.closed {
+		return nil
+	}
+	u.closed = true
+	defer u.part.Release()
+	if u.part.Len() > 0 || u.parts == 0 {
+		return u.flush()
+	}
+	return nil
+}
+
+// Abort releases the buffer without uploading.
+func (u *uploader) Abort() {
+	if !u.closed {
+		u.closed = true
+		u.part.Release()
+	}
+}
+
+func (u *uploader) Size() int64 { return u.total }
+
+func (u *uploader) Parts() int { return u.parts }
+
+// SHA256 is the hex digest of everything written.
+func (u *uploader) SHA256() string { return hex.EncodeToString(u.sha.Sum(nil)) }
+
+func (u *uploader) flush() error {
+	if u.parts >= len(u.up.PartURLs) {
+		return fmt.Errorf("%w: no part URL left", errTooLarge)
+	}
+	partURL := u.up.PartURLs[u.parts]
+	number := u.parts + 1
+	size := u.part.Len()
+	err := fetch.Retry(u.ctx, 4, func() error { return u.put(partURL, u.part.Reader(), size) })
+	if err != nil {
+		return fmt.Errorf("uploading part %d: %w", number, err)
+	}
+	u.parts++
+	u.uploaded += size
+	if err := u.part.Reset(); err != nil {
+		return err
+	}
+	if u.progress != nil {
+		u.progress(u.uploaded, u.parts)
+	}
+	return nil
+}
+
+// partTimeout bounds one PUT, body and response, so a stalled store fails
+// the attempt: 2 minutes plus 4 seconds per MiB (256 KiB/s).
+func partTimeout(size int64) time.Duration {
+	return 2*time.Minute + time.Duration(size>>20)*4*time.Second
+}
+
+func (u *uploader) put(partURL string, body io.Reader, size int64) error {
+	ctx, cancel := context.WithTimeout(u.ctx, partTimeout(size))
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPut, partURL, body)
+	if err != nil {
+		return fetch.StripURL(err)
+	}
+	req.ContentLength = size
+	if size == 0 {
+		req.Body = http.NoBody
+	}
+	req.Header.Set("User-Agent", u.userAgent)
+	resp, err := u.client.Do(req)
+	if err != nil {
+		return fetch.StripURL(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+		return &fetch.HTTPError{Status: resp.StatusCode}
+	}
+	return nil
+}
+
+type partBuffer interface {
+	Append(p []byte) error
+	Len() int64
+	// Reader returns a fresh reader over the part (one per attempt).
+	Reader() io.Reader
+	Reset() error
+	Release()
+}
+
+type memBuffer struct{ buf []byte }
+
+func (m *memBuffer) Append(p []byte) error { m.buf = append(m.buf, p...); return nil }
+func (m *memBuffer) Len() int64            { return int64(len(m.buf)) }
+func (m *memBuffer) Reader() io.Reader     { return bytes.NewReader(m.buf) }
+func (m *memBuffer) Reset() error          { m.buf = m.buf[:0]; return nil }
+func (m *memBuffer) Release()              { m.buf = nil }
+
+type fileBuffer struct {
+	f    *os.File
+	size int64
+}
+
+func newFileBuffer(dir string) (*fileBuffer, error) {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return nil, err
+	}
+	f, err := os.CreateTemp(dir, "backup-part-*")
+	if err != nil {
+		return nil, err
+	}
+	return &fileBuffer{f: f}, nil
+}
+
+func (b *fileBuffer) Append(p []byte) error {
+	n, err := b.f.WriteAt(p, b.size)
+	b.size += int64(n)
+	return err
+}
+func (b *fileBuffer) Len() int64        { return b.size }
+func (b *fileBuffer) Reader() io.Reader { return io.NewSectionReader(b.f, 0, b.size) }
+func (b *fileBuffer) Reset() error      { b.size = 0; return b.f.Truncate(0) }
+func (b *fileBuffer) Release() {
+	b.f.Close()
+	os.Remove(b.f.Name())
+}

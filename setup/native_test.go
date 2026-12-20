@@ -1,0 +1,122 @@
+package setup
+
+import (
+	"archive/zip"
+	"bytes"
+	"crypto/sha256"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"testing/fstest"
+
+	"github.com/pelletier/go-toml/v2"
+	runtimev1 "github.com/qumine/server/api/runtime/v1"
+	"github.com/qumine/server/datadir"
+	"github.com/qumine/server/dist"
+)
+
+// Only the verified package may supply the executable. The second boot
+// must work offline without overwriting the level or access files.
+func TestBedrockRestart(t *testing.T) {
+	var buf bytes.Buffer
+	z := zip.NewWriter(&buf)
+	if err := z.AddFS(fstest.MapFS{
+		"bedrock_server":                  {Data: []byte("original")},
+		"allowlist.json":                  {Data: []byte("[]")},
+		"permissions.json":                {Data: []byte("[]")},
+		"config/default/permissions.json": {Data: []byte("{}")},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := z.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if req.URL.Path != "/mirror/www.minecraft.net/example.zip" {
+			http.NotFound(w, req)
+			return
+		}
+		_, _ = w.Write(buf.Bytes())
+	}))
+	defer s.Close()
+	r := dist.Release{Software: dist.Bedrock, URL: "https://www.minecraft.net/example.zip", Digest: fmt.Sprintf("%x", sha256.Sum256(buf.Bytes()))}
+	c := dist.Client{DownloadProxy: s.URL + "/mirror/"}
+	d, err := datadir.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	cfg := runtimev1.ServerConfig{Game: runtimev1.Game{MaxPlayers: 12, MOTD: "New\nworld"}, Bootstrap: &runtimev1.Bootstrap{NewWorld: &runtimev1.NewWorld{Seed: "123"}}}
+	start := func(work string) error {
+		if _, err := c.Install(t.Context(), d, r, work, io.Discard); err != nil {
+			return err
+		}
+		return Bedrock(d, work, cfg)
+	}
+	first := filepath.Join(t.TempDir(), "work")
+	if err := start(first); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	if err := os.Mkdir(filepath.Join(first, "worlds", "world"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	for name, body := range map[string]string{"worlds/world/level.dat": "save", "allowlist.json": "players"} {
+		if err := os.WriteFile(filepath.Join(first, name), []byte(body), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cfg.Bootstrap.NewWorld.Seed = "do-not-replace"
+	cfg.Game.MaxPlayers = 24
+	next := filepath.Join(t.TempDir(), "work")
+	if err := start(next); err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]string{"bedrock_server": "original", "worlds/world/level.dat": "save", "allowlist.json": "players"} {
+		if got := read(t, filepath.Join(next, name)); got != want {
+			t.Fatalf("%s = %q, want %q", name, got, want)
+		}
+	}
+	props := read(t, filepath.Join(next, "server.properties"))
+	for _, v := range []string{"level-seed=123\n", "max-players=24\n", "server-name=New world\n", "server-udp-ports=19132\n", "online-mode=true\n"} {
+		if !strings.Contains(props, v) {
+			t.Errorf("missing %q in %s", v, props)
+		}
+	}
+	if err := d.WriteFile("cache/qumine-runtime", []byte("modified"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := start(filepath.Join(t.TempDir(), "work")); err == nil {
+		t.Fatal("trusted changed cache while offline")
+	}
+}
+
+func TestPumpkinRestart(t *testing.T) {
+	d, err := datadir.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	for name, data := range map[string]string{"world/level.dat": "save", "pumpkin.toml": "seed = \"existing\"\nview_distance = 7\n[networking.java]\nonline_mode = false\n"} {
+		if err := d.WriteFile(name, []byte(data), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cfg := runtimev1.ServerConfig{Game: runtimev1.Game{MaxPlayers: 14}, Bootstrap: &runtimev1.Bootstrap{NewWorld: &runtimev1.NewWorld{Seed: "different"}}}
+	if err := Pumpkin(d, cfg); err != nil {
+		t.Fatal(err)
+	}
+	var out map[string]any
+	if err := toml.Unmarshal([]byte(read(t, filepath.Join(d.Path, "pumpkin.toml"))), &out); err != nil {
+		t.Fatal(err)
+	}
+	java := out["networking"].(map[string]any)["java"].(map[string]any)
+	if out["seed"] != "existing" || out["view_distance"] != int64(7) || java["online_mode"] != true || java["max_players"] != int64(14) {
+		t.Fatalf("unexpected settings %v", out)
+	}
+}

@@ -1,0 +1,29 @@
+{
+  "operators": [
+    {
+      "uuid": "069a79f4-44e9-4726-a5be-fca90e38aaf5",
+      "name": "Notch",
+      "level": 4,
+      "bypassesPlayerLimit": true
+    },
+    {
+      "uuid": "00000000-0000-0000-0009-01f2b3c4d5e6",
+      "name": ".BedrockPlayer",
+      "level": 2
+    }
+  ],
+  "allowlist": {
+    "enabled": true,
+    "enforce": false,
+    "players": [
+      {
+        "name": "jeb_",
+        "uuid": "853c80ef-3c37-49fd-aa49-938b674adae6"
+      },
+      {
+        "name": "Dinnerbone"
+      }
+    ]
+  },
+  "generation": 7
+}

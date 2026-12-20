@@ -1,0 +1,13 @@
+{
+  "backup": {
+    "id": "6f1c2b9e-3a4d-4e5f-8a7b-9c0d1e2f3a4b",
+    "upload": {
+      "partURLs": [
+        "https://bucket.example.com/staging?partNumber=1\u0026uploadId=u",
+        "https://bucket.example.com/staging?partNumber=2\u0026uploadId=u"
+      ],
+      "partSize": 536870912,
+      "maxBytes": 10737418240
+    }
+  }
+}

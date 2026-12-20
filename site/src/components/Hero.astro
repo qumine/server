@@ -1,0 +1,188 @@
+---
+import { getImage } from 'astro:assets';
+import { parse } from 'yaml';
+import daylight from '../assets/island.webp';
+import dusk from '../assets/island-dusk.webp';
+import manifest from '../../../charts/server/versions.json';
+import values from '../../../charts/server/values.yaml?raw';
+
+// Use the active Starlight theme, including a manual theme override.
+async function scene(src: ImageMetadata) {
+  const [standard, retina] = await Promise.all(
+    [720, 1368].map((width) => getImage({ src, width, format: 'webp', quality: 90 }))
+  );
+  return `image-set(url("${standard.src}") 1x, url("${retina.src}") 2x)`;
+}
+const [day, night] = await Promise.all([scene(daylight), scene(dusk)]);
+
+const { hero } = Astro.locals.starlightRoute.entry.data;
+const defaults = parse(values);
+const kinds = ['Paper', 'Vanilla', 'Purpur', 'Leaf', 'Folia', 'Fabric', 'Forge', 'NeoForge', 'Quilt', 'Bedrock', 'Pumpkin'];
+const choices = kinds.map((name) => {
+  const releases = Object.values(manifest)
+    .filter((r) => r.software === name.toLowerCase())
+    .sort((a,b) => b.version.localeCompare(a.version, 'en', {numeric: true}))
+    .map((r) => ({ version: r.version, runtime: r.javaMajor ? 'Java ' + r.javaMajor : 'Native' }));
+  if (!releases.length) throw new Error('No releases for ' + name);
+  return {name, releases};
+});
+const initial = choices.find((c) => c.name === defaults.software)?.releases.find((r) => r.version === defaults.version);
+if (!initial) throw new Error('No release matches the chart defaults');
+const guides = [
+  ['Bring an existing world', 'Connect a saved volume and check that you have a usable backup.', 'worlds/'],
+  ['Install plugins and mods', 'Pick a loader, verify downloads and apply settings with Helm.', 'customize/'],
+  ['Connect Bedrock players', 'Set up a dedicated Bedrock world or add cross-play to Java.', 'bedrock/'],
+  ['Manage your server', 'Check player counts, follow logs and send console commands.', 'operations/'],
+  ['Upgrade safely', 'Check game, Java and loader compatibility before restarting.', 'compatibility/'],
+  ['Troubleshoot startup', 'Find out why a Pod is waiting or a client cannot join.', 'troubleshooting/'],
+];
+---
+<section class="intro">
+  <div>
+    <h1 id="_top" data-page-title>{hero?.title}</h1>
+    <p class="tagline">{hero?.tagline}</p>
+    <div class="start">
+      <a href="/docs/">Start your first server <span aria-hidden="true">→</span></a>
+      <a href="#software">Choose software <span aria-hidden="true">↓</span></a>
+    </div>
+  </div>
+  <div class="island" style={{ '--day': day, '--night': night }} role="img"
+    aria-label="Three glowing server bays in a workshop beside a copper-roofed watermill and a waterfall."></div>
+</section>
+
+<section id="software" data-choices={JSON.stringify(choices)}>
+  <div>
+    <h2>Choose your server</h2>
+    <p>Pick a bundled version for a new world. Save the result as <code>world.yaml</code> and use it in the <a href="/docs/#install-the-chart">Helm quickstart</a>.</p>
+    <div class="fields">
+      <label>Software
+        <select id="kind" disabled>
+          {choices.map(({name}) => <option selected={name === defaults.software}>{name}</option>)}
+        </select>
+      </label>
+      <label>Minecraft version
+        <select id="version" disabled><option>{initial.version}</option></select>
+      </label>
+    </div>
+    <a href="/docs/helm/#software-and-versions">See all supported runtimes</a>
+  </div>
+  <div class="example">
+    <div class="bar"><b>world.yaml</b><button id="copy" hidden>Copy YAML</button></div>
+    <pre><code id="snippet">{'software: ' + defaults.software + '\nversion: "' + initial.version + '"\ngame:\n  maxPlayers: ' + defaults.game.maxPlayers + '\n'}</code></pre>
+    <div class="bar detail" aria-live="polite"><span id="runtime">{initial.runtime}</span><span id="network">TCP 25565</span></div>
+    <p id="native" hidden>Use a fresh volume. <a href="/docs/helm/#bedrock-and-pumpkin">Check native server requirements.</a></p>
+  </div>
+</section>
+
+<nav aria-label="Server guides">
+  <h2>What would you like to do?</h2>
+  <div class="guides">
+    {guides.map(([title, detail, path]) => (
+      <a href={'/docs/' + path}><strong>{title} <span aria-hidden="true">→</span></strong><span>{detail}</span></a>
+    ))}
+  </div>
+  <div class="more">
+    <a href="/docs/reference/">Agent reference</a>
+    <a href="/docs/values/">Helm values</a>
+    <a href="/docs/changelog/">Changelog</a>
+    <a href="/docs/contributing/">Contribute</a>
+    <a href="https://discord.gg/BaHJGws575">Discord</a>
+    <a href="/docs/security/">Security</a>
+  </div>
+</nav>
+<small class="credit">Block textures by <a href="https://github.com/Poudingue/Vanilla-Normals-Renewed">Vanilla Normals Renewed</a> and <a href="https://opengameart.org/content/16x16-block-texture-set">ARoachIFoundOnMyPillow</a>.</small>
+<script>
+  type Release = {version: string, runtime: string};
+  type Choice = {name: string, releases: Release[]};
+  const picker = document.querySelector<HTMLElement>('#software')!;
+  const options: Choice[] = JSON.parse(picker.dataset.choices!);
+  const kind = picker.querySelector<HTMLSelectElement>('#kind')!;
+  const version = picker.querySelector<HTMLSelectElement>('#version')!;
+  const snippet = picker.querySelector<HTMLElement>('#snippet')!;
+  const copy = picker.querySelector<HTMLButtonElement>('#copy')!;
+  const base = snippet.textContent!.split('\n').slice(2).join('\n');
+  function show() {
+    const release = options[kind.selectedIndex].releases[version.selectedIndex];
+    snippet.textContent = 'software: ' + kind.value + '\nversion: "' + release.version + '"\n' + base;
+    picker.querySelector('#runtime')!.textContent = release.runtime;
+    picker.querySelector('#network')!.textContent = kind.value === 'Bedrock' ? 'TCP + UDP 19132 · amd64' : 'TCP 25565';
+    picker.querySelector<HTMLElement>('#native')!.hidden = release.runtime !== 'Native';
+    copy.textContent = 'Copy YAML';
+  }
+  function choose(selected = '') {
+    version.replaceChildren(...options[kind.selectedIndex].releases.map(({version: v}) => new Option(v, v, false, v === selected)));
+    show();
+  }
+  choose(version.value);
+  kind.disabled = version.disabled = false;
+  kind.addEventListener('change', () => choose());
+  version.addEventListener('change', show);
+  copy.hidden = !navigator.clipboard;
+  copy.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(snippet.textContent!);
+      copy.textContent = 'Copied';
+    } catch {
+      copy.textContent = 'Select text to copy';
+    }
+  });
+</script>
+<style>
+  .intro, #software {
+    display: grid;
+    grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+    gap: clamp(2rem, 4vw, 5rem);
+    align-items: center;
+    padding-block: clamp(2.25rem, 5vw, 4rem);
+  }
+  #software, nav { border-top: 1px solid var(--sl-color-hairline); }
+  h1,h2,strong { font-family: 'Outfit Variable', var(--sl-font); color: var(--sl-color-white); }
+  h1 { font-size: clamp(2.4rem, 4.65vw, 4rem); letter-spacing: -.048em; line-height: 1.02; text-wrap: balance; }
+  h2 { font-size: clamp(1.8rem, 3.2vw, 2.5rem); letter-spacing: -.035em; line-height: 1.14; }
+  p { max-width: 44ch; font-size: 1.04rem; line-height: 1.6; margin: 1rem 0; }
+  .tagline { font-size: clamp(1.05rem, 1.4vw, 1.18rem); margin-block: 1.45rem 1.85rem; }
+  a { color: var(--sl-color-text-accent); font-weight: 600; text-underline-offset: .25em; }
+  .start, .more { display: flex; align-items: center; gap: 1rem 1.6rem; flex-wrap: wrap; }
+  .start a { text-decoration: none; }
+  .start a:first-child { background: var(--sl-color-text-accent); color: var(--sl-color-black); padding: .8rem 1.2rem; border-radius: .6rem; }
+  .start a:first-child:hover { filter: brightness(1.12); }
+  .start a:last-child { color: var(--sl-color-white); }
+  .start span { color: var(--sl-color-text-accent); padding-inline-start: .22em; }
+  .start a:last-child:hover, .more a:hover, .guides a:hover strong { text-decoration: underline; }
+  #software { scroll-margin-top: var(--sl-nav-height); }
+  nav { padding-block: 3rem 1.5rem; }
+  .guides { display: grid; grid-template-columns: 1fr 1fr; gap: 0 4rem; margin: 1rem 0 2rem; }
+  .guides a { display: grid; gap: .22rem; padding: 1.2rem 0; border-bottom: 1px solid var(--sl-color-hairline); text-decoration: none; }
+  strong { font-size: 1.2rem; font-weight: 600; color: var(--sl-color-text-accent); }
+  .guides span { font-weight: 400; color: var(--sl-color-text); }
+  .more a { font-size: .95rem; text-decoration: none; }
+  @media(max-width: 52rem) {
+    .intro,#software,.guides { grid-template-columns: minmax(0,1fr); }
+    h1 { font-size: clamp(2.25rem, 11.7vw, 3.5rem); }
+    .intro { padding-top: 1.4rem; }
+    .tagline { margin-block: 1rem 1.3rem; }
+    .start { gap: .8rem 1.25rem; }
+    #software { gap: 1.35rem; }
+  }
+  .island { width: 100%; aspect-ratio: 3 / 2; background: center / contain no-repeat var(--day); }
+  :global([data-theme="dark"]) .island { background-image: var(--night); }
+  .intro { background: radial-gradient(ellipse at 74% 54%,var(--sl-color-accent-low), transparent 50%); }
+  .start a:first-child span { color: inherit; }
+  .fields { display: flex; flex-wrap: wrap; gap: 1rem; margin: 1.5rem 0 1rem; }
+  label { font-weight: 600; font-size: .9rem; display: grid; gap: .4rem; flex: 1 1 9rem; }
+  select,button { font: inherit; cursor: pointer; border: 1px solid var(--sl-color-gray-4); border-radius: .5rem; padding: .65rem; background: var(--sl-color-bg); color: var(--sl-color-white); }
+  .example { min-width: 0; border-radius: .9rem; overflow: hidden; background: #161a2c; color: #e2e7ff; border: 1px solid #363954; box-shadow: 0 8px 24px #13172910; }
+  .bar { display: flex; align-items: center; justify-content: space-between; gap: .6rem; padding: .75rem 1.2rem; font-size: .9rem; background: #20243c; }
+  .detail { color: #cfcbff; justify-content: start; gap: 1.5rem; flex-wrap: wrap; }
+  button { color: #fff; background: #363b60; padding: .3rem .7rem; font-weight: 600; font-size: .84rem; border-color: #686e93; }
+  button:hover { background: #514786; }
+  pre { padding: 1.2rem; color: #a7f5ec; line-height: 1.75; font-size: 1rem; overflow: auto; }
+  #native { margin: 1rem 1.2rem; font-size: .95rem; }
+  #native a { color: #c9bfff; }
+  .credit, .credit a { color: var(--sl-color-gray-3); font-size: .82rem; font-weight: 400; }
+  .guides strong span { color: inherit; }
+  @media(max-width: 52rem) {
+    .island { max-width: 31rem; justify-self: center; }
+    .intro { background: radial-gradient(ellipse at 55% 70%,var(--sl-color-accent-low),transparent 56%); }
+  }
+</style>

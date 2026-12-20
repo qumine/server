@@ -1,0 +1,36 @@
+[0.006s] CardTable entry size: 512
+[0.006s] Using G1
+[0.047s] Version: 25.0.5.1+2-LTS (release)
+[0.047s] CPUs: 16 total, 16 available
+[0.048s] Memory: 512M
+[0.048s] Large Page Support: Disabled
+[0.048s] NUMA Support: Disabled
+[0.048s] Compressed Oops: Enabled (32-bit)
+[0.048s] Heap Region Size: 8M
+[0.048s] Heap Min Capacity: 8M
+[0.048s] Heap Initial Capacity: 256M
+[0.048s] Heap Max Capacity: 256M
+[0.048s] Pre-touch: Enabled
+[0.048s] Parallel Workers: 13
+[0.048s] Concurrent Workers: 3
+[0.048s] Concurrent Refinement Workers: 13
+[0.048s] Periodic GC: Disabled
+[0.417s] GC(0) Pause Young (Normal) (G1 Evacuation Pause) 72M->4M(256M) 5.308ms
+[0.420s] GC(1) Pause Young (Normal) (G1 Evacuation Pause) 92M->8M(256M) 1.537ms
+[0.428s] GC(2) Pause Young (Normal) (G1 Evacuation Pause) 96M->13M(256M) 0.638ms
+[0.436s] GC(3) Pause Young (Normal) (G1 Evacuation Pause) 101M->18M(256M) 0.505ms
+[0.450s] GC(4) Pause Young (Normal) (G1 Evacuation Pause) 106M->22M(256M) 0.687ms
+[0.457s] GC(5) Pause Young (Normal) (G1 Evacuation Pause) 110M->25M(256M) 0.482ms
+[0.459s] GC(6) Pause Young (Normal) (G1 Evacuation Pause) 113M->29M(256M) 0.725ms
+[0.468s] GC(7) Pause Young (Concurrent Start) (G1 Evacuation Pause) 117M->34M(256M) 1.018ms
+[0.469s] GC(8) Concurrent Mark Cycle
+[0.473s] GC(8) Pause Remark 43M->43M(160M) 1.060ms
+[0.476s] GC(8) Pause Cleanup 90M->90M(160M) 0.012ms
+[0.477s] GC(8) Concurrent Mark Cycle 8.129ms
+[0.478s] GC(9) Pause Young (Prepare Mixed) (G1 Evacuation Pause) 122M->38M(160M) 0.676ms
+[3.395s] GC(506) Pause Young (Prepare Mixed) (G1 Evacuation Pause) 146M->62M(216M) 0.492ms
+[3.397s] GC(507) Pause Young (Mixed) (G1 Evacuation Pause) 134M->64M(216M) 0.810ms
+[3.398s] GC(508) Pause Young (Normal) (G1 Evacuation Pause) 136M->68M(216M) 0.545ms
+[3.400s] GC(509) Pause Young (Concurrent Start) (G1 Evacuation Pause) 140M->72M(216M) 0.462ms
+[3.400s] GC(510) Concurrent Mark Cycle
+[3.400s] GC(510) Concurrent Mark Cycle 0.382ms

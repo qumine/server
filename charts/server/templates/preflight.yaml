@@ -1,0 +1,79 @@
+{{- $pin := index (.Files.Get "versions.json" | fromJson) (printf "%s:%s" (lower .Values.software) (toString .Values.version)) }}
+{{- if and .Release.IsUpgrade (or (not $pin) .Values.modpack .Values.bedrockPacks .Values.runtimeLock .Values.loaderVersion .Values.build) }}
+{{- $cm := include (print $.Template.BasePath "/config.yaml") . | fromYaml }}
+{{- $config := index $cm.data "config.json" }}
+{{- $old := lookup "v1" "ConfigMap" .Release.Namespace $cm.metadata.name }}
+{{- $set := lookup "apps/v1" "StatefulSet" .Release.Namespace $cm.metadata.name }}
+{{- $image := include "qumine-server.image" . }}
+{{- if or (not $old) (not $set) (ne (index $old.data "config.json") $config) (ne (index $set.spec.template.spec.containers 0).image $image) }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-check
+  namespace: {{ .Release.Namespace }}
+  annotations:
+    helm.sh/hook: pre-upgrade
+    helm.sh/hook-weight: "-5"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded,hook-failed
+data:
+  config.json: {{ $config | quote }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ .Release.Name }}-check
+  namespace: {{ .Release.Namespace }}
+  annotations:
+    helm.sh/hook: pre-upgrade
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  activeDeadlineSeconds: 600
+  ttlSecondsAfterFinished: 3600
+  backoffLimit: 0
+  template:
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- if eq .Values.software "Bedrock" }}
+      nodeSelector:
+        kubernetes.io/arch: amd64
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+      - name: check
+        image: {{ $image | quote }}
+        imagePullPolicy: {{ .Values.image.pullPolicy }}
+        args: ["check", "--termination-log=/dev/termination-log"]
+        {{- with include "qumine-server.downloadProxy" . }}
+        env:
+        - name: QUMINE_DOWNLOAD_PROXY
+          value: {{ . | quote }}
+        {{- end }}
+        securityContext:
+          readOnlyRootFilesystem: true
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop: [ALL]
+        resources:
+          requests: {cpu: 100m, memory: 128Mi}
+          limits: {memory: 512Mi, ephemeral-storage: 2Gi}
+        volumeMounts:
+        - {name: config, mountPath: /etc/qumine/config, readOnly: true}
+        - {name: tmp, mountPath: /tmp}
+      volumes:
+      - name: config
+        configMap:
+          name: {{ .Release.Name }}-check
+      - name: tmp
+        emptyDir: {}
+{{- end }}
+{{- end }}

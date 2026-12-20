@@ -1,0 +1,52 @@
+version: 2
+updates:
+  - package-ecosystem: "npm"
+    directory: "/site"
+    commit-message:
+      prefix: "chore(deps)"
+    cooldown:
+      default-days: 7
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 3
+    groups:
+      docs-minor:
+        update-types: [minor, patch]
+  - package-ecosystem: "gomod"
+    commit-message:
+      prefix: "chore(deps)"
+    directory: "/"
+    schedule:
+      interval: weekly
+      day: tuesday
+    open-pull-requests-limit: 3
+    groups:
+      gomod-minor:
+        update-types: [minor, patch]
+  - package-ecosystem: "github-actions"
+    commit-message:
+      prefix: "ci(deps)"
+    directory: "/"
+    schedule:
+      interval: weekly
+      day: tuesday
+    open-pull-requests-limit: 3
+    groups:
+      github-actions-minor:
+        update-types: [minor, patch]
+  - package-ecosystem: "docker"
+    commit-message:
+      prefix: "chore(deps)"
+    directory: "/"
+    schedule:
+      interval: weekly
+      day: tuesday
+    open-pull-requests-limit: 3
+    # Each runtime stage must stay on its supported Java major.
+    ignore:
+      - dependency-name: "eclipse-temurin"
+        update-types: ["version-update:semver-major"]
+    groups:
+      docker-minor:
+        update-types: [minor, patch]

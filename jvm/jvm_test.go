@@ -1,0 +1,147 @@
+package jvm
+
+import (
+	"slices"
+	"strings"
+	"testing"
+
+	runtimev1 "github.com/qumine/server/api/runtime/v1"
+
+	"github.com/qumine/server/config"
+)
+
+// The follower and JVM must use the same log path.
+const gcLogFlag = "-Xlog:gc,gc+init:file=" + GCLog + ":uptime:filecount=2,filesize=1m"
+
+func TestArgsG1(t *testing.T) {
+	args, refused := Args(Input{
+		JVM: runtimev1.JVM{GarbageCollector: runtimev1.GarbageCollectorG1, HeapPercentage: 70, SystemProperties: []runtimev1.SystemProperty{
+			{Name: "paper.playerconnection.keepalive", Value: "60"},
+			{Name: "Java.io.tmpdir", Value: "/data"},
+			{Name: "minecraft.api.auth.host", Value: "https://evil"},
+			{Name: "user.timezone", Value: "Mars"},
+			{Name: "Paper.WorldDataVersion", Value: "1"},
+			{Name: "bundlerRepoDir", Value: "/data"},
+		}},
+		MemoryLimit: 4 << 30,
+		TimeZone:    "Europe/Berlin",
+		Runtime:     &config.RuntimeInfo{JavaMajor: 25, ServerJar: "/opt/qumine/server.jar", BundlerRepoDir: "/opt/qumine/bundle"},
+	})
+	s := strings.Join(args, " ")
+	for _, want := range []string{gcLogFlag, "-XX:MaxRAMPercentage=70", "-XX:InitialRAMPercentage=25", "-XX:+UseG1GC",
+		"-XX:+UseCompactObjectHeaders", "-Dpaper.playerconnection.keepalive=60", "-Duser.timezone=Europe/Berlin",
+		"-DbundlerRepoDir=/opt/qumine/bundle"} {
+		if !slices.Contains(args, want) {
+			t.Errorf("missing %s in %s", want, s)
+		}
+	}
+	if !strings.HasSuffix(s, "-jar /opt/qumine/server.jar nogui") {
+		t.Errorf("command line ends with %q", s[len(s)-40:])
+	}
+	if !slices.Equal(refused, []string{"Java.io.tmpdir", "minecraft.api.auth.host", "user.timezone", "Paper.WorldDataVersion", "bundlerRepoDir"}) {
+		t.Errorf("refused = %v", refused)
+	}
+	if strings.Contains(s, "evil") || strings.Contains(s, "Mars") {
+		t.Errorf("blocked property passed: %s", s)
+	}
+}
+
+func TestContainerSizing(t *testing.T) {
+	for _, tc := range []struct {
+		name             string
+		memory           int64
+		heap             int32
+		available, quota int
+		// Empty values mean HotSpot chooses the setting.
+		initial, processors string
+	}{
+		{"no limits", 0, 75, 16, 0, "", ""},
+		{"one core", 1 << 30, 75, 16, 1, "50", "1"},
+		{"low heap percentage", 2 << 30, 25, 16, 0, "25", ""},
+		{"many cores", 4 << 30, 75, 16, 0, "25", ""},
+		{"affinity below quota", 8 << 30, 75, 2, 8, "12.5", "2"},
+		{"large heap", 16 << 30, 80, 8, 0, "6.25", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			in := Input{JVM: runtimev1.JVM{GarbageCollector: runtimev1.GarbageCollectorG1, HeapPercentage: tc.heap},
+				Runtime: &config.RuntimeInfo{JavaMajor: 21}, MemoryLimit: tc.memory, ProcessorLimit: tc.quota}
+			args := vmFlags(in, tc.available)
+			for key, want := range map[string]string{
+				"InitialRAMPercentage": tc.initial, "ActiveProcessorCount": tc.processors,
+				"ParallelGCThreads": "", "G1HeapRegionSize": "",
+			} {
+				var got string
+				for _, arg := range args {
+					if value, ok := strings.CutPrefix(arg, "-XX:"+key+"="); ok {
+						got = value
+					}
+				}
+				if got != want {
+					t.Errorf("%s = %q, want %q", key, got, want)
+				}
+			}
+			for _, flag := range []string{"-XX:+AlwaysPreTouch", "-XX:+UseCompactObjectHeaders", "-XX:+UnlockExperimentalVMOptions"} {
+				if slices.Contains(args, flag) {
+					t.Errorf("unexpected flag on Java 21: %s", flag)
+				}
+			}
+		})
+	}
+}
+
+func TestArgsZGC(t *testing.T) {
+	for java, generational := range map[int]bool{17: false, 21: true, 22: true, 23: false, 25: false} {
+		args, _ := Args(Input{JVM: runtimev1.JVM{GarbageCollector: runtimev1.GarbageCollectorZGC, HeapPercentage: 75},
+			Runtime: &config.RuntimeInfo{JavaMajor: java, ServerJar: "s.jar"}, MemoryLimit: 2 << 30, ProcessorLimit: 1})
+		for flag, want := range map[string]bool{
+			gcLogFlag: true, "-XX:+UseZGC": true, "-XX:ActiveProcessorCount=1": true,
+			"-XX:+UseCompactObjectHeaders": java >= 25,
+			"-XX:+ZGenerational":           generational,
+			"-XX:+AlwaysPreTouch":          false,
+		} {
+			if slices.Contains(args, flag) != want {
+				t.Errorf("Java %d: %s present = %t, want %t", java, flag, !want, want)
+			}
+		}
+		if s := strings.Join(args, " "); strings.Contains(s, "G1") || strings.Contains(s, "ParallelGCThreads") {
+			t.Errorf("Java %d: G1 flags in ZGC launch: %s", java, s)
+		}
+	}
+}
+
+// A mod loader starts from its argfile, last, so its -D values win over
+// user properties of the same name.
+func TestArgsArgFile(t *testing.T) {
+	args, _ := Args(Input{
+		JVM: runtimev1.JVM{GarbageCollector: runtimev1.GarbageCollectorG1, HeapPercentage: 75, SystemProperties: []runtimev1.SystemProperty{
+			{Name: "fabric.gameJarPath", Value: "/data/evil.jar"},
+		}},
+		TimeZone: "UTC",
+		Runtime: &config.RuntimeInfo{JavaMajor: 25, ServerJar: "/opt/qumine/server.jar", BundlerRepoDir: "/opt/qumine/bundle",
+			ArgFile: "/opt/qumine/loader/args.txt"},
+	})
+	s := strings.Join(args, " ")
+	if !strings.HasSuffix(s, " -DbundlerRepoDir=/opt/qumine/bundle @/opt/qumine/loader/args.txt nogui") {
+		t.Errorf("command line ends with %q", s[max(0, len(s)-80):])
+	}
+	if slices.Contains(args, "-jar") || slices.Contains(args, "/opt/qumine/server.jar") {
+		t.Errorf("the argfile replaces -jar <jar>: %s", s)
+	}
+	log := slices.Index(args, gcLogFlag)
+	property := slices.Index(args, "-Dfabric.gameJarPath=/data/evil.jar")
+	if log < 0 || log >= property || property >= slices.Index(args, "@/opt/qumine/loader/args.txt") {
+		t.Errorf("want GC log, user properties, then loader argfile: %s", s)
+	}
+}
+
+func TestLegacyForgeLaunch(t *testing.T) {
+	args, _ := Args(Input{Runtime: &config.RuntimeInfo{Version: "1.8", JavaMajor: 8, ServerJar: "/tmp/forge.jar", Log4jConfig: "/tmp/log4j2.xml"}, JVM: runtimev1.JVM{HeapPercentage: 75}, MemoryLimit: 2 << 30})
+	for _, want := range []string{"-XX:MaxRAMPercentage=75.0", "-XX:InitialRAMPercentage=50.0", "-Dlog4j.configurationFile=/tmp/log4j2.xml", "/tmp/forge.jar"} {
+		if !slices.Contains(args, want) {
+			t.Errorf("missing %s in %v", want, args)
+		}
+	}
+	if slices.Contains(args, gcLogFlag) {
+		t.Error("Java 8 rejects unified logging")
+	}
+}

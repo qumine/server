@@ -1,0 +1,20 @@
+{
+  "state": "Starting",
+  "players": {
+    "online": 0,
+    "max": 0
+  },
+  "dataUsedBytes": 0,
+  "startedAt": "2026-12-09T10:30:00Z",
+  "resources": {
+    "at": "2026-12-09T11:00:10Z",
+    "session": "8d0f6c2a4b1e4f3a",
+    "cpuUsageMicros": 2500000,
+    "cpuMillis": 0,
+    "memoryBytes": 536870912
+  },
+  "access": {
+    "generation": 7,
+    "error": "reading ops.json: unexpected end of JSON input"
+  }
+}

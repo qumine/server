@@ -1,0 +1,69 @@
+{{- $bedrock := eq .Values.software "Bedrock" }}
+{{- $gamePort := ternary 19132 25565 $bedrock }}
+{{- $publicPort := default $gamePort .Values.service.port }}
+{{- if and $bedrock (or (eq .Values.service.type "NodePort") (ne (int $publicPort) 19132)) }}
+{{- fail "Bedrock requires TCP and UDP on port 19132. Use ClusterIP or a mixed-protocol LoadBalancer" }}
+{{- end }}
+{{- if .Values.geyser.enabled }}
+{{- if not (has (include "qumine-server.runtime" . | trim) (list "java21" "java25")) }}
+{{- fail "Geyser Standalone requires a Java 21+ server image" }}
+{{- end }}
+{{- if or (eq .Values.service.type "NodePort") (eq (int $publicPort) 19132) }}
+{{- fail "Geyser needs TCP and UDP 19132 separate from the Java port. Use ClusterIP or LoadBalancer" }}
+{{- end }}
+{{- if and (eq .Values.service.type "LoadBalancer") (not .Values.geyser.advertiseAddress) }}
+{{- fail "Supply the public IP in geyser.advertiseAddress for a direct LoadBalancer" }}
+{{- end }}
+{{- end }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}-headless
+  namespace: {{ .Release.Namespace }}
+spec:
+  clusterIP: None
+  selector:
+    app.kubernetes.io/name: qumine-server
+    app.kubernetes.io/instance: {{ .Release.Name }}
+  ports:
+  - name: game
+    port: {{ $gamePort }}
+    targetPort: game
+    protocol: TCP
+  {{- if .Values.geyser.enabled }}
+  - {name: bedrock, port: 19132, targetPort: bedrock, protocol: TCP}
+  - {name: bedrock-rtc, port: 19132, targetPort: bedrock-rtc, protocol: UDP}
+  {{- else if $bedrock }}
+  - name: game-udp
+    port: {{ $gamePort }}
+    targetPort: game-udp
+    protocol: UDP
+  {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}-server
+  namespace: {{ .Release.Namespace }}
+  {{- with .Values.service.annotations }}
+  annotations: {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ .Values.service.type }}
+  selector:
+    app.kubernetes.io/name: qumine-server
+    app.kubernetes.io/instance: {{ .Release.Name }}
+  ports:
+  - name: game
+    port: {{ $publicPort }}
+    targetPort: game
+    protocol: TCP
+  {{- if .Values.geyser.enabled }}
+  - {name: bedrock, port: 19132, targetPort: bedrock, protocol: TCP}
+  - {name: bedrock-rtc, port: 19132, targetPort: bedrock-rtc, protocol: UDP}
+  {{- else if $bedrock }}
+  - name: game-udp
+    port: {{ $publicPort }}
+    targetPort: game-udp
+    protocol: UDP
+  {{- end }}

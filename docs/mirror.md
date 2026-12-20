@@ -1,0 +1,37 @@
+# QuMine runtime mirror
+
+Use one private cache across independent worlds. A local installation cache still takes priority. The first request for a missing file downloads and verifies the pinned bytes. Simultaneous callers share the transfer. Later requests reuse the file, and the server agent checks the hash again.
+
+## Install
+
+Run from the Server repository. Set `IMAGE` to a tag in your private registry and use the same Server revision as your runtime catalog. For repeatable deployments, install the image by its pushed digest.
+
+```sh
+docker build --target mirror -t "$IMAGE" .
+docker push "$IMAGE"
+helm upgrade --install game ./charts/mirror -n qumine-cache --create-namespace \
+  --set-string image="$IMAGE" --wait
+kubectl label namespace games qumine.io/download-mirror=enabled --overwrite
+```
+
+The chart installs a single writer, a 16 GiB PVC, a ClusterIP Service and a NetworkPolicy. Change `storage.size`, `storage.storageClassName` or `imagePullSecrets` for your cluster. Choose the client namespaces carefully. The example grants access to the `games` namespace. To select QuMine Hosting tenants use a values file that replaces the default selector.
+
+```yaml
+clientNamespaceLabels:
+  qumine.io/download-mirror: null
+  qumine.io/tenant: "true"
+```
+
+## Connect clients
+
+For the QuMine Operator chart use `catalogMirrorService: game-mirror.qumine-cache`. The operator grants game Pods and check Jobs TCP 8090 to the selected mirror Pods. It keeps custom builds and exact upstream resolutions on the existing download path. Each client namespace must also match the mirror's ingress selector. The release name determines the Service name.
+
+Standalone Server chart deployments can use `downloadProxy: http://game-mirror.qumine-cache.svc:8090` on a bundled release. If you restrict egress, allow DNS and TCP 8090 to the mirror Pods. Use a network plugin that enforces NetworkPolicy. Use a trusted network or a TLS reverse proxy. The service has no user authentication. Do not expose it on the internet.
+
+## Scope and maintenance
+
+The [index](../dist/mirror.go) uses the image's [release pins](../charts/server/versions.json) and trusted native and logging pins. It accepts GET and HEAD only at exact `/<host>/<escaped-path>` URLs, with no query, authorization or cookies. An unknown path returns 404. An upstream or integrity failure returns 502. The service never takes an upstream address from a client. `/healthz` confirms that the index loaded.
+
+Unbundled versions, API metadata, Forge and NeoForge installer-managed libraries, addons, modpacks, backups and player authentication are outside the index. Keep the needed upstream connections available. Enable caching only for content you may store and serve privately.
+
+Look for `mirrorHits` and `mirrorMisses` on the agent's installation report. A world using its own installation cache may have zero of both. The mirror rechecks disk entries on first use after restart or a file change. Storage is bounded by the volume. Old pins persist across upgrades. Monitor free space, then resize the claim or rotate the dedicated cache with the writer stopped. Cache loss affects future downloads only. Do not share a cache volume with game Pods. Removing the chart removes its claim.

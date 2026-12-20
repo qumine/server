@@ -1,0 +1,38 @@
+version: "2"
+
+linters:
+  enable:
+    - bodyclose
+    - dupword
+    - durationcheck
+    - gocritic
+    - misspell
+    - modernize
+    - nolintlint
+    - perfsprint
+    - predeclared
+    - revive
+    - unconvert
+    - unparam
+    - usestdlibvars
+  settings:
+    revive:
+      enable-default-rules: true
+      rules:
+        # Document behavior and constraints without requiring boilerplate on every field or constant.
+        - name: exported
+          disabled: true
+  exclusions:
+    rules:
+      # User-facing errors may start with a distribution or publisher's proper name.
+      - linters: [staticcheck]
+        text: '^ST1005:'
+        source: '(Errorf|New)\("(Bedrock|Geyser|Pumpkin|Mojang|Minecraft|Purpur|Forge|Vanilla)\b'
+    presets:
+      # Closing a finished socket or writing CLI diagnostics is best effort.
+      - std-error-handling
+
+formatters:
+  enable:
+    - gofmt
+    - goimports

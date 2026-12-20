@@ -1,0 +1,15 @@
+# Built from the mirror target of the Server Dockerfile. Use a digest in production.
+image: ""
+imagePullSecrets: []
+storage:
+  size: 16Gi
+  storageClassName: ""
+# Only explicitly labelled client namespaces can connect by default.
+clientNamespaceLabels:
+  qumine.io/download-mirror: "enabled"
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    memory: 256Mi

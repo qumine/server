@@ -1,0 +1,24 @@
+{
+  "runtime": {
+    "type": "Vanilla",
+    "version": "1.21.4",
+    "image": "ghcr.io/qumine/runtime@sha256:2222222222222222222222222222222222222222222222222222222222222222",
+    "dataVersion": 4189
+  },
+  "server": {
+    "eulaAccepted": true,
+    "software": {
+      "type": "Vanilla",
+      "version": "1.21.4"
+    },
+    "game": {
+      "maxPlayers": 20
+    },
+    "jvm": {
+      "garbageCollector": "G1",
+      "heapPercentage": 75
+    },
+    "timeZone": "UTC",
+    "proxyProtocol": "None"
+  }
+}

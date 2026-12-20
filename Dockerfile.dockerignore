@@ -1,0 +1,12 @@
+**
+!go.mod
+!go.sum
+!**/*.go
+**/*_test.go
+**/testdata
+.git
+bin
+!charts/server/versions.json
+!jvm/probe/*.java
+!jvm/probe/build.sh
+!jvm/probe/ASM-LICENSE

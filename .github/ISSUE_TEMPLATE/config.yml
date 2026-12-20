@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+- name: Ask the QuMine community on Discord
+  url: https://discord.gg/BaHJGws575
+  about: Get help with setup and running a world in the support forum. Use the Server tag.
+- name: Report a security concern privately
+  url: https://github.com/qumine/server/security/advisories/new
+  about: Send a private report to the maintainers through GitHub.

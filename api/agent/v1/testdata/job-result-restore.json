@@ -1,0 +1,9 @@
+{
+  "phase": "Succeeded",
+  "restore": {
+    "world": {
+      "dataVersion": 4189,
+      "softwareType": "Paper"
+    }
+  }
+}

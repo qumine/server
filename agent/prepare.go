@@ -1,0 +1,263 @@
+package agent
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"os"
+	"time"
+
+	agentv1 "github.com/qumine/server/api/agent/v1"
+	runtimev1 "github.com/qumine/server/api/runtime/v1"
+
+	"github.com/qumine/server/access"
+	"github.com/qumine/server/addons"
+	"github.com/qumine/server/backup"
+	"github.com/qumine/server/bedrock"
+	"github.com/qumine/server/config"
+	"github.com/qumine/server/datadir"
+	"github.com/qumine/server/dist"
+	"github.com/qumine/server/fetch"
+	"github.com/qumine/server/modpack"
+	"github.com/qumine/server/setup"
+	"github.com/qumine/server/world"
+)
+
+// retryAccess reports a failed player lookup, which ApplyLive retries.
+func prepare(ctx context.Context, opts Options, cfg *runtimev1.Config, acc *runtimev1.Access, ri *config.RuntimeInfo, d *datadir.Dir) (retryAccess bool, err error) {
+	log := opts.Log
+	srv := cfg.Server
+
+	packs := &modpack.Syncer{Dir: d, Downloader: opts.Downloader, Log: log}
+	packPlan, err := packs.Check(ctx, srv.Modpack, packTarget(cfg, ri, opts.releases), addons.Owns(srv.Addons))
+	if err != nil {
+		return false, packFailure(err)
+	}
+	defer packPlan.Close()
+	c := dist.Client{Observe: opts.observe, HTTP: opts.Downloader.Client, UserAgent: opts.UserAgent, DownloadProxy: os.Getenv(runtimev1.EnvDownloadProxy)}
+	var r dist.Release
+	if opts.releases != nil {
+		if opts.observe != nil {
+			opts.observe(dist.Progress{Phase: "Resolving"})
+		}
+		r, err = resolveRelease(ctx, &c, opts.releases, cfg, packPlan, d)
+		if err != nil {
+			return false, fail(agentv1.ReasonInvalidConfig, err)
+		}
+		if err := checkJava(cfg, r.JavaMajor); err != nil {
+			return false, err
+		}
+		*ri = *r.RuntimeInfo()
+		log.Info("selected runtime", "software", ri.Type, "version", ri.Version, "loader", ri.LoaderVersion, "build", ri.Build, "runtime", r.Runtime())
+	}
+	bedrockPlan, err := bedrock.Check(ctx, d, &opts.Downloader, ri.Version, srv.BedrockPacks)
+	if err != nil {
+		return false, fail(agentv1.ReasonBedrockPackFailed, err)
+	}
+	defer bedrockPlan.Close()
+
+	if err := bootstrap(ctx, d, srv.Bootstrap, &opts.Downloader, log); err != nil {
+		return false, fail(agentv1.ReasonBootstrapFailed, err)
+	}
+	if err := world.CheckUpgrade(d.Path, srv.Software.Type, ri.DataVersion); err != nil {
+		return false, fail(agentv1.ReasonInvalidConfig, err)
+	}
+	if opts.releases != nil {
+		var installed *config.RuntimeInfo
+		if !ri.Type.Native() && r.InstallSHA256 == "" {
+			installed, err = c.InstallUpstream(ctx, d, r.Artifact, dist.RuntimeDir, opts.Output)
+		} else {
+			installed, err = c.Install(ctx, d, r, dist.RuntimeDir, opts.Output)
+		}
+		if err != nil {
+			return false, fail(agentv1.ReasonPrepareFailed, err)
+		}
+		if r.DataVersion != 0 && installed.DataVersion != r.DataVersion {
+			return false, fail(agentv1.ReasonInvalidConfig, fmt.Errorf("installed data version %d differs from requested %d", installed.DataVersion, r.DataVersion))
+		}
+		if ri.DataVersion == 0 && !ri.Type.Native() {
+			if err := world.CheckUpgrade(d.Path, srv.Software.Type, installed.DataVersion); err != nil {
+				return false, fail(agentv1.ReasonInvalidConfig, err)
+			}
+		}
+		*ri = *installed
+	}
+	if opts.observe != nil {
+		opts.observe(dist.Progress{Phase: "ApplyingContent"})
+	}
+	// Fetch and verify the pack before writing any game settings.
+	// Removing a pack frees its paths for individual addons.
+	if !ri.Type.Native() {
+		if err := packs.Apply(ctx, packPlan); err != nil {
+			return false, packFailure(err)
+		}
+	}
+	if err := setup.WriteEULA(d); err != nil {
+		return false, fail(agentv1.ReasonPrepareFailed, err)
+	}
+	if ri.Type.Native() {
+		var err error
+		if ri.Type == runtimev1.SoftwareBedrock {
+			if err := bedrockPlan.Apply(d, opts.gameDir); err != nil {
+				return false, fail(agentv1.ReasonBedrockPackFailed, err)
+			}
+			if bedrockPlan != nil {
+				log.Info("Bedrock packs activated", "packs", len(bedrockPlan.Packs), "archiveCacheHits", bedrockPlan.CacheHits)
+			}
+			err = setup.Bedrock(d, opts.gameDir, srv)
+		} else {
+			err = setup.Pumpkin(d, srv)
+		}
+		if err != nil {
+			return false, fail(agentv1.ReasonPrepareFailed, err)
+		}
+		if err := writeSoftwareMarker(d, srv, ri); err != nil {
+			return false, fail(agentv1.ReasonPrepareFailed, err)
+		}
+		d.Thaw()
+		return false, nil
+	}
+	res, err := setup.WriteServerProperties(d, setup.PropertiesInput{
+		Server: srv, Access: acc, Version: cmp.Or(srv.Software.Version, ri.Version), WorldExists: setup.WorldExists(d.Path),
+	})
+	if err != nil {
+		return false, fail(agentv1.ReasonPrepareFailed, err)
+	}
+	if len(res.Skipped) > 0 {
+		log.Warn("ignoring reserved server properties", "keys", res.Skipped)
+	}
+	if srv.Software.Type.PaperLike() {
+		if err := setup.ConfigurePaper(d, srv.ProxyProtocol == runtimev1.ProxyProtocolV2); err != nil {
+			return false, fail(agentv1.ReasonPrepareFailed, err)
+		}
+	}
+	packOwned, err := modpack.Owns(d)
+	if err != nil {
+		return false, fail(agentv1.ReasonPrepareFailed, err)
+	}
+	syncer := &addons.Syncer{Dir: d, Downloader: opts.Downloader, Log: log, Software: srv.Software.Type, GameVersion: ri.Version, LoaderVersion: ri.LoaderVersion, Owned: packOwned}
+	if err := syncer.Sync(ctx, srv.Addons); err != nil {
+		if ae, ok := errors.AsType[*addons.Error](err); ok {
+			return false, fail(ae.Reason, err)
+		}
+		return false, fail(agentv1.ReasonAddonDownloadFailed, err)
+	}
+	if len(srv.Configs) > 0 {
+		installed, err := installedPaths(d)
+		if err != nil {
+			return false, fail(agentv1.ReasonPrepareFailed, err)
+		}
+		if err := setup.ApplyConfigs(d, srv.Configs, installed); err != nil {
+			return false, fail(agentv1.ReasonConfigFailed, err)
+		}
+	}
+	if ri.Type == runtimev1.SoftwareLeaf {
+		if err := setup.ConfigureLeaf(d); err != nil {
+			return false, fail(agentv1.ReasonConfigFailed, err)
+		}
+	}
+	d.Thaw()
+	am := &access.Manager{Dir: d, Resolver: opts.Resolver, Log: log}
+	retry, err := am.Prepare(ctx, acc)
+	if err != nil {
+		return false, fail(agentv1.ReasonPrepareFailed, err)
+	}
+	if err := writeSoftwareMarker(d, srv, ri); err != nil {
+		return false, fail(agentv1.ReasonPrepareFailed, err)
+	}
+	return retry, nil
+}
+
+// Config edits would invalidate checksums on the next startup. Pack
+// overrides are intentionally editable, unlike indexed files and addons.
+func installedPaths(d *datadir.Dir) (func(string) bool, error) {
+	files, err := modpack.IndexPaths(d)
+	if err != nil {
+		return nil, err
+	}
+	addonFiles, err := addons.InstalledPaths(d)
+	if err != nil {
+		return nil, err
+	}
+	paths := map[string]bool{}
+	for _, p := range append(files, addonFiles...) {
+		paths[p] = true
+	}
+	return func(p string) bool { return paths[p] }, nil
+}
+
+type softwareMarker struct {
+	Type          runtimev1.SoftwareType `json:"type"`
+	Version       string                 `json:"version"`
+	LoaderVersion string                 `json:"loaderVersion,omitempty"`
+	Build         string                 `json:"build,omitempty"`
+}
+
+// writeSoftwareMarker records the software the image runs, so a backup
+// of a modded world names its loader even when the loader's own files are
+// missing.
+func writeSoftwareMarker(d *datadir.Dir, srv runtimev1.ServerConfig, ri *config.RuntimeInfo) error {
+	data, err := json.Marshal(softwareMarker{
+		Type:          cmp.Or(ri.Type, srv.Software.Type),
+		Version:       cmp.Or(ri.Version, srv.Software.Version),
+		LoaderVersion: ri.LoaderVersion, Build: ri.Build,
+	})
+	if err != nil {
+		return err
+	}
+	return d.WriteFile(datadir.SoftwareMarker, append(data, '\n'), 0o644)
+}
+
+const bootstrapState = "bootstrap.json"
+
+type bootstrapMarker struct {
+	Checksum  string    `json:"checksum"`
+	AppliedAt time.Time `json:"appliedAt"`
+}
+
+// bootstrap fills an empty data directory from bootstrap.archive, once.
+func bootstrap(ctx context.Context, d *datadir.Dir, b *runtimev1.Bootstrap, dl *fetch.Downloader, log *slog.Logger) error {
+	dataDir := d.Path
+	// Also without a bootstrap: spec.bootstrap may have been removed after
+	// a bootstrap was killed.
+	if err := backup.ClearInterrupted(dataDir, log); err != nil {
+		return err
+	}
+	if b == nil || b.Archive == nil {
+		return nil
+	}
+	if setup.WorldExists(dataDir) {
+		return nil
+	}
+	var marker bootstrapMarker
+	if err := d.LoadState(bootstrapState, &marker); err != nil {
+		return err
+	}
+	if marker.Checksum != "" {
+		return nil // applied before; the archive simply had no world
+	}
+	if err := backup.CheckEmpty(dataDir); err != nil {
+		return fmt.Errorf("cannot extract the bootstrap archive: %w", err)
+	}
+	// A zero limit would disable the extraction cap.
+	limit := max(datadir.FreeBytes(dataDir), 1)
+	log.Info("bootstrapping the data directory from an archive", "url", fetch.Redact(b.Archive.URL))
+	res, err := backup.Restore(ctx, d, agentv1.RestoreRequest{
+		URL: b.Archive.URL, Checksum: b.Archive.Checksum, MaxBytes: limit,
+	}, dl, log)
+	if err != nil {
+		return err
+	}
+	log.Info("bootstrap archive extracted", "dataVersion", res.World.DataVersion, "software", res.World.SoftwareType)
+	return d.SaveState(bootstrapState, bootstrapMarker{Checksum: b.Archive.Checksum, AppliedAt: time.Now().UTC()})
+}
+
+func packFailure(err error) error {
+	if me, ok := errors.AsType[*modpack.Error](err); ok {
+		return fail(me.Reason, err)
+	}
+	return fail(agentv1.ReasonPrepareFailed, err)
+}

@@ -1,0 +1,13 @@
+apiVersion: v2
+name: qumine-server
+description: Run one persistent Minecraft Java or Bedrock Edition server
+home: https://server.qumine.io/
+icon: https://server.qumine.io/images/logo.png
+sources:
+  - https://github.com/qumine/server
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+kubeVersion: ">=1.35.0-0"
+annotations:
+  org.opencontainers.image.source: https://github.com/qumine/server

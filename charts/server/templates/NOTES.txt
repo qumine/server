@@ -1,0 +1,12 @@
+{{- if eq .Values.software "Bedrock" }}
+Bedrock Dedicated Server {{ .Values.version }} uses TCP and UDP on port {{ default 19132 .Values.service.port }}.
+Use a Service that forwards both protocols. kubectl port-forward only carries TCP.
+{{- else }}
+{{ .Values.software }} uses Minecraft Java Edition {{ .Values.version }}.
+
+To join from this computer, keep this command running in a terminal.
+
+  kubectl -n {{ .Release.Namespace }} port-forward service/{{ .Release.Name }}-server 25565:{{ default 25565 .Values.service.port }}
+
+In Minecraft Java Edition {{ .Values.version }}, open Direct Connection and enter localhost:25565.
+{{- end }}

@@ -1,0 +1,160 @@
+package agent
+
+import (
+	"bufio"
+	"bytes"
+	"encoding/binary"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"os/signal"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+)
+
+// TestMain lets the agent start this test binary as its server: with
+// FAKE_PORT set it plays Minecraft instead of running the tests.
+func TestMain(m *testing.M) {
+	if port := os.Getenv("FAKE_PORT"); port != "" {
+		fakeServer(port)
+	}
+	m.Run()
+}
+
+// exit skips the second a race-enabled binary sleeps in os.Exit.
+func exit(code int) { syscall.Exit(code) }
+
+func fakeLog(format string, args ...any) {
+	fmt.Printf("[%s] [Server thread/INFO]: %s\n", time.Now().Format("15:04:05"), fmt.Sprintf(format, args...))
+}
+
+// fakeServer answers status pings on port (after a PROXY v2 header when
+// config/paper-global.yml enables proxy-protocol), writes a world and
+// answers console commands on stdin.
+func fakeServer(port string) {
+	proxy := false
+	if b, err := os.ReadFile("config/paper-global.yml"); err == nil && strings.Contains(string(b), "proxy-protocol: true") {
+		proxy = true
+	}
+	if b, err := os.ReadFile("eula.txt"); err != nil || !strings.Contains(string(b), "eula=true") {
+		fmt.Println("You need to agree to the EULA in order to run the server.")
+		exit(1)
+	}
+	ln, err := net.Listen("tcp", "127.0.0.1:"+port)
+	if err != nil {
+		fmt.Println("FAILED TO BIND TO PORT:", err)
+		exit(1)
+	}
+	if err := os.MkdirAll("world", 0o755); err != nil {
+		panic(err)
+	}
+	level, _ := os.ReadFile(os.Getenv("FAKE_LEVEL_DAT"))
+	if err := os.WriteFile("world/level.dat", level, 0o644); err != nil {
+		panic(err)
+	}
+	go fakeStatus(ln, proxy)
+	fakeLog("Done (0.1s)! For help, type \"help\" (args: %s)", strings.Join(os.Args[1:], " "))
+
+	sigs := make(chan os.Signal, 1)
+	signal.Notify(sigs, syscall.SIGTERM)
+	go func() {
+		<-sigs
+		fakeLog("received SIGTERM")
+		exit(143)
+	}()
+
+	sc := bufio.NewScanner(os.Stdin)
+	saving, frozen, slowSave := true, false, false
+	for sc.Scan() {
+		cmd := sc.Text()
+		if frozen {
+			continue // a hung main thread answers nothing, not even stop
+		}
+		switch cmd {
+		case "freeze":
+			frozen = true
+		case "slow-save":
+			slowSave = true
+		case "save-off":
+			if !saving {
+				fakeLog("Saving is already turned off")
+			} else {
+				saving = false
+				fakeLog("Automatic saving is now disabled")
+			}
+		case "save-on":
+			if saving {
+				fakeLog("Saving is already turned on")
+			} else {
+				saving = true
+				fakeLog("Automatic saving is now enabled")
+			}
+		case "save-all flush":
+			if slowSave {
+				fakeLog("Saving the game (still saving)")
+				continue
+			}
+			fakeLog("Saving the game (this may take a moment!)")
+			fakeLog("Saved the game")
+		case "stop":
+			fakeLog("Stopping the server (saving=%v)", saving)
+			exit(0)
+		case "crash":
+			fmt.Fprintln(os.Stderr, "java.lang.IllegalStateException: simulated crash")
+			exit(3)
+		default:
+			if name, ok := strings.CutPrefix(cmd, "op "); ok {
+				fakeLog("Made %s a server operator", name)
+			} else if name, ok := strings.CutPrefix(cmd, "deop "); ok {
+				fakeLog("Made %s no longer a server operator", name)
+			} else {
+				fakeLog("command: %s", cmd)
+			}
+		}
+	}
+	fakeLog("stdin closed")
+	exit(0)
+}
+
+func fakeStatus(ln net.Listener, proxy bool) {
+	for {
+		c, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		go func() {
+			defer c.Close()
+			r := bufio.NewReader(c)
+			if proxy {
+				hdr := make([]byte, 16)
+				if _, err := io.ReadFull(r, hdr); err != nil || !bytes.HasPrefix(hdr, []byte("\r\n\r\n\x00\r\nQUIT\n")) {
+					return
+				}
+				if _, err := r.Discard(int(binary.BigEndian.Uint16(hdr[14:]))); err != nil {
+					return
+				}
+			}
+			for range 2 { // handshake, status request
+				n, err := binary.ReadUvarint(r)
+				if err != nil {
+					return
+				}
+				if _, err := r.Discard(int(n)); err != nil {
+					return
+				}
+			}
+			js, _ := json.Marshal(map[string]any{"version": map[string]any{"name": "Fake", "protocol": 1},
+				"players": map[string]any{"online": 1, "max": 7}})
+			var p bytes.Buffer
+			p.WriteByte(0)
+			p.Write(binary.AppendUvarint(nil, uint64(len(js))))
+			p.Write(js)
+			_, _ = c.Write(binary.AppendUvarint(nil, uint64(p.Len())))
+			_, _ = c.Write(p.Bytes())
+		}()
+	}
+}

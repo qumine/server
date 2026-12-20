@@ -1,0 +1,6 @@
+{
+  "archive": {
+    "url": "https://bucket.example.com/world.tar.zst?X-Amz-Signature=abc",
+    "checksum": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+  }
+}

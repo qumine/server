@@ -1,0 +1,41 @@
+{
+  "runtime": {
+    "type": "Fabric",
+    "version": "1.21.1",
+    "image": "ghcr.io/qumine/runtime@sha256:3333333333333333333333333333333333333333333333333333333333333333",
+    "dataVersion": 3955,
+    "loaderVersion": "0.16.10"
+  },
+  "server": {
+    "eulaAccepted": true,
+    "software": {
+      "type": "Fabric",
+      "version": "1.21.1"
+    },
+    "game": {
+      "maxPlayers": 20
+    },
+    "addons": [
+      {
+        "name": "fabric-api",
+        "kind": "Mod",
+        "url": "https://cdn.modrinth.com/fabric-api.jar",
+        "checksum": "sha512:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+      }
+    ],
+    "modpack": {
+      "url": "https://cdn.modrinth.com/pack.mrpack",
+      "checksum": "sha512:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "exclude": [
+        "mods/journeymap-*.jar",
+        "config/xaero/*"
+      ]
+    },
+    "jvm": {
+      "garbageCollector": "G1",
+      "heapPercentage": 75
+    },
+    "timeZone": "UTC",
+    "proxyProtocol": "None"
+  }
+}

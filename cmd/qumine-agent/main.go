@@ -1,0 +1,160 @@
+// Command qumine-agent is the runtime image's entrypoint (api/runtime/v1,
+// api/agent/v1). It has no Kubernetes credentials: plugins and mods run in
+// the same Pod.
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"log/slog"
+	"os"
+	"os/signal"
+	"runtime/debug"
+	"syscall"
+
+	runtimev1 "github.com/qumine/server/api/runtime/v1"
+
+	"github.com/qumine/server/agent"
+	"github.com/qumine/server/backup"
+	"github.com/qumine/server/config"
+)
+
+// version is the release, set at build time with -ldflags "-X main.version=...".
+var version string
+
+// buildVersion is version, or else the main module's version and the VCS
+// revision from the build information.
+func buildVersion() string {
+	if version != "" {
+		return version
+	}
+	info, ok := debug.ReadBuildInfo()
+	if !ok {
+		return "unknown"
+	}
+	for _, s := range info.Settings {
+		if s.Key == "vcs.revision" {
+			return info.Main.Version + " (" + s.Value + ")"
+		}
+	}
+	return info.Main.Version
+}
+
+func usage() {
+	fmt.Fprintf(os.Stderr, `usage: qumine-agent <command> [flags]
+
+commands:
+  run                  prepare the data directory, run the server and serve the API (default)
+  check                validate the selected game, pack and optional world without installing
+  geyser               run the verified standalone Bedrock translator sidecar
+  bedrock-check        read a Bedrock server card and optionally wait for real players
+  serve --no-server    serve the API on the data directory without starting the server
+  job                  run the one-shot job in $QUMINE_JOB_REQUEST (default /etc/qumine/job/request.json)
+  version              print the version
+`)
+}
+
+func main() { os.Exit(run(os.Args[1:])) }
+
+func run(args []string) int {
+	userAgent := "QuMine-Server/" + buildVersion() + " (https://github.com/qumine/server)"
+	// The agent shares the container's memory limit with the JVM.
+	if os.Getenv("GOMEMLIMIT") == "" {
+		debug.SetMemoryLimit(96 << 20)
+	}
+	cmd := "run"
+	if len(args) > 0 && args[0] != "" && args[0][0] != '-' {
+		cmd, args = args[0], args[1:]
+	}
+	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: logLevel()})).With("component", "qumine-agent")
+	paths := config.PathsFromEnv()
+	listenDefault := fmt.Sprintf(":%d", runtimev1.AgentPort)
+
+	switch cmd {
+	case "geyser":
+		if len(args) != 0 {
+			usage()
+			return 2
+		}
+		if err := runGeyser(userAgent); err != nil {
+			log.Error("Geyser sidecar stopped", "err", err)
+			return 1
+		}
+		return 0
+	case "bedrock-check":
+		return bedrockCheck(args)
+	case "check":
+		fs := flag.NewFlagSet("check", flag.ContinueOnError)
+		fs.StringVar(&paths.Config, "config", paths.Config, "runtime configuration JSON")
+		versions := fs.String("versions", "", "release manifest (defaults to the image manifest)")
+		volume := fs.String("data", "", "optional existing volume to check read-only")
+		prepare := fs.Bool("prepare-runtime", false, "prepare unbundled Java software in this disposable image and report a reusable SHA-256 pin")
+		termination := fs.String("termination-log", "", "optional path for the result of an upgrade Job")
+		if err := fs.Parse(args); err != nil {
+			return flagExit(err)
+		}
+		ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+		defer cancel()
+		return agent.CheckJob(ctx, paths, *versions, *volume, *termination, userAgent, *prepare)
+	case "run":
+		fs := flag.NewFlagSet("run", flag.ContinueOnError)
+		listen := fs.String("listen-address", listenDefault, "address of the agent API")
+		if err := fs.Parse(args); err != nil {
+			return flagExit(err)
+		}
+		stop := make(chan os.Signal, 4)
+		signal.Notify(stop, syscall.SIGTERM, syscall.SIGINT)
+		defer signal.Stop(stop)
+		return agent.Run(context.Background(), agent.Options{Paths: paths, ListenAddr: *listen, UserAgent: userAgent, Log: log, Stop: stop})
+	case "serve":
+		fs := flag.NewFlagSet("serve", flag.ContinueOnError)
+		listen := fs.String("listen-address", listenDefault, "address of the agent API")
+		noServer := fs.Bool("no-server", false, "serve the API without starting the server (required)")
+		if err := fs.Parse(args); err != nil {
+			return flagExit(err)
+		}
+		if !*noServer {
+			fmt.Fprintln(os.Stderr, "serve needs --no-server (use run to start the server)")
+			return 2
+		}
+		stop := make(chan os.Signal, 4)
+		signal.Notify(stop, syscall.SIGTERM, syscall.SIGINT)
+		defer signal.Stop(stop)
+		return agent.Serve(context.Background(), agent.Options{Paths: paths, ListenAddr: *listen, Log: log, Stop: stop})
+	case "job":
+		fs := flag.NewFlagSet("job", flag.ContinueOnError)
+		request := fs.String("request", paths.JobRequest, "job request file")
+		termination := fs.String("termination-log", paths.Termination, "where the JobResult is written")
+		if err := fs.Parse(args); err != nil {
+			return flagExit(err)
+		}
+		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+		defer stop()
+		return backup.RunJob(ctx, backup.JobOptions{RequestPath: *request, DataDir: paths.Data, TerminationPath: *termination, UserAgent: userAgent, Log: log})
+	case "version":
+		fmt.Println(buildVersion())
+	case "help":
+		usage()
+	default:
+		usage()
+		return 2
+	}
+	return 0
+}
+
+// flagExit is the exit code flag.ExitOnError would use.
+func flagExit(err error) int {
+	if errors.Is(err, flag.ErrHelp) {
+		return 0
+	}
+	return 2
+}
+
+func logLevel() slog.Level {
+	if os.Getenv("QUMINE_DEBUG") != "" {
+		return slog.LevelDebug
+	}
+	return slog.LevelInfo
+}

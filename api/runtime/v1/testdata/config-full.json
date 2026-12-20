@@ -1,0 +1,115 @@
+{
+  "runtime": {
+    "type": "Paper",
+    "version": "1.21.4",
+    "image": "ghcr.io/qumine/runtime@sha256:1111111111111111111111111111111111111111111111111111111111111111",
+    "dataVersion": 4189
+  },
+  "server": {
+    "eulaAccepted": true,
+    "software": {
+      "type": "Paper",
+      "version": "1.21.4"
+    },
+    "game": {
+      "motd": "Survival\nWelcome",
+      "maxPlayers": 50,
+      "difficulty": "Hard",
+      "gameMode": "Adventure",
+      "hardcore": true
+    },
+    "properties": [
+      {
+        "name": "view-distance",
+        "value": "12"
+      },
+      {
+        "name": "pvp",
+        "value": "false"
+      }
+    ],
+    "addons": [
+      {
+        "name": "luckperms",
+        "kind": "Plugin",
+        "url": "https://example.com/luckperms.jar",
+        "checksum": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      {
+        "name": "terralith",
+        "kind": "Datapack",
+        "url": "https://example.com/terralith.zip",
+        "checksum": "sha512:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      }
+    ],
+    "jvm": {
+      "garbageCollector": "ZGC",
+      "heapPercentage": 80,
+      "systemProperties": [
+        {
+          "name": "paper.playerconnection.keepalive",
+          "value": "60"
+        }
+      ]
+    },
+    "timeZone": "Europe/Berlin",
+    "proxyProtocol": "V2",
+    "bootstrap": {
+      "newWorld": {
+        "seed": "-4172144997902289642",
+        "levelType": "minecraft:flat",
+        "generatorSettings": "{\"layers\":[]}",
+        "generateStructures": false
+      }
+    },
+    "ports": [
+      {
+        "name": "voice",
+        "protocol": "UDP",
+        "port": 30001
+      },
+      {
+        "name": "map",
+        "protocol": "TCP",
+        "port": 30002,
+        "appProtocol": "http"
+      }
+    ],
+    "configs": [
+      {
+        "path": "plugins/voicechat/voicechat-server.properties",
+        "format": "Properties",
+        "set": [
+          {
+            "key": "port",
+            "value": "30001"
+          },
+          {
+            "key": "voice_host",
+            "value": "acme.example.com:30001"
+          }
+        ]
+      },
+      {
+        "path": "plugins/Geyser-Spigot/config.yml",
+        "format": "YAML",
+        "set": [
+          {
+            "key": "remote.auth-type",
+            "value": "floodgate"
+          }
+        ]
+      },
+      {
+        "path": "plugins/BlueMap/core.conf",
+        "format": "HOCON",
+        "set": [
+          {
+            "key": "accept-download",
+            "value": "true"
+          }
+        ]
+      }
+    ]
+  }
+}

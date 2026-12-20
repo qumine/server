@@ -1,0 +1,79 @@
+{{- if not (and (kindIs "bool" .Values.eulaAccepted) .Values.eulaAccepted) }}
+{{- fail "Review https://aka.ms/MinecraftEULA and set eulaAccepted=true only if you accept it" }}
+{{- end }}
+{{- if not (has .Values.software (list "Vanilla" "Paper" "Purpur" "Leaf" "Folia" "Fabric" "Quilt" "Forge" "NeoForge" "Bedrock" "Pumpkin")) }}
+{{- fail "Select a supported runtime image type (Vanilla, Paper, Purpur, Leaf, Folia, Fabric, Quilt, Forge, NeoForge, Bedrock, Pumpkin)" }}
+{{- end }}
+{{- $software := dict "type" .Values.software "version" (toString .Values.version) }}
+{{- $server := dict "eulaAccepted" true "software" $software "game" .Values.game "jvm" .Values.jvm "timeZone" .Values.timeZone "proxyProtocol" "None" "properties" .Values.properties "addons" .Values.addons }}
+{{- $runtime := deepCopy $software }}
+{{- $pin := index (.Files.Get "versions.json" | fromJson) (printf "%s:%s" (lower .Values.software) (toString .Values.version)) }}
+{{- $native := has .Values.software (list "Bedrock" "Pumpkin") }}
+{{- $loader := has .Values.software (list "Fabric" "Quilt" "Forge" "NeoForge") }}
+{{- $built := has .Values.software (list "Paper" "Purpur" "Leaf" "Folia") }}
+{{- if and .Values.loaderVersion (not $loader) }}{{ fail "loaderVersion requires Fabric, Quilt, Forge or NeoForge" }}{{ end }}
+{{- if and .Values.build (not $built) }}{{ fail "build requires Paper, Leaf, Purpur or Folia" }}{{ end }}
+{{- range $key := list "loaderVersion" "build" }}
+{{- with index $.Values $key }}
+{{- if not (regexMatch "^[0-9A-Za-z][0-9A-Za-z._+-]{0,63}$" (toString .)) }}{{ fail (printf "Invalid %s" $key) }}{{ end }}
+{{- $_ := set $software $key (toString .) }}
+{{- end }}
+{{- end }}
+{{- if .Values.buildSHA256 }}
+{{- if or (ne .Values.software "Purpur") (not .Values.build) (not (regexMatch "^[0-9a-f]{64}$" (toString .Values.buildSHA256))) }}{{ fail "buildSHA256 requires a Purpur build and its SHA-256 checksum" }}{{ end }}
+{{- $_ := set $software "buildSHA256" .Values.buildSHA256 }}
+{{- end }}
+{{- if and (eq .Values.software "Purpur") (not .Values.image.tag) }}
+{{- if and (or (not $pin) (and .Values.build (ne (toString .Values.build) (toString $pin.build)))) (not .Values.buildSHA256) }}
+{{- fail "Unbundled Purpur releases need build and buildSHA256" }}
+{{- end }}
+{{- end }}
+{{- if and $pin (not .Values.image.tag) }}
+{{- $_ := set $runtime "dataVersion" $pin.dataVersion }}
+{{- if $pin.loaderVersion }}{{ $_ := set $runtime "loaderVersion" $pin.loaderVersion }}{{ end }}
+{{- end }}
+{{- if .Values.runtimeLock }}
+{{- $lock := .Values.runtimeLock }}
+{{- if or $native (not (kindIs "map" $lock)) (not (kindIs "map" $lock.runtime)) }}{{ fail "runtimeLock requires a Java runtime check report" }}{{ end }}
+{{- if or (ne $lock.runtime.type .Values.software) (ne (toString $lock.runtime.version) (toString .Values.version)) (not (regexMatch "^[a-f0-9]{64}$" (toString $lock.installSHA256))) (lt (int $lock.runtime.dataVersion) 1) }}{{ fail "runtimeLock does not match this server or has no verified installation" }}{{ end }}
+{{- if or (and .Values.loaderVersion (ne (toString .Values.loaderVersion) (toString $lock.runtime.loaderVersion))) (and .Values.build (ne (toString .Values.build) (toString $lock.runtime.build))) }}{{ fail "An explicit pin conflicts with runtimeLock" }}{{ end }}
+{{- $runtime = pick $lock.runtime "type" "version" "dataVersion" "loaderVersion" "build" }}
+{{- $_ := set $runtime "installSHA256" $lock.installSHA256 }}
+{{- else if and (not $native) (or (not $pin) .Values.modpack .Values.loaderVersion .Values.build) }}
+{{- $_ := set $runtime "resolve" true }}
+{{- end }}
+{{- if ne (kindOf .Values.modpack) "invalid" }}
+{{- if not (has .Values.software (list "Fabric" "Quilt" "Forge" "NeoForge")) }}{{ fail "modpack requires Fabric, Quilt, Forge or NeoForge" }}{{ end }}
+{{- include "qumine-server.source" .Values.modpack }}
+{{- if omit .Values.modpack "url" "checksum" "exclude" }}{{ fail "modpack accepts only url, checksum and exclude" }}{{ end }}
+{{- if hasKey .Values.modpack "exclude" }}
+{{- if not (and (kindIs "slice" .Values.modpack.exclude) (le (len .Values.modpack.exclude) 64)) }}{{ fail "modpack.exclude must list at most 64 path patterns" }}{{ end }}
+{{- range .Values.modpack.exclude }}
+{{- if not (and (kindIs "string" .) (ge (len .) 1) (le (len .) 128) (not (hasPrefix "/" .))) }}{{ fail "Invalid modpack.exclude pattern" }}{{ end }}
+{{- end }}
+{{- end }}
+{{- $_ := set $server "modpack" .Values.modpack }}
+{{- end }}
+{{- if and (ne (kindOf .Values.bedrockPacks) "invalid") (not (kindIs "slice" .Values.bedrockPacks)) }}{{ fail "bedrockPacks must be a list" }}{{ end }}
+{{- if .Values.bedrockPacks }}
+{{- if or (ne .Values.software "Bedrock") (gt (len .Values.bedrockPacks) 16) }}{{ fail "bedrockPacks accepts at most 16 archives on Bedrock only" }}{{ end }}
+{{- range .Values.bedrockPacks }}
+{{- include "qumine-server.source" . }}
+{{- if omit . "url" "checksum" }}{{ fail "bedrockPacks entries accept only url and checksum" }}{{ end }}
+{{- end }}
+{{- $_ := set $server "bedrockPacks" .Values.bedrockPacks }}
+{{- end }}
+{{- if has .Values.software (list "Bedrock" "Pumpkin") }}
+{{- $_ := unset $server "jvm" }}
+{{- if or .Values.addons .Values.access .Values.jvm.systemProperties (ne (int .Values.jvm.heapPercentage) 75) (ne .Values.jvm.garbageCollector "G1") }}{{ fail "Bedrock and Pumpkin manage their own access and cannot use Java addons or JVM properties" }}{{ end }}
+{{- if and (eq .Values.software "Pumpkin") .Values.properties }}{{ fail "Pumpkin uses pumpkin.toml instead of server.properties" }}{{ end }}
+{{- if and (eq .Values.software "Bedrock") (or .Values.game.hardcore (eq (default "" .Values.game.gameMode) "Spectator")) }}{{ fail "Bedrock supports Survival, Creative or Adventure as the default mode and cannot create hardcore worlds" }}{{ end }}
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-server
+  namespace: {{ .Release.Namespace }}
+data:
+  config.json: {{ dict "runtime" $runtime "server" $server | mustToJson | quote }}
+  access.json: {{ .Values.access | mustToJson | quote }}

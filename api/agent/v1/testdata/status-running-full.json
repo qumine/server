@@ -1,0 +1,57 @@
+{
+  "state": "Running",
+  "players": {
+    "online": 3,
+    "max": 20
+  },
+  "ticks": {"at":"2026-12-09T11:00:10Z","tps":19.9,"mspt":8.5},
+  "roster": {"names":["Alex","Sam","Robin"],"complete":true},
+  "dataUsedBytes": 1073741824,
+  "startedAt": "2026-12-09T10:30:00Z",
+  "resources": {
+    "at": "2026-12-09T11:00:10Z",
+    "session": "8d0f6c2a4b1e4f3a",
+    "cpuUsageMicros": 123456789012,
+    "cpuMillis": 1250,
+    "cpuLimitMillis": 2000,
+    "memoryBytes": 3221225472,
+    "memoryLimitBytes": 4294967296,
+    "heap": {
+      "usedBytes": 1610612736,
+      "maxBytes": 3221225472,
+      "at": "2026-12-09T11:00:10Z"
+    }
+  },
+  "access": {
+    "generation": 7,
+    "operatorsAdded": [
+      {
+        "uuid": "069a79f4-44e9-4726-a5be-fca90e38aaf5",
+        "name": "Notch",
+        "level": 2,
+        "bypassesPlayerLimit": true
+      }
+    ],
+    "operatorsRemoved": [
+      {
+        "uuid": "853c80ef-3c37-49fd-aa49-938b674adae6",
+        "name": "jeb_"
+      }
+    ],
+    "playersAdded": [
+      {
+        "uuid": "00000000-0000-0000-0009-01f2b3c4d5e6",
+        "name": ".BedrockPlayer"
+      }
+    ],
+    "playersRemoved": [
+      {
+        "uuid": "61699b2e-d327-4a01-9f1e-0ea8c3f06bc6",
+        "name": "Dinnerbone"
+      }
+    ],
+    "allowlistEnabled": false,
+    "moreAdded": 3,
+    "invalid": 1
+  }
+}

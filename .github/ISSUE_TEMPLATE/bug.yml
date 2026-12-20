@@ -1,0 +1,64 @@
+name: Bug report
+description: Report a startup, runtime, addon, backup or image problem.
+labels:
+- bug
+title: '[Bug] '
+body:
+- type: markdown
+  attributes:
+    value: For sensitive reports, use [the private reporting instructions](https://github.com/qumine/server/blob/main/SECURITY.md).
+      Keep agent tokens, private download URLs, player data or server archives out of issues.
+- type: dropdown
+  id: area
+  attributes:
+    label: Affected area
+    description: Choose the closest match.
+    options:
+    - Startup or shutdown
+    - Plugins, mods or modpacks
+    - World data, backups or files
+    - Agent API or console
+    - Image or runtime catalog
+    - Helm installation
+    - Other
+  validations:
+    required: true
+- type: textarea
+  id: environment
+  attributes:
+    label: Versions and setup
+    description: Image tag or digest, Minecraft software and version, Java version, platform and loader version
+      if relevant.
+    placeholder: Paper 26.3 build 277, Java 25, linux/arm64, standalone Helm installation
+  validations:
+    required: true
+- type: textarea
+  id: steps
+  attributes:
+    label: How to reproduce
+    description: Give numbered steps starting from a clean setup. List the smallest set of settings, addons
+      and loader versions that reproduce the issue. Say whether it happens with a fresh world.
+  validations:
+    required: true
+- type: textarea
+  id: expected
+  attributes:
+    label: Expected behavior
+    description: What did you expect to see?
+  validations:
+    required: true
+- type: textarea
+  id: observed
+  attributes:
+    label: Actual behavior
+    description: Describe what happened and include any relevant error message.
+  validations:
+    required: true
+- type: textarea
+  id: logs
+  attributes:
+    label: Redacted logs
+    description: Only include the few lines around the problem.
+    render: text
+  validations:
+    required: false

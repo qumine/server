@@ -1,0 +1,9 @@
+{
+  "state": "Running",
+  "players": {
+    "online": 3,
+    "max": 20
+  },
+  "dataUsedBytes": 1073741824,
+  "startedAt": "2026-12-09T10:30:00Z"
+}

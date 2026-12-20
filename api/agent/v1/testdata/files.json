@@ -1,0 +1,20 @@
+[
+  {
+    "name": "world",
+    "size": 0,
+    "modTime": "2026-12-09T10:30:00Z",
+    "dir": true
+  },
+  {
+    "name": "server.properties",
+    "size": 1234,
+    "modTime": "2026-12-09T10:30:00Z"
+  },
+  {
+    "name": "plugins",
+    "size": 0,
+    "modTime": "2026-12-09T10:30:00Z",
+    "dir": true,
+    "symlink": true
+  }
+]

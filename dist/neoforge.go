@@ -1,0 +1,165 @@
+package dist
+
+import (
+	"cmp"
+	"context"
+	"fmt"
+	"regexp"
+	"strconv"
+	"strings"
+)
+
+const neoForgeArtifact = "releases/net/neoforged/neoforge"
+
+type neoForgeVersions struct {
+	Versions []string `json:"versions"`
+}
+
+// neoForgePrefix maps a game version to the prefix of its NeoForge
+// versions: 1.A[.B] to "A.B." (B=0 when missing), and year versions
+// Y.M[.P] to "Y.M.P." (P=0 when missing), so 26.1 is "26.1.0.", which
+// 26.1.1's and 26.1.2's versions do not match.
+func neoForgePrefix(game string) (string, error) {
+	parts := strings.Split(game, ".")
+	for _, p := range parts {
+		if _, err := strconv.ParseUint(p, 10, 16); err != nil {
+			return "", fmt.Errorf("no NeoForge version scheme for Minecraft %q", game)
+		}
+	}
+	switch {
+	case parts[0] == "1" && (len(parts) == 2 || len(parts) == 3):
+		parts = append(parts[1:], "0")[:2]
+	case parts[0] != "1" && parts[0] != "0" && (len(parts) == 2 || len(parts) == 3):
+		parts = append(parts, "0")[:3]
+	default:
+		return "", fmt.Errorf("no NeoForge version scheme for Minecraft %q", game)
+	}
+	return strings.Join(parts, ".") + ".", nil
+}
+
+// preRelease reports whether a loader version is a pre-release: anything
+// with a "-" suffix, such as -beta or -alpha.1+snapshot-2.
+func preRelease(v string) bool { return strings.Contains(v, "-") }
+
+// resolveNeoForge picks the NeoForge version (the newest one that is not
+// a pre-release unless pinned) and its installer.
+func (c *Client) resolveNeoForge(ctx context.Context, a *Artifact, pin string) error {
+	maven := cmp.Or(c.NeoForgeURL, defaultNeoForgeURL)
+	prefix, err := neoForgePrefix(a.Version)
+	if err != nil {
+		return err
+	}
+	v := pin
+	if v != "" {
+		if !strings.HasPrefix(v, prefix) {
+			return fmt.Errorf("NeoForge %s is not for Minecraft %s (its versions start with %s)", v, a.Version, prefix)
+		}
+	} else {
+		var list neoForgeVersions
+		if _, err := c.getJSON(ctx, fmt.Sprintf("%s/api/maven/versions/%s", maven, neoForgeArtifact), &list); err != nil {
+			return err
+		}
+		newestPre := ""
+		for _, cand := range list.Versions {
+			if !strings.HasPrefix(cand, prefix) {
+				continue
+			}
+			if preRelease(cand) {
+				if newestPre == "" || compareVersions(cand, newestPre) > 0 {
+					newestPre = cand
+				}
+				continue
+			}
+			if v == "" || compareVersions(cand, v) > 0 {
+				v = cand
+			}
+		}
+		if v == "" {
+			if newestPre != "" {
+				return fmt.Errorf("NeoForge for Minecraft %s has only pre-releases (newest %s); pin one explicitly", a.Version, newestPre)
+			}
+			return fmt.Errorf("NeoForge has no version for Minecraft %s", a.Version)
+		}
+	}
+	if !loaderVersionRE.MatchString(v) {
+		return fmt.Errorf("invalid NeoForge version %q", v)
+	}
+	installer := fmt.Sprintf("%s/%s/%s/neoforge-%s-installer.jar", maven, neoForgeArtifact, v, v)
+	alg, digest, err := c.sidecar(ctx, installer)
+	if err != nil {
+		return fmt.Errorf("NeoForge %s installer: %w", v, err)
+	}
+	a.LoaderVersion = v
+	a.URL, a.Algorithm, a.Digest = installer, alg, digest
+	return nil
+}
+
+// compareVersions compares dotted numeric versions part by part, ignoring
+// any "-" or "+" suffix; a missing part counts as 0. Versions equal by
+// number compare by their suffixes as strings, a release before any
+// pre-release of the same number.
+func compareVersions(x, y string) int {
+	xn, xs := splitVersion(x)
+	yn, ys := splitVersion(y)
+	for i := range max(len(xn), len(yn)) {
+		var a, b uint64
+		if i < len(xn) {
+			a = xn[i]
+		}
+		if i < len(yn) {
+			b = yn[i]
+		}
+		if c := cmp.Compare(a, b); c != 0 {
+			return c
+		}
+	}
+	switch {
+	case xs == ys:
+		return 0
+	case xs == "":
+		return 1
+	case ys == "":
+		return -1
+	}
+	return strings.Compare(xs, ys)
+}
+
+func splitVersion(v string) ([]uint64, string) {
+	num, suffix := v, ""
+	if i := strings.IndexAny(v, "-+"); i >= 0 {
+		num, suffix = v[:i], v[i:]
+	}
+	var out []uint64
+	for p := range strings.SplitSeq(num, ".") {
+		n, _ := strconv.ParseUint(p, 10, 64)
+		out = append(out, n)
+	}
+	return out, suffix
+}
+
+// librariesRE finds a relative "libraries" that starts a path in
+// unix_args.txt: at the start of a line or after whitespace, ':' or '='.
+// RE2 has no lookahead, so rewriteArgs checks what follows.
+var librariesRE = regexp.MustCompile(`(?m)(?:^|[\s:=])libraries`)
+
+// rewriteArgs makes every relative libraries path in NeoForge's
+// unix_args.txt absolute under libDir. Both its formats (1.21.1's module
+// path and 26.x's class path) only refer to libraries that way. It returns
+// the number of paths rewritten.
+func rewriteArgs(args, libDir string) (string, int) {
+	var b strings.Builder
+	n, last := 0, 0
+	for _, m := range librariesRE.FindAllStringIndex(args, -1) {
+		end := m[1]
+		if end < len(args) && !strings.ContainsRune("/ \t\r\n\v\f", rune(args[end])) {
+			continue // e.g. -Dfml.librariesX
+		}
+		start := end - len("libraries")
+		b.WriteString(args[last:start])
+		b.WriteString(libDir)
+		last = end
+		n++
+	}
+	b.WriteString(args[last:])
+	return b.String(), n
+}

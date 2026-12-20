@@ -1,0 +1,7 @@
+{
+  "id": "6f1c2b9e-3a4d-4e5f-8a7b-9c0d1e2f3a4b",
+  "phase": "Failed",
+  "message": "the archive exceeds maxBytes",
+  "sizeBytes": 10737418240,
+  "parts": 20
+}
