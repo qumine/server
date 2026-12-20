@@ -48,8 +48,8 @@ bedrockPacks: []
 access: {}
 # Optional pre-existing Secret with key "token" for the management API.
 agentTokenSecret: ""
-# Exact trusted origin for backup uploads, required for private object stores.
-# No path, query, credentials or trailing slash. Leave empty for public HTTPS.
+# Live backup uploads require an exact trusted origin, e.g. https://bucket.example.org.
+# No path, query, credentials or trailing slash. Empty disables live uploads.
 backupOrigin: ""
 service:
   type: ClusterIP

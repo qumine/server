@@ -10,7 +10,7 @@ The first release packages the standalone Helm chart, six multi-platform runtime
 
 ### Security and upgrade notes
 
-- Backup uploads default to public HTTPS on port 443. Configure [the trusted backup origin](docs/reference.md#http-api) before upgrading installations using private object storage or nonstandard ports. Large upload parts require disk spooling.
+- Upgrade Operator first for managed live uploads. For standalone uploads, configure [the trusted backup origin](docs/reference.md#http-api). Offline backup Jobs still accept public HTTPS on port 443 by default. Large upload parts require disk spooling.
 - Confine Bedrock pack extraction to its staging directory. Bound console history copies, status ping ports and cgroup counters.
 - Use the patched CSS selector parser in the documentation build.
 

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -62,6 +63,7 @@ type Manager struct {
 	Client     *http.Client
 	UserAgent  string
 	Log        *slog.Logger
+	OriginFile string                     // read-only projection beside the agent token
 	OnComplete func(time.Duration, error) // one observation per live backup, outside the manager lock
 
 	mu      sync.Mutex
@@ -96,10 +98,13 @@ func validateID(id string) error {
 }
 
 func ValidateRequest(req agentv1.BackupRequest) error {
+	return validateRequest(req, os.Getenv("QUMINE_BACKUP_ORIGIN"))
+}
+func validateRequest(req agentv1.BackupRequest, origin string) error {
 	if err := validateID(req.ID); err != nil {
 		return err
 	}
-	if err := validateUpload(req.Upload); err != nil {
+	if err := validateUpload(req.Upload, origin); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
 	return nil
@@ -108,7 +113,13 @@ func ValidateRequest(req agentv1.BackupRequest) error {
 // Start starts a backup, or returns the operation with the same ID. The
 // backup outlives ctx; Shutdown ends it.
 func (m *Manager) Start(ctx context.Context, req agentv1.BackupRequest) (agentv1.BackupOperation, error) {
-	if err := ValidateRequest(req); err != nil {
+	// Capture the trusted authority once. Rotation during a multipart
+	// transfer must never send a later part to a different store.
+	origin, err := m.liveOrigin(req.ID)
+	if err != nil {
+		return agentv1.BackupOperation{}, err
+	}
+	if err := validateRequest(req, origin); err != nil {
 		return agentv1.BackupOperation{}, err
 	}
 	m.mu.Lock()
@@ -135,7 +146,7 @@ func (m *Manager) Start(ctx context.Context, req agentv1.BackupRequest) (agentv1
 	m.order = append(m.order, req.ID)
 	ctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	m.running, m.cancel, m.archived, m.done = req.ID, cancel, make(chan struct{}), make(chan struct{})
-	go m.run(ctx, req, m.archived, m.done)
+	go m.run(ctx, origin, req, m.archived, m.done)
 	return *op, nil
 }
 
@@ -194,10 +205,10 @@ func (m *Manager) update(id string, f func(*agentv1.BackupOperation)) {
 	}
 }
 
-func (m *Manager) run(ctx context.Context, req agentv1.BackupRequest, archived, done chan struct{}) {
+func (m *Manager) run(ctx context.Context, origin string, req agentv1.BackupRequest, archived, done chan struct{}) {
 	log := m.log().With("backup", req.ID)
 	start := time.Now()
-	res, err := m.live(ctx, m.Console, req, archived, log)
+	res, err := m.live(ctx, m.Console, origin, req, archived, log)
 	elapsed := time.Since(start)
 	if m.OnComplete != nil {
 		m.OnComplete(elapsed, err)
@@ -223,7 +234,7 @@ func (m *Manager) run(ctx context.Context, req agentv1.BackupRequest, archived, 
 // turned back on whatever happens, unless someone else turned it off
 // before the backup. A save-on the server did not confirm fails the backup.
 // archived is closed before save-on.
-func (m *Manager) live(ctx context.Context, con Console, req agentv1.BackupRequest, archived chan struct{}, log *slog.Logger) (_ agentv1.BackupOperation, err error) {
+func (m *Manager) live(ctx context.Context, con Console, origin string, req agentv1.BackupRequest, archived chan struct{}, log *slog.Logger) (_ agentv1.BackupOperation, err error) {
 	if datadir.Exists(filepath.Join(m.DataDir, datadir.Restoring)) {
 		close(archived)
 		return agentv1.BackupOperation{}, errUnfinishedRestore
@@ -237,7 +248,7 @@ func (m *Manager) live(ctx context.Context, con Console, req agentv1.BackupReque
 		return agentv1.BackupOperation{}, err
 	}
 	log.Info("world saved, archiving")
-	return m.archive(ctx, req)
+	return m.archive(ctx, origin, req)
 }
 
 // saveOffAndFlush runs save-off, then save-all flush. owed reports that
@@ -464,8 +475,8 @@ func confirmSaveOn(ctx context.Context, con Console) error {
 	}
 }
 
-func (m *Manager) archive(ctx context.Context, req agentv1.BackupRequest) (agentv1.BackupOperation, error) {
-	return ArchiveAndUpload(ctx, m.DataDir, m.Client, m.UserAgent, req, func(size int64, parts int) {
+func (m *Manager) archive(ctx context.Context, origin string, req agentv1.BackupRequest) (agentv1.BackupOperation, error) {
+	return archiveAndUpload(ctx, m.DataDir, m.Client, m.UserAgent, origin, req, func(size int64, parts int) {
 		m.update(req.ID, func(op *agentv1.BackupOperation) { op.SizeBytes, op.Parts = size, parts })
 	})
 }
@@ -476,6 +487,23 @@ var errUnfinishedRestore = errors.New("refusing to back up a data directory that
 
 // ArchiveAndUpload archives dataDir as .tar.zst into the request's upload.
 func ArchiveAndUpload(ctx context.Context, dataDir string, client *http.Client, userAgent string, req agentv1.BackupRequest, progress func(int64, int)) (agentv1.BackupOperation, error) {
+	// The one-shot Job reads a trusted, locally mounted request. With no
+	// explicit pin it still requires public HTTPS and checks every dial.
+	origin := os.Getenv("QUMINE_BACKUP_ORIGIN")
+	if origin == "" && len(req.Upload.PartURLs) > 0 {
+		dest, err := uploadDestination(req.Upload.PartURLs[0], "")
+		if err != nil {
+			return agentv1.BackupOperation{}, err
+		}
+		origin = dest.Scheme + "://" + dest.Host
+		if client == nil {
+			client = publicUploadClient()
+		}
+	}
+	return archiveAndUpload(ctx, dataDir, client, userAgent, origin, req, progress)
+}
+
+func archiveAndUpload(ctx context.Context, dataDir string, client *http.Client, userAgent, origin string, req agentv1.BackupRequest, progress func(int64, int)) (agentv1.BackupOperation, error) {
 	op := agentv1.BackupOperation{ID: req.ID, Phase: agentv1.PhaseRunning}
 	if err := datadir.CheckStateDir(dataDir); err != nil {
 		return op, err
@@ -483,7 +511,7 @@ func ArchiveAndUpload(ctx context.Context, dataDir string, client *http.Client, 
 	if datadir.Exists(filepath.Join(dataDir, datadir.Restoring)) {
 		return op, errUnfinishedRestore
 	}
-	up, err := newUploader(ctx, client, req.Upload, datadir.TmpDir(dataDir), progress)
+	up, err := newUploader(ctx, client, origin, req.Upload, datadir.TmpDir(dataDir), progress)
 	if err != nil {
 		return op, err
 	}
