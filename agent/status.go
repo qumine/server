@@ -2,9 +2,10 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"io/fs"
 	"log/slog"
-	"path/filepath"
+	"os"
 	"sync"
 	"syscall"
 	"time"
@@ -12,6 +13,7 @@ import (
 	agentv1 "github.com/qumine/server/api/agent/v1"
 
 	"github.com/qumine/server/console"
+	"github.com/qumine/server/datadir"
 	"github.com/qumine/server/dist"
 	"github.com/qumine/server/ping"
 	"github.com/qumine/server/voice"
@@ -223,14 +225,14 @@ func monitor(ctx context.Context, st *state, addr string, proxy bool, interval t
 }
 
 type usageCache struct {
-	mu        sync.Mutex
-	bytes     int64
-	at        time.Time
-	computing bool
-	first     chan struct{}
-	stopped   bool
-	cancel    context.CancelFunc // ends the running scan
-	scans     sync.WaitGroup
+	mu      sync.Mutex
+	bytes   int64
+	valid   bool
+	next    time.Time
+	done    chan struct{}
+	stopped bool
+	cancel  context.CancelFunc // ends the running scan
+	scans   sync.WaitGroup
 }
 
 const usageTTL = 5 * time.Minute
@@ -239,37 +241,36 @@ const usageTTL = 5 * time.Minute
 // for the first directory walk or publish a guessed zero.
 func (u *usageCache) sample(dir string, wait bool) (int64, bool) {
 	u.mu.Lock()
-	if u.first == nil {
-		u.first = make(chan struct{})
-	}
-	stale := time.Since(u.at) > usageTTL
-	if stale && !u.computing && !u.stopped {
-		u.computing = true
-		first := u.at.IsZero()
+	if u.done == nil && !u.stopped && !time.Now().Before(u.next) {
+		u.done = make(chan struct{})
 		ctx, cancel := context.WithCancel(context.Background())
 		u.cancel = cancel
 		u.scans.Go(func() {
 			defer cancel()
-			n := diskUsage(ctx, dir)
+			n, err := diskUsage(ctx, dir)
 			u.mu.Lock()
-			u.bytes, u.at, u.computing = n, time.Now(), false
-			if first {
-				close(u.first)
+			defer u.mu.Unlock()
+			if err == nil && !u.stopped {
+				u.bytes, u.valid = n, true
+				u.next = time.Now().Add(usageTTL)
+			} else {
+				u.next = time.Now().Add(30 * time.Second)
 			}
-			u.mu.Unlock()
+			close(u.done)
+			u.done = nil
 		})
 	}
-	first, waitFirst := u.first, u.at.IsZero() && !u.stopped
+	done, valid := u.done, u.valid
 	u.mu.Unlock()
-	if wait && waitFirst {
+	if wait && !valid && done != nil {
 		select {
-		case <-first:
+		case <-done:
 		case <-time.After(2 * time.Second):
 		}
 	}
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	return u.bytes, !u.at.IsZero()
+	return u.bytes, u.valid
 }
 
 // stop ends a running scan and waits for it; no scan starts after.
@@ -284,25 +285,66 @@ func (u *usageCache) stop() {
 }
 
 // diskUsage counts allocated blocks, like du, without following links.
-func diskUsage(ctx context.Context, dir string) int64 {
+func diskUsage(ctx context.Context, dir string) (int64, error) {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return 0, err
+	}
+	defer root.Close()
+	type inode struct {
+		dev int64
+		ino uint64
+	}
+	seen := make(map[inode]bool)
 	var total int64
-	_ = filepath.WalkDir(dir, func(_ string, d fs.DirEntry, err error) error {
+	err = fs.WalkDir(root.FS(), ".", func(path string, d fs.DirEntry, err error) error {
 		if ctx.Err() != nil {
-			return filepath.SkipAll
+			return ctx.Err()
+		}
+		var info fs.FileInfo
+		if err == nil {
+			info, err = d.Info()
 		}
 		if err != nil {
-			return nil
-		}
-		info, err := d.Info()
-		if err != nil {
-			return nil
+			// Temporary files can disappear during a live scan.
+			if path != "." && errors.Is(err, fs.ErrNotExist) {
+				return nil
+			}
+			return err
 		}
 		if sys, ok := info.Sys().(*syscall.Stat_t); ok {
+			if !info.IsDir() && sys.Nlink > 1 {
+				key := inode{int64(sys.Dev), sys.Ino}
+				if seen[key] {
+					return nil
+				}
+				seen[key] = true
+			}
 			total += sys.Blocks * 512
 		} else {
 			total += info.Size()
 		}
 		return nil
 	})
-	return total
+	return total, err
+}
+
+func monitorSpace(ctx context.Context, dir string, log *slog.Logger) {
+	tick := time.NewTicker(time.Minute)
+	defer tick.Stop()
+	warned := false
+	for {
+		if available, total, ok := datadir.Space(dir); ok {
+			low := available <= total/10
+			if low && !warned {
+				log.Warn("low data filesystem space", "availableBytes", available, "capacityBytes", total)
+			}
+			warned = low
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
+	}
 }

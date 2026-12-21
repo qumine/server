@@ -1,3 +1,9 @@
+{{- range $key, $value := dict "startupProbe.periodSeconds" .Values.startupProbe.periodSeconds "startupProbe.failureThreshold" .Values.startupProbe.failureThreshold "terminationGracePeriodSeconds" .Values.terminationGracePeriodSeconds }}
+{{- $min := ternary 120 1 (eq $key "terminationGracePeriodSeconds") }}
+{{- if or (not (regexMatch "^[1-9][0-9]{0,9}$" (toString $value))) (lt (int $value) $min) (gt (int $value) 2147483647) }}
+{{- fail (printf "%s must be an integer from %d to 2147483647" $key $min) }}
+{{- end }}
+{{- end }}
 {{- $metrics := int .Values.metrics.port }}
 {{- if or (not (regexMatch "^(0|[1-9][0-9]{0,4})$" (toString .Values.metrics.port))) (gt $metrics 65535) (and (ne $metrics 0) (lt $metrics 1024)) (has $metrics (list 8080 19132 25565)) }}
 {{- fail "metrics.port must be 0 or a free port from 1024 to 65535" }}
@@ -38,7 +44,7 @@ spec:
       nodeSelector:
         kubernetes.io/arch: amd64
       {{- end }}
-      terminationGracePeriodSeconds: 120
+      terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
       securityContext:
         runAsNonRoot: true
         runAsUser: 10001
@@ -89,8 +95,8 @@ spec:
         {{- end }}
         startupProbe:
           httpGet: {path: /readyz, port: agent}
-          periodSeconds: 5
-          failureThreshold: 120
+          periodSeconds: {{ .Values.startupProbe.periodSeconds }}
+          failureThreshold: {{ .Values.startupProbe.failureThreshold }}
         readinessProbe:
           httpGet: {path: /readyz, port: agent}
         livenessProbe:

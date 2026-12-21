@@ -283,6 +283,7 @@ func run(ctx context.Context, opts Options) (int, error) {
 	defer wg.Wait()
 	runCtx, cancelRun := context.WithCancel(context.WithoutCancel(ctx))
 	defer cancelRun()
+	wg.Go(func() { monitorSpace(runCtx, paths.Data, log) })
 	if native != nil {
 		wg.Go(func() { native.run(runCtx) })
 	}

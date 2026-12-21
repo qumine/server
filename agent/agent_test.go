@@ -343,7 +343,7 @@ func TestRunLifecycle(t *testing.T) {
 		t.Fatalf("backup %d %s", code, body)
 	}
 	metrics := h.scrape()
-	for _, want := range []string{"qumine_server_ready 1\n", "qumine_server_players_online 1\n", "qumine_server_players_max 7\n", `qumine_server_backups_total{result="success"} 1`, "qumine_server_backup_duration_seconds_count 1", "go_goroutines "} {
+	for _, want := range []string{"qumine_server_data_available_bytes ", "qumine_server_data_capacity_bytes ", "qumine_server_ready 1\n", "qumine_server_players_online 1\n", "qumine_server_players_max 7\n", `qumine_server_backups_total{result="success"} 1`, "qumine_server_backup_duration_seconds_count 1", "go_goroutines "} {
 		if !strings.Contains(metrics, want) {
 			t.Errorf("missing metric %q", want)
 		}

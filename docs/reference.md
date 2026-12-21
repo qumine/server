@@ -10,6 +10,7 @@ Choose a topic below. For a first installation, choose [Docker Compose](compose.
 | [Bedrock](bedrock.md) and [voice](voice.md) | Ports, pack formats and connectivity |
 | [Images and downloads](images.md) | Runtime tags, catalog, cache and proxies |
 | [Agent HTTP API](api.md) | Authentication, methods, examples and response codes |
+| [Monitoring](monitoring.md#low-space-alerts) | Data volume metrics and low-space alerts |
 | [Status fields](status.md) | Installation diagnostics, player counts and performance |
 | [Archive jobs](jobs.md) | Upload bounds, restore rules and dimension resets |
 

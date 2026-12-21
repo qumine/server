@@ -6,6 +6,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 
 	agentv1 "github.com/qumine/server/api/agent/v1"
+	"github.com/qumine/server/datadir"
 )
 
 func metric(name, help string) *prometheus.Desc {
@@ -13,22 +14,24 @@ func metric(name, help string) *prometheus.Desc {
 }
 
 var (
-	ready         = metric("ready", "Whether the game is accepting players.")
-	started       = metric("start_time_seconds", "Unix start time of the game process.")
-	startup       = metric("startup_duration_seconds", "Time from game launch to first readiness.")
-	players       = metric("players_online", "Players reported by the game.")
-	capacity      = metric("players_max", "Player capacity reported by the game.")
-	tps           = metric("tps", "Completed game ticks per second.")
-	mspt          = metric("mspt", "Mean milliseconds spent processing one tick.")
-	cpu           = metric("cpu_seconds_total", "Container CPU time in seconds.")
-	cpuLimit      = metric("cpu_limit_cores", "Configured container CPU limit in cores.")
-	memory        = metric("memory_bytes", "Container memory working set.")
-	memoryLimit   = metric("memory_limit_bytes", "Configured container memory limit.")
-	heap          = metric("heap_bytes", "Java heap in use after the last collection.")
-	heapLimit     = metric("heap_limit_bytes", "Maximum Java heap size.")
-	disk          = metric("data_bytes", "Allocated bytes in the data directory at the last completed scan.")
-	downloads     = metric("downloads_total", "Verified runtime downloads during this boot.")
-	downloadBytes = metric("download_bytes_total", "Verified runtime bytes downloaded during this boot.")
+	ready          = metric("ready", "Whether the game is accepting players.")
+	started        = metric("start_time_seconds", "Unix start time of the game process.")
+	startup        = metric("startup_duration_seconds", "Time from game launch to first readiness.")
+	players        = metric("players_online", "Players reported by the game.")
+	capacity       = metric("players_max", "Player capacity reported by the game.")
+	tps            = metric("tps", "Completed game ticks per second.")
+	mspt           = metric("mspt", "Mean milliseconds spent processing one tick.")
+	cpu            = metric("cpu_seconds_total", "Container CPU time in seconds.")
+	cpuLimit       = metric("cpu_limit_cores", "Configured container CPU limit in cores.")
+	memory         = metric("memory_bytes", "Container memory working set.")
+	memoryLimit    = metric("memory_limit_bytes", "Configured container memory limit.")
+	heap           = metric("heap_bytes", "Java heap in use after the last collection.")
+	heapLimit      = metric("heap_limit_bytes", "Maximum Java heap size.")
+	disk           = metric("data_bytes", "Allocated bytes in the data directory at the last completed scan.")
+	availableSpace = metric("data_available_bytes", "Bytes available to the agent on the data filesystem.")
+	totalSpace     = metric("data_capacity_bytes", "Total capacity of the data filesystem in bytes.")
+	downloads      = metric("downloads_total", "Verified runtime downloads during this boot.")
+	downloadBytes  = metric("download_bytes_total", "Verified runtime bytes downloaded during this boot.")
 )
 
 // serverMetrics uses the same freshness and readiness rules as the agent API.
@@ -39,7 +42,7 @@ func (m serverMetrics) Describe(ch chan<- *prometheus.Desc) {
 	for _, desc := range []*prometheus.Desc{
 		ready, started, startup, players, capacity, tps, mspt,
 		cpu, cpuLimit, memory, memoryLimit, heap, heapLimit,
-		disk, downloads, downloadBytes,
+		disk, availableSpace, totalSpace, downloads, downloadBytes,
 	} {
 		ch <- desc
 	}
@@ -89,6 +92,10 @@ func (m serverMetrics) Collect(ch chan<- prometheus.Metric) {
 				gauge(heapLimit, float64(h.MaxBytes))
 			}
 		}
+	}
+	if available, total, ok := datadir.Space(m.state.dataDir); ok {
+		gauge(availableSpace, float64(available))
+		gauge(totalSpace, float64(total))
 	}
 	if n, ok := m.state.usage.sample(m.state.dataDir, false); ok {
 		gauge(disk, float64(n))
