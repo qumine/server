@@ -15,7 +15,8 @@ Before rollout, confirm that every installation using live backups pins the corr
 1. Pick an unused version. Set `version` and `appVersion` in [Chart.yaml](../charts/server/Chart.yaml) to the same version without the leading `v`. Keep `appVersion` quoted.
 2. Smoke-test the [quickstart](quickstart.md) and [chart guide](helm.md). Move the relevant [Unreleased](../CHANGELOG.md#unreleased) entries under a dated version heading. Leave a new Unreleased section at the top.
 3. Run the [contributor checks](../CONTRIBUTING.md#test-your-changes). Review the chart in `bin/` and confirm that the default image matches the release.
-4. Merge the changes into `main`. Check the commit and passing CI before creating a tag.
+4. Check [server ZIP imports](helm.md#bring-your-own-server-zip) using a disposable archive. Verify the chart mounts the input claim read-only in both the game Pod and the pre-upgrade Job. The Job must have no world volume. Check an unchanged restart and a missing managed file with the pack fixtures.
+5. Merge the changes into `main`. Check the commit and passing CI before creating a tag.
 
 The published game list is a set of tested defaults. Keep the [Java resolution and preview contract](compatibility.md) compatible with the paired operator. Review the generated `spec.javaRuntimes` under the deployment's catalog policy. Use `--upstream=false` for a restricted catalog. A new upstream selection does not require another published image.
 
