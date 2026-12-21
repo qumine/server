@@ -134,7 +134,7 @@ func checkConfig(ctx context.Context, cfg *runtimev1.Config, ri *config.RuntimeI
 	if err := s.CheckSources(ctx, plan); err != nil {
 		return nil, packFailure(err)
 	}
-	if err := addons.Check(ctx, dl, runtimev1.Software{Type: ri.Type, Version: ri.Version, LoaderVersion: ri.LoaderVersion}, cfg.Server.Addons); err != nil {
+	if err := addons.CheckWithData(ctx, dl, runtimev1.Software{Type: ri.Type, Version: ri.Version, LoaderVersion: ri.LoaderVersion}, cfg.Server.Addons, d); err != nil {
 		if ae, ok := errors.AsType[*addons.Error](err); ok {
 			return nil, fail(ae.Reason, ae)
 		}

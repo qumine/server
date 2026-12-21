@@ -48,7 +48,7 @@ For a loader-based server, use `kind: Mod` and a compatible JAR. For a collectio
 
 ## Apply your changes
 
-A configuration change restarts the Pod. Use your existing chart version and include all previous values you intend to keep. This example assumes you already accepted the [Minecraft EULA](https://aka.ms/MinecraftEULA) at installation. Install jq to read the installed chart version. Helm replaces lists, so keep all desired entries.
+Game settings and addon changes restart the Pod. Use your existing chart version and include all previous values you intend to keep. This example assumes you already accepted the [Minecraft EULA](https://aka.ms/MinecraftEULA) at installation. Install jq to read the installed chart version. Helm replaces lists, so keep all desired entries.
 
 ```sh
 CHART_VERSION=$(helm list -n games --filter '^survival$' -o json | jq -er '.[0].chart | sub("^qumine-server-"; "")') || exit 1

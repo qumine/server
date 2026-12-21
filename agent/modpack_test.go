@@ -308,7 +308,20 @@ func TestCheckAgainstExistingVolume(t *testing.T) {
 	if _, err := inspect(t.Context(), paths, "", dir, dl, false); err == nil || !strings.Contains(err.Error(), agentv1.ReasonModpackConflict) || !strings.Contains(err.Error(), "mods/local.jar") {
 		t.Fatalf("unmanaged collision: %v", err)
 	}
+	spec.Server.Modpack = nil
+	jar := fabricJar(t, "local")
+	spec.Server.Addons = []runtimev1.Addon{host.addon("local", jar)}
+	paths.Config = writeJSON("config.json", spec)
+	if _, err := inspect(t.Context(), paths, "", dir, dl, false); err == nil || !strings.Contains(err.Error(), agentv1.ReasonAddonConflict) || !strings.Contains(err.Error(), "mods/local.jar") {
+		t.Fatalf("individual addon collision: %v", err)
+	}
 	if got, err := os.ReadFile(mod); err != nil || string(got) != "my mod" || datadir.Exists(filepath.Join(dir, datadir.StateDir)) {
 		t.Fatal("preflight mutated the snapshot")
+	}
+	if err := os.WriteFile(mod, jar, 0644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := inspect(t.Context(), paths, "", dir, dl, false); err != nil || datadir.Exists(filepath.Join(dir, datadir.StateDir)) {
+		t.Fatalf("identical addon should pass without adoption: %v", err)
 	}
 }

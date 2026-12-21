@@ -1,6 +1,6 @@
 {{- $importClaim := (default dict .Values.packImport).existingClaim }}
 {{- $pin := index (.Files.Get "versions.json" | fromJson) (printf "%s:%s" (lower .Values.software) (toString .Values.version)) }}
-{{- if and .Release.IsUpgrade (or (not $pin) .Values.modpack .Values.bedrockPacks .Values.runtimeLock .Values.loaderVersion .Values.build) }}
+{{- if and .Release.IsUpgrade (or (not $pin) .Values.addons .Values.modpack .Values.bedrockPacks .Values.runtimeLock .Values.loaderVersion .Values.build) }}
 {{- $cm := include (print $.Template.BasePath "/config.yaml") . | fromYaml }}
 {{- $config := index $cm.data "config.json" }}
 {{- $old := lookup "v1" "ConfigMap" .Release.Namespace $cm.metadata.name }}

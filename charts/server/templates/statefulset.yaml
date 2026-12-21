@@ -7,6 +7,11 @@
 {{- end }}
 {{- $importClaim := (default dict .Values.packImport).existingClaim }}
 {{- $bedrock := eq .Values.software "Bedrock" }}
+{{- $config := include (print $.Template.BasePath "/config.yaml") . | fromYaml }}
+{{- /* The agent reloads Java allowlist players and enabled from the projected access file. */}}
+{{- $access := default dict .Values.access }}
+{{- $allowlist := omit (default dict $access.allowlist) "players" "enabled" }}
+{{- $_ := set $allowlist "enforce" (default false $allowlist.enforce) }}
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
@@ -28,7 +33,7 @@ spec:
         {{- with omit .Values.podAnnotations "checksum/config" }}
         {{- toYaml . | nindent 8 }}
         {{- end }}
-        checksum/config: {{ include (print $.Template.BasePath "/config.yaml") . | sha256sum }}
+        checksum/config: {{ list (index $config.data "config.json") (omit $access "allowlist") $allowlist | mustToJson | sha256sum }}
     spec:
       {{- with .Values.imagePullSecrets }}
       imagePullSecrets: {{- toYaml . | nindent 8 }}

@@ -117,9 +117,21 @@ func (s *Syncer) log() *slog.Logger {
 // storage only. Discard each download before checking the next one, so a
 // large collection needs room for just one addon.
 func Check(ctx context.Context, dl fetch.Downloader, target runtimev1.Software, list []runtimev1.Addon) error {
+	return CheckWithData(ctx, dl, target, list, nil)
+}
+
+// CheckWithData also checks destinations against an optional read-only snapshot.
+func CheckWithData(ctx context.Context, dl fetch.Downloader, target runtimev1.Software, list []runtimev1.Addon, snapshot *datadir.Dir) error {
 	if len(list) == 0 {
 		return nil
 	}
+	var st state
+	if snapshot != nil {
+		if err := snapshot.LoadState(stateFile, &st); err != nil {
+			return err
+		}
+	}
+	recorded := st.byPath()
 	dir, err := os.MkdirTemp("", "qumine-addon-check-")
 	if err != nil {
 		return err
@@ -136,6 +148,20 @@ func Check(ctx context.Context, dl fetch.Downloader, target runtimev1.Software, 
 		if err != nil {
 			return &Error{Reason: agentv1.ReasonAddonChecksumMismatch, Addon: a.Name, Err: err}
 		}
+		if snapshot != nil {
+			p, err := addonPath(a)
+			if err != nil {
+				return &Error{Reason: agentv1.ReasonAddonDownloadFailed, Addon: a.Name, Err: err}
+			}
+			if _, err := snapshot.Root().Lstat(p); err == nil {
+				check := Syncer{Dir: snapshot}
+				if _, err := check.checkExisting(want{addon: a, path: p, sum: sum}, recorded); err != nil {
+					return err
+				}
+			} else if !errors.Is(err, fs.ErrNotExist) {
+				return &Error{Reason: agentv1.ReasonAddonConflict, Addon: a.Name, Err: err}
+			}
+		}
 		if err := syncer.fetch(ctx, a, sum); err != nil {
 			return err
 		}
@@ -148,6 +174,32 @@ func Check(ctx context.Context, dl fetch.Downloader, target runtimev1.Software, 
 		}
 	}
 	return nil
+}
+
+func (st state) byPath() map[string]installed {
+	recorded := map[string]installed{}
+	for _, in := range st.Installed {
+		recorded[in.Path] = in
+	}
+	return recorded
+}
+
+// checkExisting reports whether the requested bytes are already installed.
+// A different file may only be replaced if it still matches our journal.
+func (s *Syncer) checkExisting(w want, recorded map[string]installed) (bool, error) {
+	if s.matches(w.path, w.sum) {
+		return true, nil
+	}
+	in, owned := recorded[w.path]
+	switch {
+	case !owned:
+		return false, &Error{Reason: agentv1.ReasonAddonConflict, Addon: w.addon.Name,
+			Err: fmt.Errorf("%s exists and was not installed by the runtime; remove or rename it", w.path)}
+	case !s.unchanged(in):
+		return false, &Error{Reason: agentv1.ReasonAddonConflict, Addon: w.addon.Name,
+			Err: fmt.Errorf("%s was changed since the runtime installed it; remove or rename it", w.path)}
+	}
+	return false, nil
 }
 
 // Sync makes the installed addons match the list.
@@ -198,28 +250,20 @@ func (s *Syncer) Sync(ctx context.Context, list []runtimev1.Addon) error {
 			return err
 		}
 	}
-	recorded := map[string]installed{}
-	for _, in := range st.Installed {
-		recorded[in.Path] = in
-	}
+	recorded := st.byPath()
 
 	var need []want
 	var inPlace []want
 	for _, k := range order {
 		w := wanted[k]
 		if s.exists(w.path) {
-			if s.matches(w.path, w.sum) {
-				inPlace = append(inPlace, w)
-				continue // already right (ours, or someone uploaded the same file)
+			match, err := s.checkExisting(w, recorded)
+			if err != nil {
+				return err
 			}
-			in, owned := recorded[w.path]
-			switch {
-			case !owned:
-				return &Error{Reason: agentv1.ReasonAddonConflict, Addon: w.addon.Name,
-					Err: fmt.Errorf("%s exists and was not installed by the runtime; remove or rename it", w.path)}
-			case !s.unchanged(in):
-				return &Error{Reason: agentv1.ReasonAddonConflict, Addon: w.addon.Name,
-					Err: fmt.Errorf("%s was changed since the runtime installed it; remove or rename it", w.path)}
+			if match {
+				inPlace = append(inPlace, w)
+				continue
 			}
 		}
 		need = append(need, w)

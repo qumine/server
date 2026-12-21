@@ -91,6 +91,29 @@ func TestHelmConfig(t *testing.T) {
 		}
 	})
 	sum := "sha512:" + strings.Repeat("ab", 64)
+	t.Run("live allowlist", func(t *testing.T) {
+		statefulSet := func(values string) string {
+			t.Helper()
+			out, err := exec.Command(helm, "template", "test", "../charts/server", "--kube-version", "1.35.0", "--show-only", "templates/statefulset.yaml", "--set", "eulaAccepted=true"+values).CombinedOutput()
+			if err != nil {
+				t.Fatalf("%v: %s", err, out)
+			}
+			return string(out)
+		}
+		base := statefulSet("")
+		const live = ",access.allowlist.enabled=true,access.allowlist.enforce=false,access.allowlist.players[0].name=Alex"
+		if out, err := render("--set", "eulaAccepted=true"+live); err != nil || !bytes.Contains(out, []byte("Alex")) {
+			t.Fatalf("allowlist missing from ConfigMap: %v %s", err, out)
+		}
+		if statefulSet(live) != base {
+			t.Error("live allowlist edit rolled the Pod")
+		}
+		for _, change := range []string{"access.allowlist.enforce=true", "access.operators[0].level=2", "game.maxPlayers=42"} {
+			if statefulSet(","+change) == base {
+				t.Errorf("%s did not roll the Pod", change)
+			}
+		}
+	})
 	args := []string{"--set", "eulaAccepted=true", "--set", "software=Fabric", "--set-string", "version=1.21.1", "--set-string", "modpack.url=https://cdn.modrinth.com/pack.mrpack", "--set-string", "modpack.checksum=" + sum, "--set-string", "modpack.exclude[0]=mods/optional-*.jar"}
 	values := filepath.Join(t.TempDir(), "world.yaml")
 	if err := os.WriteFile(values, []byte(`
@@ -156,9 +179,12 @@ configs:
 	if _, err := render(append(args, "--set-string", "modpack.checksum=sha512:1234")...); err == nil {
 		t.Fatal("rendered an invalid pin")
 	}
-	hook, err := exec.Command(helm, append([]string{"template", "test", "../charts/server", "--is-upgrade", "--kube-version", "1.35.0", "--show-only", "templates/preflight.yaml"}, args...)...).CombinedOutput()
-	if err != nil || !bytes.Contains(hook, []byte("kind: Job")) || !bytes.Contains(hook, []byte(sum)) || bytes.Contains(hook, []byte("persistentVolumeClaim:")) {
-		t.Fatalf("expected a volume-free check for the candidate: %v %s", err, hook)
+	addon := []string{"--set", "eulaAccepted=true,addons[0].kind=Plugin,addons[0].name=Example,addons[0].url=https://example.com/plugin.jar,addons[0].checksum=" + sum}
+	for _, candidate := range [][]string{args, addon} {
+		hook, err := exec.Command(helm, append([]string{"template", "test", "../charts/server", "--is-upgrade", "--kube-version", "1.35.0", "--show-only", "templates/preflight.yaml"}, candidate...)...).CombinedOutput()
+		if err != nil || !bytes.Contains(hook, []byte("kind: Job")) || !bytes.Contains(hook, []byte(sum)) || bytes.Contains(hook, []byte("persistentVolumeClaim:")) {
+			t.Fatalf("expected a volume-free check for the candidate: %v %s", err, hook)
+		}
 	}
 	// --reuse-values can supply the previous chart's defaults, which
 	// lack packImport entirely. Null removes that key during coalescing.

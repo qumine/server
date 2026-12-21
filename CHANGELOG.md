@@ -6,6 +6,7 @@ Changes are grouped by release, newest first. Upgrade notes call out steps for e
 
 - Standalone Helm can [seed new worlds and configure Java plugins](docs/helm.md#new-worlds). Existing worlds keep their generation settings. Managed keys apply at each start. Extra TCP and UDP ports are opt-in on the player Service.
 
+- Standalone Helm upgrades now check individual addons even on pinned releases. Use [`check --data`](docs/runtime.md#check-an-upgrade) on a snapshot to catch file conflicts before restarting. The new Pod checksum can restart an existing server once on upgrade. Subsequent Java allowlist player and enabled changes apply live. Enforcement and operator changes still restart the Pod.
 - The standalone chart now defaults to [adaptive JVM heap sizing](docs/runtime.md#jvm-sizing). At the next start the agent uses the container limit to choose the maximum heap. Existing worlds need no migration. Numeric `jvm.heapPercentage` values stay fixed, including 75. Set `auto` to switch a reused value. Older images fall back to 75%.
 - Smaller Wolfi-based Java and native [runtime images](docs/images.md#images) retain Bash and `kubectl cp` support. BusyBox supplies `sh`, `tar` and common utilities. Check scripts that use GNU-specific options. Existing worlds and verified game caches keep their current format.
 - The [values reference](docs/values.md) and downloadable defaults now show `eulaAccepted: false`. Continue to opt in explicitly when installing or updating. Existing releases need no data migration.
