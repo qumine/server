@@ -9,6 +9,7 @@ Changes are grouped by release, newest first. Upgrade notes call out steps for e
 - The standalone chart now defaults to [adaptive JVM heap sizing](docs/runtime.md#jvm-sizing). At the next start the agent uses the container limit to choose the maximum heap. Existing worlds need no migration. Numeric `jvm.heapPercentage` values stay fixed, including 75. Set `auto` to switch a reused value. Older images fall back to 75%.
 - Smaller Wolfi-based Java and native [runtime images](docs/images.md#images) retain Bash and `kubectl cp` support. BusyBox supplies `sh`, `tar` and common utilities. Check scripts that use GNU-specific options. Existing worlds and verified game caches keep their current format.
 - The [values reference](docs/values.md) and downloadable defaults now show `eulaAccepted: false`. Continue to opt in explicitly when installing or updating. Existing releases need no data migration.
+- A [Docker Compose quickstart](docs/compose.md) runs Paper 26.3 locally with persistent storage and shows how to verify a restart.
 
 ## 0.1.0 · 2026-12-21
 

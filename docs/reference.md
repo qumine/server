@@ -1,6 +1,6 @@
 # QuMine Server reference
 
-Choose a topic below. For a first installation, follow the [quickstart](quickstart.md).
+Choose a topic below. For a first installation, choose [Docker Compose](compose.md) or the [Helm quickstart](quickstart.md).
 
 | Topic | Look up |
 | --- | --- |

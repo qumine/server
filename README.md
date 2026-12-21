@@ -24,7 +24,7 @@
 
 [**Start your first Minecraft server →**](https://server.qumine.io/docs/)
 
-Start a Paper world on Kubernetes and join it from Minecraft Java Edition. Use the [latest stable Helm chart](https://server.qumine.io/docs/#from-a-published-release).
+Run Paper locally with [Docker Compose](https://server.qumine.io/docs/compose/) or on Kubernetes with the [latest stable Helm chart](https://server.qumine.io/docs/#from-a-published-release).
 
 ## What can I do with Server?
 

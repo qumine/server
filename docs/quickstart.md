@@ -1,5 +1,7 @@
 # Start your first server
 
+For a local world without Kubernetes, follow [Start Paper with Docker Compose](compose.md).
+
 In this guide you’ll start a Paper world called `survival` in the `games` namespace and join it from Minecraft Java Edition. You only need a Kubernetes cluster, Helm and kubectl. QuMine Gateway is optional.
 
 ## How the pieces fit
