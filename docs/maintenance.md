@@ -75,6 +75,8 @@ The workflow runs the catalog builder for Linux amd64 and arm64 with BuildKit SB
 
 Run the [public verification steps](releases.md#verify-delivery) and test registry access from a clean client.
 
+Before the first image push, the workflow checks that all six versioned runtime tags are unused. If an upload stops before draft creation, the workflow cannot resume a partial image build. An existing tag or an inconclusive registry check stops the build. Inspect GHCR before retrying and use a new version if any images were published.
+
 If publication stops after the draft upload, inspect the draft and registry, then rerun **Release** on the same signed tag with the same approved commit. The workflow verifies the attested checksums, compares the six live indexes with the draft and resumes attestations without rebuilding the images or chart. It retries temporary Helm failures and reuses an existing chart only after checking its manifest and downloading the exact archive.
 
 Stop and investigate incomplete drafts, digest conflicts or a release that is already public. For changed contents, use a new version and leave previous tags and digests intact. The [v0.2.0 verification steps](releases.md) explain that release’s separate chart provenance.

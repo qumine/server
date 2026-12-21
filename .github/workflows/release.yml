@@ -108,6 +108,11 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Require all six versioned image tags to be unused
+        if: steps.draft.outputs.resume == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash hack/verify-release-images.sh --check-unused
       - name: Publish runtime images and generate the digest-pinned catalog
         if: steps.draft.outputs.resume == 'false'
         env:

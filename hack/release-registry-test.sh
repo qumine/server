@@ -2,6 +2,7 @@
 # A push can fail after writing the manifest. Never overwrite a conflicting tag.
 set -euo pipefail
 script=$PWD/hack/release-chart.sh
+images=$PWD/hack/verify-release-images.sh
 dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
 cd "$dir"
@@ -15,8 +16,17 @@ export digest="sha256:$(sha256sum manifest | cut -d' ' -f1)"
 cat > bin/curl <<'EOF'
 #!/usr/bin/env bash
 if [[ "$*" == *ghcr.io/token* ]]; then echo '{"token":"fixture"}'; exit; fi
-while [[ $1 != -o ]]; do shift; done
-if [[ -f pushed ]]; then
+while [[ $1 != -o ]]; do
+  if [[ $1 == */qumine/server/manifests/* ]]; then
+    tag=${1##*/}
+    echo "$tag" >> probes
+  fi
+  shift
+done
+if [[ $tag == "native-v$VERSION" && -n $conflict ]]; then
+  echo '{"errors":[{"code":"DENIED"}]}' > "$2"
+  echo "$conflict"
+elif [[ -f pushed ]]; then
   cp manifest "$2"
   echo 200
 else
@@ -40,6 +50,15 @@ EOF
 printf '#!/bin/sh\nexit 0\n' > bin/sleep
 chmod +x bin/{helm,curl,sleep}
 export PATH="$dir/bin:$PATH"
+bash "$images" --check-unused
+printf '%s-v1.2.3\n' java8 java11 java17 java21 java25 native | diff - probes
+for status in 200 403 404; do
+  if conflict=$status bash "$images" --check-unused; then
+    echo "Accepted existing or indeterminate native image (HTTP $status)" >&2
+    exit 1
+  fi
+done
+
 bash "$script"
 grep -Fx "digest=$digest" output
 test "$(CHART_DIGEST=$digest bash "$script" stable)" = "$VERSION"

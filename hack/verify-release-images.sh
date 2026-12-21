@@ -5,9 +5,33 @@ set -euo pipefail
 
 repo=ghcr.io/qumine/server
 : "${VERSION:?Missing release version}"
+runtimes=(java8 java11 java17 java21 java25 native)
+
+# Without a draft there is no trusted digest list for a partial build.
+if [[ ${1:-} == --check-unused ]]; then
+  token=$(curl --retry 3 -fsS -u "$GITHUB_ACTOR:$GH_TOKEN" \
+    'https://ghcr.io/token?service=ghcr.io&scope=repository:qumine/server:pull' |
+    jq -er '.token | select(type == "string" and length > 0)')
+  echo "::add-mask::$token"
+  response=$(mktemp)
+  trap 'rm -f "$response"' EXIT
+  for runtime in "${runtimes[@]}"; do
+    tag="$runtime-v$VERSION"
+    : > "$response"
+    status=$(curl --retry 3 -sS -H "Authorization: Bearer $token" \
+      -H 'Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json' \
+      "https://ghcr.io/v2/qumine/server/manifests/$tag" -o "$response" -w '%{http_code}')
+    if [[ "$status" != 404 ]] || ! jq -es 'length == 1 and [.[0].errors[].code] == ["MANIFEST_UNKNOWN"]' "$response" >/dev/null; then
+      echo "Cannot confirm $repo:$tag is unused (HTTP $status). Inspect the registry before retrying." >&2
+      exit 1
+    fi
+  done
+  exit 0
+fi
+
 : "${GITHUB_OUTPUT:?Missing workflow outputs}"
 : >bin/images.txt
-for runtime in java8 java11 java17 java21 java25 native; do
+for runtime in "${runtimes[@]}"; do
   tag="$repo:$runtime-v$VERSION"
   digest=$(docker buildx imagetools inspect "$tag" --format '{{json .Manifest}}' |
     jq -er '
