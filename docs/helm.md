@@ -190,6 +190,40 @@ The default 500m CPU request affects scheduling. Set `resources.limits.cpu` if y
 - Data lives on a 10 GiB ReadWriteOnce claim by default. Set `storage.existingClaim` for an existing world. The StatefulSet keeps its claim on uninstall. Reinstall with the same release name and namespace to reuse it. Back up the world before changing software.
 - For automatic backups, lifecycle management or wake-on-join, let QuMine Operator create the workload from a MinecraftServer resource. Never mount one world in two running workloads.
 
+### New worlds
+
+Merge these settings into a Java values file before the first start. Quote the seed to preserve every digit. Supply generator settings as a single string in the format expected by your Minecraft version.
+
+```yaml
+newWorld:
+  seed: "-8237730193204172391"
+  levelType: minecraft:flat
+  generatorSettings: '{"biome":"minecraft:plains","layers":[{"block":"minecraft:bedrock","height":1},{"block":"minecraft:dirt","height":2},{"block":"minecraft:grass_block","height":1}]}'
+  generateStructures: false
+```
+
+Bedrock and Pumpkin accept only `newWorld.seed`. Changing these values restarts the Pod. The agent skips generation settings when it finds an existing or restored world. Use a fresh claim to try another seed and keep the old claim for recovery.
+
+### Plugin configuration and ports
+
+For example, after adding a compatible Simple Voice Chat mod on Fabric, merge these values for a dedicated voice endpoint.
+
+```yaml
+configs:
+  - path: config/voicechat/voicechat-server.properties
+    format: Properties
+    set:
+      - {key: port, value: "24454"}
+      - {key: bind_address, value: "*"}
+service:
+  extraPorts:
+    - {name: voice, port: 24454, protocol: UDP}
+```
+
+On every Java start the agent creates missing files and reapplies the listed keys, preserving other settings and comments. Removing an entry stops management and leaves its last value on disk. Quote all values and keep secrets out of the ConfigMap. See [file formats and restrictions](runtime.md#managed-configuration).
+
+Extra ports use the same number on the Pod and player Service. Configure the plugin listener separately. The default ClusterIP stays internal. A NodePort or LoadBalancer can expose **every listed port** externally. Check firewall rules and mixed TCP/UDP support before upgrading. Use a separate Service for different access rules. This example does not enable the [shared voice bridge](voice.md#shared-voice-bridge).
+
 ## Choosing a release
 
 Helm selects the newest stable chart when you omit `--version`. The chart names the image built for that release, so a Pod restart keeps the same version. To repeat an installation, first set `CHART_VERSION=0.1.1` (replace with the verified release), then add `--version "$CHART_VERSION"` with the exact chart version. Review the [changelog](../CHANGELOG.md) before upgrading an existing installation.

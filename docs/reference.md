@@ -15,6 +15,8 @@ Choose a topic below. For a first installation, follow the [quickstart](quicksta
 
 ## Topic shortcuts
 
+- [New worlds](helm.md#new-worlds) and [plugin configuration and ports](helm.md#plugin-configuration-and-ports)
+
 - <a id="commands"></a>[Commands](runtime.md#commands)
 - <a id="run"></a>[`run`](runtime.md#run)
 - <a id="jvm-sizing"></a>[JVM sizing](runtime.md#jvm-sizing)
