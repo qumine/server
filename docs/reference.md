@@ -157,6 +157,8 @@ Both pack formats require real directories for managed files, overrides, their s
 
 The standalone chart and agent accept a [self-contained server ZIP](helm.md#bring-your-own-server-zip) for Fabric, Quilt, Forge or NeoForge. Set `server.software.loaderVersion` explicitly. When present, a ServerPackCreator manifest must agree with the selected game, loader family and exact version. Other server ZIPs may carry no version metadata. The check cannot confirm that every mod works with the selected versions.
 
+For a managed server, upgrade the Operator and its MinecraftServer and MinecraftServerClass CRDs to versions supporting `ServerZip`. Use `spec.software.loaderVersion` and `spec.modpack`. For a local file, the class administrator selects a dedicated PVC with `spec.packImportClaim`. The game Pod and content check both need read access to that claim in the server namespace. Keep world data and credentials off it. The standalone chart uses `packImport.existingClaim` instead.
+
 For a standalone container, mount the directory holding the pack read-only at `/imports` or set `QUMINE_PACK_IMPORTS` to its mount point. This example shows the `server.modpack` object in the runtime JSON.
 
 ```json
