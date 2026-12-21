@@ -89,6 +89,24 @@ func TestContainerSizing(t *testing.T) {
 	}
 }
 
+func TestAdaptiveHeap(t *testing.T) {
+	in := Input{JVM: runtimev1.JVM{GarbageCollector: runtimev1.GarbageCollectorG1, HeapPercentage: 75, AdaptiveHeap: true}}
+	for _, tc := range []struct {
+		gib  float64
+		want string
+	}{
+		{0, "75"}, {1, "65"}, {2, "65"}, {2.5, "70"}, {3, "75"},
+		{4, "78"}, {6, "82"}, {7, "83.5"}, {8, "85"}, {12, "88"},
+		{16, "90"}, {32, "90"}, {36, "80"}, {40, "75"}, {64, "75"},
+	} {
+		in.MemoryLimit = int64(tc.gib * (1 << 30))
+		args := vmFlags(in, 2)
+		if !slices.Contains(args, "-XX:MaxRAMPercentage="+tc.want) {
+			t.Errorf("%g GiB: want %s%%, got %v", tc.gib, tc.want, args)
+		}
+	}
+}
+
 func TestArgsZGC(t *testing.T) {
 	for java, generational := range map[int]bool{17: false, 21: true, 22: true, 23: false, 25: false} {
 		args, _ := Args(Input{JVM: runtimev1.JVM{GarbageCollector: runtimev1.GarbageCollectorZGC, HeapPercentage: 75},

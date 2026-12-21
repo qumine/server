@@ -179,7 +179,9 @@ A request for `https://piston-data.mojang.com/v1/objects/<hash>/server.jar` beco
 
 ## Configuration and data
 
-For Java runtimes the chart defaults to G1. HotSpot manages garbage collection using the available memory and CPUs. The default 4 GiB memory limit gives Java a 1 GiB initial heap target and a 3 GiB maximum. The remaining memory covers native allocations, thread stacks and the agent. Set `resources.limits.memory` to change the container budget and `jvm.heapPercentage` to change the heap's share.
+For Java runtimes the chart defaults to G1 and `jvm.heapPercentage: auto`. The agent sizes the heap at each start from the container memory limit. The default `resources.limits.memory: 4Gi` gives Java a 1 GiB initial heap target and about 3.12 GiB maximum. The remaining memory covers native allocations, thread stacks and the agent. See [JVM sizing](runtime.md#jvm-sizing) for other limits.
+
+To keep a fixed share, set `jvm.heapPercentage` to an integer from 25 to 90. For example, `jvm.heapPercentage: 75` keeps the previous behavior. If an upgrade reuses that value, set `jvm.heapPercentage: auto` to enable adaptive sizing. The next start uses the new settings with the existing world.
 
 The default 500m CPU request affects scheduling. Set `resources.limits.cpu` if you need a hard CPU limit. For example, a limit of `1500m` lets Java size its thread pools for two processors if both are available. The kernel still enforces 1.5 CPUs. See [JVM sizing](runtime.md#jvm-sizing) for the collector settings.
 

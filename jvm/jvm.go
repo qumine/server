@@ -37,6 +37,31 @@ func zgcFlags(javaMajor int) []string {
 	return f
 }
 
+// heapPercentage leaves proportionally more space for native memory and the
+// agent on small servers. Interpolate so fractional limits scale smoothly.
+func heapPercentage(in Input) float64 {
+	if !in.JVM.AdaptiveHeap || in.MemoryLimit <= 0 {
+		return float64(in.JVM.HeapPercentage)
+	}
+	gib := float64(in.MemoryLimit) / (1 << 30)
+	points := [...]struct{ limit, percent float64 }{
+		{2, 65}, {3, 75}, {4, 78}, {6, 82}, {8, 85}, {12, 88}, {16, 90},
+	}
+	prev := points[0]
+	if gib <= prev.limit {
+		return prev.percent
+	}
+	for _, next := range points[1:] {
+		if gib <= next.limit {
+			return prev.percent + (next.percent-prev.percent)*(gib-prev.limit)/(next.limit-prev.limit)
+		}
+		prev = next
+	}
+	// Above 32 GiB, hold the target at 28.8 GiB until the old 75% policy
+	// catches up. This avoids pushing G1 past compressed oops earlier.
+	return max(75, min(90, 90*32/gib))
+}
+
 // vmFlags uses the CPUs available to the process, including CPU affinity.
 func vmFlags(in Input, cpus int) []string {
 	// Java 8 requires a decimal point on percentage options.
@@ -47,9 +72,9 @@ func vmFlags(in Input, cpus int) []string {
 		}
 		return value
 	}
-	heap := in.JVM.HeapPercentage
+	heap := heapPercentage(in)
 	args := []string{
-		"-XX:MaxRAMPercentage=" + percentage(float64(heap)),
+		"-XX:MaxRAMPercentage=" + percentage(heap),
 		"-XX:+DisableExplicitGC",
 		// No hsperfdata in /tmp, and no shared-memory stall on writes.
 		"-XX:+PerfDisableSharedMem",
@@ -59,7 +84,7 @@ func vmFlags(in Input, cpus int) []string {
 	// A percentage respects a tighter memory limit detected by HotSpot.
 	// Leave initial sizing to the VM when the container has no known limit.
 	if in.MemoryLimit > 0 {
-		initial := min(float64(heap), 50, 100.0*(1<<30)/float64(in.MemoryLimit))
+		initial := min(heap, 50, 100.0*(1<<30)/float64(in.MemoryLimit))
 		args = append(args, "-XX:InitialRAMPercentage="+percentage(initial))
 	}
 	if in.ProcessorLimit > 0 {

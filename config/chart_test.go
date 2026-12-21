@@ -80,6 +80,14 @@ func TestHelmConfig(t *testing.T) {
 	if cfg.Runtime.Type != "Fabric" || cfg.Runtime.Version != "1.21.1" || cfg.Server.Software.Type != cfg.Runtime.Type || !cfg.Server.EULAAccepted {
 		t.Fatalf("unexpected chart config: %+v", cfg)
 	}
+	if jvm := cfg.Server.JVM; !jvm.AdaptiveHeap || jvm.HeapPercentage != 75 {
+		t.Fatalf("expected adaptive heap with a fallback for older agents: %+v", jvm)
+	}
+	for _, bad := range []string{"24", "91", "automatic", "75.5"} {
+		if _, err := render("--set", "eulaAccepted=true,jvm.heapPercentage="+bad); err == nil {
+			t.Errorf("accepted jvm.heapPercentage=%s", bad)
+		}
+	}
 	if pack := cfg.Server.Modpack; !cfg.Runtime.Resolve || cfg.Runtime.LoaderVersion == "" || pack == nil || pack.Checksum != sum || len(pack.Exclude) != 1 || pack.Exclude[0] != "mods/optional-*.jar" {
 		t.Fatalf("chart lost a pack pin: %+v", cfg)
 	}
@@ -137,13 +145,13 @@ func TestHelmConfig(t *testing.T) {
 		}
 	})
 	native, err := render("--set", "eulaAccepted=true", "--set", "software=Bedrock", "--set-string", "version=1.26.71.1", "--set-string", "bedrockPacks[0].url=https://example.com/pack.mcpack", "--set-string", "bedrockPacks[0].checksum="+sum)
-	if err != nil || !bytes.Contains(native, []byte("bedrockPacks")) || !bytes.Contains(native, []byte(sum)) {
+	if err != nil || !bytes.Contains(native, []byte("bedrockPacks")) || !bytes.Contains(native, []byte(sum)) || bytes.Contains(native, []byte("jvm")) {
 		t.Fatalf("Bedrock config: %v %s", err, native)
 	}
 	// A portable lock deliberately chooses a non-default loader.
 	lock := "runtimeLock.installSHA256=" + strings.Repeat("b", 64)
 	pins := []string{"--set-string", "runtimeLock.runtime.type=Fabric", "--set-string", "runtimeLock.runtime.version=1.21.1", "--set-string", "runtimeLock.runtime.loaderVersion=0.18.2", "--set", "runtimeLock.runtime.dataVersion=3955", "--set-string", lock}
-	locked, err := render(append(args, pins...)...)
+	locked, err := render(append(append(args, pins...), "--set", "jvm.heapPercentage=75")...)
 	if err != nil {
 		t.Fatal(err, string(locked))
 	}
@@ -156,6 +164,9 @@ func TestHelmConfig(t *testing.T) {
 	cfg, err = LoadConfig(filepath.Join(dir, "config.json"))
 	if err != nil || cfg.Runtime.Resolve || cfg.Runtime.LoaderVersion != "0.18.2" || cfg.Runtime.InstallSHA256 != strings.Repeat("b", 64) {
 		t.Fatalf("wrong resolved config: %+v %v", cfg, err)
+	}
+	if jvm := cfg.Server.JVM; jvm.AdaptiveHeap || jvm.HeapPercentage != 75 {
+		t.Fatalf("explicit 75%% must stay fixed: %+v", jvm)
 	}
 	if _, err := render(append(append(args, pins...), "--set-string", "loaderVersion=0.20.1")...); err == nil {
 		t.Fatal("accepted a conflicting lock")

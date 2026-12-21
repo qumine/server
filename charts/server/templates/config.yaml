@@ -6,7 +6,15 @@
 {{- fail "Select a supported runtime image type (Vanilla, Paper, Purpur, Leaf, Folia, Fabric, Quilt, Forge, NeoForge, Bedrock, Pumpkin)" }}
 {{- end }}
 {{- $software := dict "type" .Values.software "version" (toString .Values.version) }}
-{{- $server := dict "eulaAccepted" true "software" $software "game" .Values.game "jvm" .Values.jvm "timeZone" .Values.timeZone "proxyProtocol" "None" "properties" .Values.properties "addons" .Values.addons }}
+{{- $jvm := omit .Values.jvm "adaptiveHeap" }}
+{{- if eq (toString $jvm.heapPercentage) "auto" }}
+{{- /* Older agents ignore adaptiveHeap and still require a numeric percentage. */}}
+{{- $_ := set $jvm "heapPercentage" 75 }}
+{{- $_ := set $jvm "adaptiveHeap" true }}
+{{- else if not (regexMatch "^(2[5-9]|[3-8][0-9]|90)$" (mustToJson $jvm.heapPercentage)) }}
+{{- fail "jvm.heapPercentage must be auto or an integer from 25 to 90" }}
+{{- end }}
+{{- $server := dict "eulaAccepted" true "software" $software "game" .Values.game "jvm" $jvm "timeZone" .Values.timeZone "proxyProtocol" "None" "properties" .Values.properties "addons" .Values.addons }}
 {{- $runtime := deepCopy $software }}
 {{- $pin := index (.Files.Get "versions.json" | fromJson) (printf "%s:%s" (lower .Values.software) (toString .Values.version)) }}
 {{- $native := has .Values.software (list "Bedrock" "Pumpkin") }}
@@ -80,7 +88,7 @@
 {{- end }}
 {{- if has .Values.software (list "Bedrock" "Pumpkin") }}
 {{- $_ := unset $server "jvm" }}
-{{- if or .Values.addons .Values.access .Values.jvm.systemProperties (ne (int .Values.jvm.heapPercentage) 75) (ne .Values.jvm.garbageCollector "G1") }}{{ fail "Bedrock and Pumpkin manage their own access and cannot use Java addons or JVM properties" }}{{ end }}
+{{- if or .Values.addons .Values.access $jvm.systemProperties (ne (int $jvm.heapPercentage) 75) (ne $jvm.garbageCollector "G1") }}{{ fail "Bedrock and Pumpkin manage their own access and cannot use Java addons or JVM properties" }}{{ end }}
 {{- if and (eq .Values.software "Pumpkin") .Values.properties }}{{ fail "Pumpkin uses pumpkin.toml instead of server.properties" }}{{ end }}
 {{- if and (eq .Values.software "Bedrock") (or .Values.game.hardcore (eq (default "" .Values.game.gameMode) "Spectator")) }}{{ fail "Bedrock supports Survival, Creative or Adventure as the default mode and cannot create hardcore worlds" }}{{ end }}
 {{- end }}

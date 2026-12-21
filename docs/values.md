@@ -73,7 +73,7 @@ access:
 | `resources.requests.memory` | string | `"2Gi"` | Memory request |
 | `resources.limits.memory` | string | `"4Gi"` | Container memory budget, including native and agent allocations |
 | `jvm.garbageCollector` | string | `"G1"` | G1 or ZGC. Java 8 and 11 require G1. |
-| `jvm.heapPercentage` | integer | `75` | 25–90 percent of the memory limit. See [JVM sizing](runtime.md#jvm-sizing). |
+| `jvm.heapPercentage` | string or integer | `"auto"` | Adapt to the container memory limit or set a fixed integer percentage from 25 to 90. See [JVM sizing](runtime.md#jvm-sizing). |
 | `podAnnotations` | map | `{}` | String annotations on the server Pod. checksum/config is reserved. |
 
 For Java only, optional `jvm.systemProperties` takes a list of string name/value pairs for JVM system properties. Leave the JVM defaults untouched on native runtimes.

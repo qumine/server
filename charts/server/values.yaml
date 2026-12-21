@@ -34,7 +34,8 @@ game:
   motd: "A QuMine server"
 jvm:
   garbageCollector: G1
-  heapPercentage: 75
+  # Size the heap from the container limit at startup, or set an integer from 25 to 90.
+  heapPercentage: auto
 timeZone: UTC
 properties: []
 addons: []

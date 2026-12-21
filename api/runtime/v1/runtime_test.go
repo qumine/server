@@ -81,6 +81,7 @@ func TestWire(t *testing.T) {
 				ProxyProtocol: ProxyProtocolNone,
 			},
 		}},
+		{"jvm-adaptive.json", JVM{GarbageCollector: GarbageCollectorG1, HeapPercentage: 75, AdaptiveHeap: true}},
 		{"modpack-server-zip.json", Modpack{Format: ModpackServerZip, File: "pack.zip", Checksum: "sha256:" + strings.Repeat("a", 64)}},
 		{"bootstrap-new-world.json", Bootstrap{NewWorld: &NewWorld{}}},
 		{"bootstrap-archive.json", Bootstrap{Archive: &Archive{
