@@ -66,14 +66,15 @@ type Manager struct {
 	OriginFile string                     // read-only projection beside the agent token
 	OnComplete func(time.Duration, error) // one observation per live backup, outside the manager lock
 
-	mu      sync.Mutex
-	closed  bool
-	ops     map[string]*agentv1.BackupOperation
-	order   []string
-	pauses  map[string]*pause
-	paused  []string // pause IDs, oldest first
-	running string   // the backup or pause holding the slot
-	cancel  context.CancelFunc
+	mu        sync.Mutex
+	closed    bool
+	idleSince time.Time
+	ops       map[string]*agentv1.BackupOperation
+	order     []string
+	pauses    map[string]*pause
+	paused    []string // pause IDs, oldest first
+	running   string   // the backup or pause holding the slot
+	cancel    context.CancelFunc
 	// archived is closed once the running backup no longer reads the data
 	// directory or writes its upload; nil for a pause.
 	archived chan struct{}
@@ -166,6 +167,18 @@ func (m *Manager) Running() bool {
 	return m.running != ""
 }
 
+// CloseIfIdleSince atomically refuses new work only if no backup or save
+// pause overlapped the given window and saving was confirmed.
+func (m *Manager) CloseIfIdleSince(since time.Time) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.closed || m.running != "" || m.savingOff != nil || m.idleSince.After(since) {
+		return false
+	}
+	m.closed = true
+	return true
+}
+
 // Close refuses new backups and pauses.
 func (m *Manager) Close() {
 	m.mu.Lock()
@@ -226,6 +239,7 @@ func (m *Manager) run(ctx context.Context, origin string, req agentv1.BackupRequ
 		log.Info("backup succeeded", "bytes", res.SizeBytes, "parts", res.Parts)
 	}
 	m.running, m.cancel, m.archived, m.done = "", nil, nil, nil
+	m.idleSince = time.Now()
 	m.mu.Unlock()
 	close(done)
 }
@@ -412,6 +426,7 @@ func (m *Manager) runPause(ctx context.Context, cancel context.CancelFunc, p *pa
 	}
 	m.mu.Lock()
 	m.running, m.cancel, m.done = "", nil, nil
+	m.idleSince = time.Now()
 	m.mu.Unlock()
 	close(p.done)
 }

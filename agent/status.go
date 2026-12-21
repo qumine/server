@@ -21,23 +21,25 @@ import (
 
 // state is shared by the API, the monitor and the main loop.
 type state struct {
-	voice     *voice.Bridge
-	mu        sync.Mutex
-	preparing bool
-	proc      *console.Console // once started
-	stopping  bool
-	ready     bool
-	failures  int
-	players   agentv1.Players
-	ticks     *agentv1.Ticks
-	roster    *agentv1.Roster
-	sample    *agentv1.Roster
-	bedrock   bool
-	dataDir   string
-	usage     usageCache
-	install   agentv1.Installation
-	resources *sampler       // nil without a server process
-	access    accessReporter // reported once the server was started
+	voice        *voice.Bridge
+	mu           sync.Mutex
+	preparing    bool
+	proc         *console.Console // once started
+	stopping     bool
+	ready        bool
+	failures     int
+	lastPing     time.Time
+	failingSince time.Time
+	players      agentv1.Players
+	ticks        *agentv1.Ticks
+	roster       *agentv1.Roster
+	sample       *agentv1.Roster
+	bedrock      bool
+	dataDir      string
+	usage        usageCache
+	install      agentv1.Installation
+	resources    *sampler       // nil without a server process
+	access       accessReporter // reported once the server was started
 }
 
 // observe records a transition or completed transfer. An interruption
@@ -110,10 +112,9 @@ func (s *state) Running() bool {
 	return s.proc != nil && s.proc.Running() && !s.stopping
 }
 
-// snapshot copies in-memory readings. Only authenticated status requests
+// snapshotLocked copies in-memory readings. Only authenticated status requests
 // need the access report, which can involve reading player files.
-func (s *state) snapshot() (agentv1.Status, accessReporter) {
-	s.mu.Lock()
+func (s *state) snapshotLocked() (agentv1.Status, accessReporter) {
 	st := agentv1.Status{State: agentv1.StateStopped}
 	if s.install.Phase != "" {
 		snapshot := s.install
@@ -152,12 +153,13 @@ func (s *state) snapshot() (agentv1.Status, accessReporter) {
 			st.State = agentv1.StateStarting
 		}
 	}
-	s.mu.Unlock()
 	return st, acc
 }
 
 func (s *state) Status() agentv1.Status {
-	st, acc := s.snapshot()
+	s.mu.Lock()
+	st, acc := s.snapshotLocked()
+	s.mu.Unlock()
 	st.DataUsedBytes, _ = s.usage.sample(s.dataDir, true)
 	if acc != nil {
 		// Reads files, so without the lock.
@@ -166,8 +168,28 @@ func (s *state) Status() agentv1.Status {
 	return st
 }
 
+// recordPing runs under mu. Startup failures count for diagnostics only.
+func (s *state) recordPing(at time.Time, success bool, timeout time.Duration) bool {
+	if success {
+		s.ready, s.failures = true, 0
+		s.lastPing, s.failingSince = at, time.Time{}
+		return false
+	}
+	s.failures++
+	if s.failures >= 3 {
+		s.ready = false
+	}
+	if s.lastPing.IsZero() || timeout <= 0 || s.stopping {
+		return false
+	}
+	if s.failingSince.IsZero() {
+		s.failingSince = at
+	}
+	return !s.ready && at.Sub(s.failingSince) >= timeout
+}
+
 // monitor pings the server and tracks readiness and player counts.
-func monitor(ctx context.Context, st *state, addr string, proxy bool, interval time.Duration, log *slog.Logger) {
+func monitor(ctx context.Context, st *state, addr string, proxy bool, interval, timeout time.Duration, unresponsive chan<- time.Time, log *slog.Logger) {
 	t := time.NewTimer(interval)
 	defer t.Stop()
 	for {
@@ -187,15 +209,11 @@ func monitor(ctx context.Context, st *state, addr string, proxy bool, interval t
 		cancel()
 		st.mu.Lock()
 		was := st.ready
+		at := time.Now()
+		expired := st.recordPing(at, err == nil, timeout)
 		if err == nil {
-			st.ready, st.failures = true, 0
 			st.sample = pingRoster(status)
 			st.players = agentv1.Players{Online: status.Players.Online, Max: status.Players.Max}
-		} else {
-			st.failures++
-			if st.failures >= 3 {
-				st.ready = false
-			}
 		}
 		now := st.ready
 		var i agentv1.Installation
@@ -214,6 +232,14 @@ func monitor(ctx context.Context, st *state, addr string, proxy bool, interval t
 					"installMs", i.InstallMillis, "contentMs", i.ContentMillis, "startupMs", i.StartupMillis)
 			} else {
 				log.Warn("server stopped answering status pings", "err", err)
+			}
+		}
+		if expired {
+			// Hand off synchronously so a recovery cannot leave a stale stop queued.
+			select {
+			case unresponsive <- at.Add(-timeout):
+			case <-ctx.Done():
+				return
 			}
 		}
 		next := interval

@@ -14,6 +14,8 @@ func metric(name, help string) *prometheus.Desc {
 }
 
 var (
+	lastPing       = metric("last_successful_ping_timestamp_seconds", "Unix time of the last successful game status ping.")
+	pingFailures   = metric("consecutive_ping_failures", "Consecutive failed game status pings.")
 	ready          = metric("ready", "Whether the game is accepting players.")
 	started        = metric("start_time_seconds", "Unix start time of the game process.")
 	startup        = metric("startup_duration_seconds", "Time from game launch to first readiness.")
@@ -40,7 +42,7 @@ type serverMetrics struct{ state *state }
 
 func (m serverMetrics) Describe(ch chan<- *prometheus.Desc) {
 	for _, desc := range []*prometheus.Desc{
-		ready, started, startup, players, capacity, tps, mspt,
+		ready, lastPing, pingFailures, started, startup, players, capacity, tps, mspt,
 		cpu, cpuLimit, memory, memoryLimit, heap, heapLimit,
 		disk, availableSpace, totalSpace, downloads, downloadBytes,
 	} {
@@ -49,11 +51,18 @@ func (m serverMetrics) Describe(ch chan<- *prometheus.Desc) {
 }
 
 func (m serverMetrics) Collect(ch chan<- prometheus.Metric) {
-	st, _ := m.state.snapshot()
+	m.state.mu.Lock()
+	st, _ := m.state.snapshotLocked()
+	last, failures := m.state.lastPing, m.state.failures
+	m.state.mu.Unlock()
 	gauge := func(d *prometheus.Desc, v float64) { ch <- prometheus.MustNewConstMetric(d, prometheus.GaugeValue, v) }
 	counter := func(d *prometheus.Desc, v float64) {
 		ch <- prometheus.MustNewConstMetric(d, prometheus.CounterValue, v)
 	}
+	if !last.IsZero() {
+		gauge(lastPing, float64(last.Unix()))
+	}
+	gauge(pingFailures, float64(failures))
 	if st.State == agentv1.StateRunning {
 		gauge(ready, 1)
 		gauge(players, float64(st.Players.Online))

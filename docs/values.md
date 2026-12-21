@@ -78,6 +78,7 @@ access:
 | `jvm.heapPercentage` | string or integer | `"auto"` | Adapt to the container memory limit or set a fixed integer percentage from 25 to 90. See [JVM sizing](runtime.md#jvm-sizing). |
 | `startupProbe.periodSeconds` | integer | `5` | Seconds between [startup checks](helm.md#startup-and-shutdown), at least 1 |
 | `startupProbe.failureThreshold` | integer | `120` | Consecutive failed startup checks before restart, at least 1 |
+| `unresponsiveTimeoutSeconds` | integer | `0` | Seconds of failed game pings after first readiness before requesting a graceful stop. Zero disables it. |
 | `terminationGracePeriodSeconds` | integer | `120` | Pod shutdown budget in seconds, at least 120 |
 | `podAnnotations` | map | `{}` | String annotations on the server Pod. checksum/config is reserved. |
 

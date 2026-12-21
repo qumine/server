@@ -75,6 +75,8 @@ func fakeServer(port string) {
 			continue // a hung main thread answers nothing, not even stop
 		}
 		switch cmd {
+		case "disable-status":
+			_ = ln.Close()
 		case "freeze":
 			frozen = true
 		case "slow-save":
