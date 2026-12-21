@@ -4,6 +4,8 @@ Changes are grouped by release, newest first. Upgrade notes call out steps for e
 
 ## Unreleased
 
+- Smaller Wolfi-based Java and native [runtime images](docs/reference.md#images) retain Bash and `kubectl cp` support. BusyBox supplies `sh`, `tar` and common utilities. Check scripts that use GNU-specific options. Existing worlds and verified game caches keep their current format.
+
 ## 0.1.0 · 2026-12-21
 
 The first release packages the standalone Helm chart, six multi-platform runtime images and a digest-pinned Operator catalog. See [installation](docs/quickstart.md) and [artifact verification](docs/releases.md#verify-delivery).

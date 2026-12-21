@@ -45,7 +45,7 @@ jobs:
               if not parts or parts[0].upper() != "FROM":
                   continue
               image = next(p for p in parts[1:] if not p.startswith("--"))
-              if image not in stages and image != "${RUNTIME}" and not re.fullmatch(digest, image):
+              if image not in stages and image not in {"scratch", "runtime-${RUNTIME}"} and not re.fullmatch(digest, image):
                   raise SystemExit(f"Dockerfile:{number}: pin the external image by digest")
               if parts[-2].upper() == "AS":
                   stage = parts[-1]

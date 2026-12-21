@@ -12,6 +12,8 @@ The runtime includes [game measurements](reference.md#game-measurements) without
 
 The standalone chart preserves existing dimensions at startup. Terrain regeneration is an explicit [restore job option](reference.md#regenerating-terrain-during-a-restore).
 
+The [runtime images](reference.md#images) include Bash and BusyBox. For the quickstart server, open a shell with `kubectl -n games exec -it survival-server-0 -- sh` or copy a log with `kubectl -n games cp survival-server-0:/data/logs/latest.log ./latest.log`.
+
 ## Software and versions
 
 Choose `software` and pass `version` as a string. Paper is the default. The chart chooses the shared `ghcr.io/qumine/server:<runtime>-v<appVersion>` image. The table shows the tested defaults. [Additional Java versions and builds](compatibility.md) can resolve from upstream, including releases published after the image was built.
