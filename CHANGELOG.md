@@ -4,6 +4,7 @@ Changes are grouped by release, newest first. Upgrade notes call out steps for e
 
 ## Unreleased
 
+- The [management API](docs/api.md) now rejects extra JSON documents, trailing garbage and oversized bodies before running a console command, starting a backup or changing save state.
 - [Verify a local backup](docs/backups.md#verify-a-local-backup) against a trusted digest and inspect the restored world in temporary storage without starting Minecraft.
 
 ## 0.2.0 · 2026-12-21
