@@ -1,3 +1,5 @@
+# Set to true only after reading and accepting https://aka.ms/MinecraftEULA.
+eulaAccepted: false
 image:
   repository: ghcr.io/qumine/server
   # Selected from versions.json, e.g. java25-v<appVersion> or native-v<appVersion>.

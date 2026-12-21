@@ -1,6 +1,6 @@
 // Command catalog builds runtime images, pushes them and writes the
 // MinecraftRuntimeCatalog that publishes them, pinned by registry digest
-// (see docs/reference.md).
+// (see docs/development.md).
 package main
 
 import (

@@ -89,7 +89,7 @@ spec:
 
 ## Reading the metrics
 
-Server names below use the `qumine_server_` prefix. The agent reuses its [status readings](reference.md#http-api). A scrape never issues game commands. Unavailable readings are omitted. Player names, file paths, URLs and backup IDs are excluded from metric labels.
+Server names below use the `qumine_server_` prefix. The agent reuses its [status readings](api.md#http-api). A scrape never issues game commands. Unavailable readings are omitted. Player names, file paths, URLs and backup IDs are excluded from metric labels.
 
 | Metric | Meaning |
 | --- | --- |

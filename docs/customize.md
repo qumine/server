@@ -17,7 +17,7 @@ Use an exact game version in quotes. The [version guide](compatibility.md) expla
 
 ## Change a Paper setting
 
-Add the settings to your existing `world.yaml`. This example changes the player limit, the message shown in the multiplayer list and the view distance.
+Replace the quickstart `world.yaml` with this example. For a customized file, merge the fields into the existing maps and update the matching property by name. Keep each YAML key only once. This example changes the player limit, the message shown in the multiplayer list and the view distance.
 
 ```yaml
 software: Paper
@@ -32,7 +32,7 @@ properties:
 
 ## Add a plugin
 
-Get the HTTPS download URL for the exact build and its publisher’s checksum. Append this block after replacing the placeholders. A version page is not a JAR download.
+Get the HTTPS download URL for the exact build and its publisher’s checksum. Replace the placeholders and append this block only if the file has no `addons` key. Otherwise append just the list item under the existing key. A version page is not a JAR download.
 
 ```yaml
 addons:
@@ -48,15 +48,15 @@ For a loader-based server, use `kind: Mod` and a compatible JAR. For a collectio
 
 ## Apply your changes
 
-A configuration change restarts the Pod. Use your existing chart version and include all previous values you intend to keep. This example assumes you already accepted the [Minecraft EULA](https://aka.ms/MinecraftEULA) at installation.
+A configuration change restarts the Pod. Use your existing chart version and include all previous values you intend to keep. This example assumes you already accepted the [Minecraft EULA](https://aka.ms/MinecraftEULA) at installation. Install jq to read the installed chart version. Helm replaces lists, so keep all desired entries.
 
 ```sh
-helm list -n games
+CHART_VERSION=$(helm list -n games --filter '^survival$' -o json | jq -er '.[0].chart | sub("^qumine-server-"; "")') || exit 1
 helm upgrade survival oci://ghcr.io/qumine/charts/qumine-server \
   --version "$CHART_VERSION" -n games -f world.yaml \
   --set eulaAccepted=true --wait --timeout 12m
 ```
 
-Set `CHART_VERSION` to the version shown by Helm without the `qumine-server-` prefix. For a source install, pass `./charts/server` instead of the registry URL and version, and keep the local image overrides from the [quickstart](quickstart.md#from-source).
+For a source install, pass `./charts/server` instead of the registry URL and version, and keep the local image overrides from the [quickstart](quickstart.md#from-source).
 
-If an update stops at an addon conflict, inspect the destination and back it up before making changes. See the [agent’s file ownership rules](reference.md#run).
+If an update stops at an addon conflict, inspect the destination and back it up before making changes. See the [agent’s file ownership rules](runtime.md#run).

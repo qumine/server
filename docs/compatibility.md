@@ -50,7 +50,7 @@ helm upgrade --install modded oci://ghcr.io/qumine/charts/qumine-server \
 
 ## Preview an upgrade
 
-Run `catalog preview` in the Server checkout for the candidate release. Supply trusted runtime JSON, a JSON array, or an exported server ConfigMap or ConfigMapList in JSON or YAML. A runtime config is the `config.json` read by the agent. Helm values and MinecraftServer resources are higher-level inputs and must be rendered first.
+Install Go 1.27.5+ and run `catalog preview` in the Server checkout for the candidate release. Supply trusted runtime JSON, a JSON array, or an exported server ConfigMap or ConfigMapList in JSON or YAML. A runtime config is the `config.json` read by the agent. Helm values and MinecraftServer resources are higher-level inputs and must be rendered first.
 
 ```sh
 kubectl -n games get configmap modded-server -o json > candidate.json
@@ -58,7 +58,7 @@ go run ./cmd/catalog preview candidate.json
 go run ./cmd/catalog preview --catalog catalog.yaml --json candidate.json
 ```
 
-Use `--versions` to point to another release manifest. Use `--catalog` to enforce the candidate administrator's image and Java runtime policy. Without a catalog the command models flexible standalone selection. Export the active ConfigMap for each server you intend to check. Historical ConfigMaps may refer to superseded worlds. Keep exports private and use only trusted inputs because a preview makes network requests to the configured content sources.
+The last command additionally requires a downloaded release catalog named `catalog.yaml`. Use `--versions` to point to another release manifest. Use `--catalog` to enforce the candidate administrator's image and Java runtime policy. Without a catalog the command models flexible standalone selection. Export the active ConfigMap for each server you intend to check. Historical ConfigMaps may refer to superseded worlds. Keep exports private and use only trusted inputs because a preview makes network requests to the configured content sources.
 
 | Result | Meaning |
 |---|---|
@@ -66,7 +66,7 @@ Use `--versions` to point to another release manifest. Use `--catalog` to enforc
 | `blocked` | An explicit incompatibility, unavailable release, policy restriction or failed integrity check requires a change. |
 | `unverified` | A timeout or provider failure prevented a decision. Try again without changing the live selection. |
 
-The command shares the network check for matching content and runtime selections while checking each world separately within one invocation. It exits nonzero when a selection is blocked or remains unverified. It never starts a game, invokes an installer, writes to a world or calls Kubernetes. When a new version's world format is unknown, it may need to download a verified Mojang server JAR to read `version.json`. A saved runtime's data version is only an estimate of the current world's format. Use [`qumine-agent check --data`](reference.md#check-an-upgrade) against a read-only snapshot for the actual files.
+The command shares the network check for matching content and runtime selections while checking each world separately within one invocation. It exits nonzero when a selection is blocked or remains unverified. It never starts a game, invokes an installer, writes to a world or calls Kubernetes. When a new version's world format is unknown, it may need to download a verified Mojang server JAR to read `version.json`. A saved runtime's data version is only an estimate of the current world's format. Use [`qumine-agent check --data`](runtime.md#check-an-upgrade) against a read-only snapshot for the actual files.
 
 ## Keep restarts reproducible
 
@@ -74,19 +74,20 @@ The command shares the network check for matching content and runtime selections
 - **Standalone upstream selection.** The agent remembers the selected build or loader in `.qumine/software.json`. It rechecks distributor metadata, verifies cached input files under `cache/qumine-inputs/` and prepares a private installation. Missing or corrupt inputs are fetched again. Metadata access is required and a third-party installer can make additional requests.
 - **Checked installation.** The operator's candidate Job prepares an unbundled selection in a disposable container and records the exact version, build, world format and installation SHA-256. A matching private copy of `cache/qumine-runtime` works without repeating the installer or contacting version services. Recovery after a cache miss checks the newly prepared installation against that digest.
 
-A standalone owner can also supply a trusted lock. Use the same runtime image and architecture as the target, with a rendered config that records actual EULA acceptance. This example uses a local Java 21 build. It does not mount the game volume.
+A standalone owner can also supply a trusted lock. Use the same runtime image and architecture as the target, with a rendered config that records actual EULA acceptance. For the Fabric example above, use Docker and jq to check the running release’s Java 21 image on the same architecture. This check does not mount the game volume. Keep your original values and run each step only after the preceding command succeeds.
 
 ```sh
-make server-image RUNTIME=java21
+CHART_VERSION=$(helm list -n games --filter '^modded$' -o json | jq -er '.[0].chart | sub("^qumine-server-"; "")')
+IMAGE=$(kubectl -n games get pod modded-server-0 -o jsonpath='{.spec.containers[?(@.name=="server")].image}')
 kubectl -n games get configmap modded-server -o jsonpath='{.data.config\.json}' > config.json
 docker run --rm --read-only --cap-drop ALL --tmpfs /tmp:rw,exec,nosuid,size=2g \
   -v "$PWD/config.json:/etc/qumine/config/config.json:ro" \
-  qumine/server:java21 check --prepare-runtime > verified.json
+  "$IMAGE" check --prepare-runtime > verified.json
 jq '{runtimeLock: .}' verified.json > lock.json
-helm upgrade modded charts/server -n games -f world.yaml -f lock.json \
+helm upgrade modded oci://ghcr.io/qumine/charts/qumine-server --version "$CHART_VERSION" -n games -f world.yaml -f lock.json \
   --set eulaAccepted=true --wait --timeout 15m
 ```
 
-The last command assumes the cluster can pull the corresponding release image. For local testing, load the image into the cluster and pass `--set image.repository=qumine/server --set image.tag=java21`. Regenerate the lock deliberately when changing the image or selected software. A lock protects the installation. Keep the pack checksum and a matching world backup separately.
+Regenerate the lock deliberately when changing the image or selected software. A lock protects the installation. Keep the pack checksum and a matching world backup separately.
 
 The optional [game download mirror](helm.md#download-proxy) handles verified game file transfers. Discovery uses the upstream metadata services. User-controlled mod and pack URLs never go through that mirror. The operator may prepare an unlisted game once in a check Job and again in the actual game Pod on the first boot. A shared mirror can absorb duplicate file transfers.

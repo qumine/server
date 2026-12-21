@@ -26,12 +26,15 @@ const choices = kinds.map((name) => {
   if (!releases.length) throw new Error('No releases for ' + name);
   return {name, releases};
 });
+if (choices.flatMap(c => c.releases).length !== Object.keys(manifest).length) {
+  throw new Error('The software picker is missing a bundled distribution');
+}
 const initial = choices.find((c) => c.name === defaults.software)?.releases.find((r) => r.version === defaults.version);
 if (!initial) throw new Error('No release matches the chart defaults');
 const guides = [
   ['Bring an existing world', 'Connect a saved volume and check that you have a usable backup.', 'worlds/'],
   ['Install plugins and mods', 'Pick a loader, verify downloads and apply settings with Helm.', 'customize/'],
-  ['Connect Bedrock players', 'Set up a dedicated Bedrock world or add cross-play to Java.', 'bedrock/'],
+  ['Connect Bedrock players to Java', 'Bridge a compatible Java world using Geyser Standalone.', 'helm/#bedrock-players-on-java'],
   ['Manage your server', 'Check player counts, follow logs and send console commands.', 'operations/'],
   ['Upgrade safely', 'Check game, Java and loader compatibility before restarting.', 'compatibility/'],
   ['Troubleshoot startup', 'Find out why a Pod is waiting or a client cannot join.', 'troubleshooting/'],
@@ -53,7 +56,7 @@ const guides = [
 <section id="software" data-choices={JSON.stringify(choices)}>
   <div>
     <h2>Choose your server</h2>
-    <p>Pick a bundled version for a new world. Save the result as <code>world.yaml</code> and use it in the <a href="/docs/#install-the-chart">Helm quickstart</a>.</p>
+    <p>Pick a bundled version and save the result as <code>world.yaml</code>. Start a new world on a fresh volume.</p>
     <div class="fields">
       <label>Software
         <select id="kind" disabled>
@@ -64,13 +67,14 @@ const guides = [
         <select id="version" disabled><option>{initial.version}</option></select>
       </label>
     </div>
+    <label class="crossplay"><input id="bridge" type="checkbox" disabled /> Include Bedrock cross-play</label>
+    <p aria-live="polite"><a id="next" href="/docs/#from-a-published-release">Install and join with Java Edition →</a></p>
     <a href="/docs/helm/#software-and-versions">See all supported runtimes</a>
   </div>
   <div class="example">
     <div class="bar"><b>world.yaml</b><button id="copy" hidden>Copy YAML</button></div>
     <pre><code id="snippet">{'software: ' + defaults.software + '\nversion: "' + initial.version + '"\ngame:\n  maxPlayers: ' + defaults.game.maxPlayers + '\n'}</code></pre>
     <div class="bar detail" aria-live="polite"><span id="runtime">{initial.runtime}</span><span id="network">TCP 25565</span></div>
-    <p id="native" hidden>Use a fresh volume. <a href="/docs/helm/#bedrock-and-pumpkin">Check native server requirements.</a></p>
   </div>
 </section>
 
@@ -84,10 +88,7 @@ const guides = [
   <div class="more">
     <a href="/docs/reference/">Agent reference</a>
     <a href="/docs/values/">Helm values</a>
-    <a href="/docs/changelog/">Changelog</a>
-    <a href="/docs/contributing/">Contribute</a>
-    <a href="https://discord.gg/BaHJGws575">Discord</a>
-    <a href="/docs/security/">Security</a>
+    <a href="/docs/bedrock/">Native Bedrock</a>
   </div>
 </nav>
 <small class="credit">Block textures by <a href="https://github.com/Poudingue/Vanilla-Normals-Renewed">Vanilla Normals Renewed</a> and <a href="https://opengameart.org/content/16x16-block-texture-set">ARoachIFoundOnMyPillow</a>.</small>
@@ -101,12 +102,26 @@ const guides = [
   const snippet = picker.querySelector<HTMLElement>('#snippet')!;
   const copy = picker.querySelector<HTMLButtonElement>('#copy')!;
   const base = snippet.textContent!.split('\n').slice(2).join('\n');
+  const bridge = picker.querySelector<HTMLInputElement>('#bridge')!;
+  const next = picker.querySelector<HTMLAnchorElement>('#next')!;
   function show() {
     const release = options[kind.selectedIndex].releases[version.selectedIndex];
-    snippet.textContent = 'software: ' + kind.value + '\nversion: "' + release.version + '"\n' + base;
+    bridge.disabled = !['Java 21', 'Java 25'].includes(release.runtime);
+    if (bridge.disabled) bridge.checked = false;
+    const [label, href] = kind.value === 'Bedrock'
+      ? ['Set up Bedrock ports and join', '/docs/bedrock/']
+      : kind.value === 'Pumpkin'
+      ? ['Start Pumpkin for Java clients', '/docs/helm/#start-pumpkin']
+      : bridge.checked
+      ? ['Check Geyser compatibility and publish both ports', '/docs/helm/#bedrock-players-on-java']
+      : ['Install and join with Java Edition', '/docs/#from-a-published-release'];
+    next.href = href;
+    next.textContent = label + ' →';
+    snippet.textContent = 'software: ' + kind.value + '\nversion: "' + release.version + '"\n' + base
+      + (bridge.checked ? 'geyser:\n  enabled: true\n' : '');
     picker.querySelector('#runtime')!.textContent = release.runtime;
-    picker.querySelector('#network')!.textContent = kind.value === 'Bedrock' ? 'TCP + UDP 19132 · amd64' : 'TCP 25565';
-    picker.querySelector<HTMLElement>('#native')!.hidden = release.runtime !== 'Native';
+    picker.querySelector('#network')!.textContent = kind.value === 'Bedrock' ? 'TCP + UDP 19132 · amd64'
+      : bridge.checked ? 'TCP 25565 + TCP/UDP 19132' : 'TCP 25565';
     copy.textContent = 'Copy YAML';
   }
   function choose(selected = '') {
@@ -117,6 +132,7 @@ const guides = [
   kind.disabled = version.disabled = false;
   kind.addEventListener('change', () => choose());
   version.addEventListener('change', show);
+  bridge.addEventListener('change', show);
   copy.hidden = !navigator.clipboard;
   copy.addEventListener('click', async () => {
     try {
@@ -149,7 +165,8 @@ const guides = [
   .start a:last-child { color: var(--sl-color-white); }
   .start span { color: var(--sl-color-text-accent); padding-inline-start: .22em; }
   .start a:last-child:hover, .more a:hover, .guides a:hover strong { text-decoration: underline; }
-  #software { scroll-margin-top: var(--sl-nav-height); }
+  .crossplay { display: flex; align-items: center; gap: .6rem; }
+  .crossplay input { accent-color: var(--sl-color-accent); width: 1.1rem; height: 1.1rem; }
   nav { padding-block: 3rem 1.5rem; }
   .guides { display: grid; grid-template-columns: 1fr 1fr; gap: 0 4rem; margin: 1rem 0 2rem; }
   .guides a { display: grid; gap: .22rem; padding: 1.2rem 0; border-bottom: 1px solid var(--sl-color-hairline); text-decoration: none; }
@@ -177,8 +194,7 @@ const guides = [
   button { color: #fff; background: #363b60; padding: .3rem .7rem; font-weight: 600; font-size: .84rem; border-color: #686e93; }
   button:hover { background: #514786; }
   pre { padding: 1.2rem; color: #a7f5ec; line-height: 1.75; font-size: 1rem; overflow: auto; }
-  #native { margin: 1rem 1.2rem; font-size: .95rem; }
-  #native a { color: #c9bfff; }
+
   .credit, .credit a { color: var(--sl-color-gray-3); font-size: .82rem; font-weight: 400; }
   .guides strong span { color: inherit; }
   @media(max-width: 52rem) {

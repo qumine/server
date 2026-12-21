@@ -366,7 +366,7 @@ func (m *Manager) Prepare(ctx context.Context, a *runtimev1.Access) (retry bool,
 // set again; the same generation only adds players resolved since. op and
 // deop run only for names the resolver confirms for their UUID and count once
 // the server answers; failed commands and lookups are retried, everything
-// else waits for the next start (see docs/reference.md, "Access changes"). The
+// else waits for the next start (see docs/runtime.md, "Access changes"). The
 // generation counts as applied only once every listed entry is as listed.
 func (m *Manager) ApplyLive(ctx context.Context, a *runtimev1.Access, con Console, opLevel int32) error {
 	m.mu.Lock()
