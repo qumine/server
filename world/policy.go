@@ -41,6 +41,9 @@ func CheckPolicy(dir string, target runtimev1.SoftwareType, policy runtimev1.Wor
 		if policy == runtimev1.WorldPolicyRequireNew {
 			return fmt.Errorf("worldPolicy RequireNew: found %s, use a fresh volume or switch to RequireExisting for a restart", want)
 		}
+		if info.Size() == 0 {
+			return fmt.Errorf("worldPolicy RequireExisting: %s is empty, check the volume mount or restore a backup", want)
+		}
 		return CheckFormat(root, target)
 	case !errors.Is(err, fs.ErrNotExist):
 		return err

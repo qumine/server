@@ -278,6 +278,17 @@ func TestWorldFormatBoundary(t *testing.T) {
 					t.Errorf("opening with %s: %v", sw, err)
 				}
 			}
+			level := "world/level.dat"
+			if tc.allowed == runtimev1.SoftwareBedrock {
+				level = "worlds/world/level.dat"
+			}
+			write(t, dir, map[string]string{level: ""})
+			if err := CheckPolicy(dir, tc.allowed, runtimev1.WorldPolicyRequireExisting); err == nil || !strings.Contains(err.Error(), level) {
+				t.Errorf("RequireExisting with empty %s: %v", level, err)
+			}
+			if err := CheckPolicy(dir, tc.allowed, runtimev1.WorldPolicyAuto); err != nil {
+				t.Errorf("Auto with empty %s: %v", level, err)
+			}
 		})
 	}
 }

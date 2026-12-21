@@ -208,7 +208,7 @@ The default 500m CPU request affects scheduling. Set `resources.limits.cpu` if y
 
 ### World policy
 
-Set `worldPolicy: RequireExisting` when reusing a claim or starting from a completed restore. If the expected save is missing, startup stops before the agent writes to the claim. Check the claim, mount and reported path. The agent leaves misplaced saves where it found them.
+Set `worldPolicy: RequireExisting` when reusing a claim or starting from a completed restore. If the expected `level.dat` is missing or empty, startup stops before the agent writes to the claim. Check the claim, mount and reported path. The agent leaves misplaced saves where it found them.
 
 Use `worldPolicy: RequireNew` **only for first boot** on a fresh claim. Once the game saves the world, even an automatic Pod restart will fail with this setting. Change your values to `RequireExisting` and upgrade the release after the first successful start. The change rolls the Pod, so plan for a restart.
 
