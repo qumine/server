@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -25,15 +26,17 @@ import (
 
 // packHost serves packs, their files and addons at https://cdn.example/.
 type packHost struct {
-	srv   *httptest.Server
-	mu    sync.Mutex
-	files map[string][]byte
+	srv      *httptest.Server
+	mu       sync.Mutex
+	files    map[string][]byte
+	requests map[string]int
 }
 
 func newPackHost(t *testing.T) *packHost {
-	h := &packHost{files: map[string][]byte{}}
+	h := &packHost{files: map[string][]byte{}, requests: map[string]int{}}
 	h.srv = httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h.mu.Lock()
+		h.requests[r.URL.Path]++
 		b, ok := h.files[r.URL.Path]
 		h.mu.Unlock()
 		if !ok {
@@ -94,10 +97,15 @@ func (h *packHost) pack(t *testing.T, files, overrides map[string][]byte) *runti
 // fabricJar is a Fabric mod jar.
 func fabricJar(t *testing.T, id string) []byte {
 	t.Helper()
+	return fabricMetadata(t, `{"id":"`+id+`"}`)
+}
+
+func fabricMetadata(t *testing.T, metadata string) []byte {
+	t.Helper()
 	var buf bytes.Buffer
 	zw := zip.NewWriter(&buf)
 	w, _ := zw.Create("fabric.mod.json")
-	_, _ = w.Write([]byte(`{"id":"` + id + `"}`))
+	_, _ = w.Write([]byte(metadata))
 	if err := zw.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -332,13 +340,24 @@ func TestCheckAgainstExistingVolume(t *testing.T) {
 	pack := m.host.pack(t, map[string][]byte{"mods/local.jar": old}, nil)
 	m.mustPrepare(pack)
 	dl.Client = m.host.srv.Client()
-	spec.Server.Addons = []runtimev1.Addon{m.host.addon("local", jar)}
+	replacement := m.host.addon("local", fabricMetadata(t, `{"id":"local","depends":{"previous":"*"}}`))
+	spec.Server.Addons = []runtimev1.Addon{replacement}
+	downloads := func() int {
+		m.host.mu.Lock()
+		defer m.host.mu.Unlock()
+		return m.host.requests[strings.TrimPrefix(replacement.URL, "https://cdn.example")]
+	}
 	pack.Exclude = []string{"mods/local.jar"}
 	for _, candidate := range []*runtimev1.Modpack{nil, pack} {
 		spec.Server.Modpack = candidate
 		paths.Config = writeJSON("config.json", spec)
-		if _, err := inspect(t.Context(), paths, "", m.dir, dl, false); err != nil {
+		before := downloads()
+		report, err := inspect(t.Context(), paths, "", m.dir, dl, false)
+		if err != nil {
 			t.Fatalf("handoff from pack: %v", err)
+		}
+		if downloads() != before+1 || !slices.Equal(report.ModpackChanges.Remove, []string{"mods/local.jar"}) || report.Fabric.Inspected != 1 || len(report.Fabric.Warnings) != 1 || !strings.Contains(report.Fabric.Warnings[0], "missing Fabric dependency previous") {
+			t.Fatalf("handoff downloads=%d changes=%+v fabric=%+v", downloads()-before, report.ModpackChanges, report.Fabric)
 		}
 		if m.read("mods/local.jar") != string(old) || !m.records("modpack.json", "mods/local.jar") {
 			t.Fatal("preflight changed the installed pack")
@@ -349,5 +368,69 @@ func TestCheckAgainstExistingVolume(t *testing.T) {
 	}
 	if _, err := inspect(t.Context(), paths, "", m.dir, dl, false); err == nil || !strings.Contains(err.Error(), agentv1.ReasonAddonConflict) {
 		t.Fatalf("handoff over edited mod: %v", err)
+	}
+	if downloads() != 2 || m.read("mods/local.jar") != "edited" {
+		t.Fatal("conflict should preserve the edit and stop before downloading")
+	}
+}
+
+func TestCheckModpackUpgrade(t *testing.T) {
+	m := newModdedServer(t)
+	dl := fetch.Downloader{Client: m.host.srv.Client()}
+	jar := fabricJar(t, "core")
+	first := m.host.pack(t, map[string][]byte{"mods/core.jar": jar, "mods/old.jar": fabricJar(t, "old")}, map[string][]byte{"config/local": []byte("default"), "config/update": []byte("v1")})
+	check := func(dir string, pack *runtimev1.Modpack, extra ...runtimev1.Addon) *CheckReport {
+		t.Helper()
+		cfg := &runtimev1.Config{Server: runtimev1.ServerConfig{Software: runtimev1.Software{Type: runtimev1.SoftwareFabric, Version: "1.21.1"}, Modpack: pack, Addons: extra}}
+		ri := &config.RuntimeInfo{Type: runtimev1.SoftwareFabric, Version: "1.21.1", LoaderVersion: "0.16.10", DataVersion: 5100}
+		report, err := checkConfig(t.Context(), cfg, ri, nil, dir, dl, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return report
+	}
+	fresh := check("", first)
+	if fresh.WorldChecked || !fresh.Fabric.Incomplete || len(fresh.Fabric.Unchecked) != 2 || fresh.ModpackChanges.DownloadBytes != fresh.Modpack.DownloadBytes || fresh.ModpackChanges.StagingBytes != fresh.Modpack.DownloadBytes+int64(len("defaultv1")) {
+		t.Fatalf("fresh: %+v %+v", fresh.Fabric, fresh.ModpackChanges)
+	}
+	m.mustPrepare(first)
+	write := func(name string, b []byte) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(m.dir, name), b, 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("config/local", []byte("my edit"))
+	if err := os.MkdirAll(filepath.Join(m.dir, "world"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	write("world/level.dat", levelDat(t))
+	// The missing mod can be linked back from the verified cache.
+	if err := os.Remove(filepath.Join(m.dir, "mods/core.jar")); err != nil {
+		t.Fatal(err)
+	}
+	cached := check(m.dir, first)
+	if cached.SavedDataVersion != 5023 || cached.Fabric.Inspected != 2 || !slices.Equal(cached.ModpackChanges.Add, []string{"mods/core.jar"}) || cached.ModpackChanges.StagingBytes != 0 || !slices.Equal(cached.ModpackChanges.Preserve, []string{"config/local"}) {
+		t.Fatalf("cached: %+v %+v", cached, cached.ModpackChanges)
+	}
+	m.mustPrepare(first)
+	next := m.host.pack(t, map[string][]byte{"mods/core.jar": jar}, map[string][]byte{"config/local": []byte("new"), "config/update": []byte("v2"), "mods/client.jar": fabricMetadata(t, `{"id":"client","environment":"client"}`)})
+	extra := m.host.addon("other", fabricMetadata(t, `{"id":"core","depends":{"missing":"*","minecraft":"*","java":"*","fabricloader":"*"}}`))
+	journal := m.read(".qumine/modpack.json")
+	report := check(m.dir, next, extra)
+	c := report.ModpackChanges
+	if !slices.Equal(c.Add, []string{"mods/client.jar"}) || !slices.Equal(c.Remove, []string{"mods/old.jar"}) || !slices.Equal(c.Replace, []string{"config/update"}) || !slices.Equal(c.Preserve, []string{"config/local"}) || c.DownloadBytes != 0 {
+		t.Fatalf("upgrade: %+v", c)
+	}
+	warnings := strings.Join(report.Fabric.Warnings, "\n")
+	if report.Fabric.Incomplete || len(report.Fabric.Warnings) != 3 || !strings.Contains(warnings, "client-only") || !strings.Contains(warnings, "duplicate Fabric id core") || !strings.Contains(warnings, "missing Fabric dependency missing") {
+		t.Fatal(warnings)
+	}
+	if m.read(".qumine/modpack.json") != journal || m.read("config/update") != "v1" || m.read("mods/old.jar") == "<missing>" || m.read("mods/client.jar") != "<missing>" {
+		t.Fatal("check mutated the snapshot")
+	}
+	m.mustPrepare(next, extra)
+	if m.read("config/local") != "my edit" || m.read("config/update") != "v2" || m.read("mods/old.jar") != "<missing>" || m.read("mods/client.jar") == "<missing>" {
+		t.Fatal("applied changes differ from preview")
 	}
 }

@@ -21,7 +21,7 @@ Choose a topic below. For a first installation, choose [Docker Compose](compose.
 - <a id="commands"></a>[Commands](runtime.md#commands)
 - <a id="run"></a>[`run`](runtime.md#run)
 - <a id="jvm-sizing"></a>[JVM sizing](runtime.md#jvm-sizing)
-- <a id="check-an-upgrade"></a>[Check an upgrade](runtime.md#check-an-upgrade)
+- <a id="check-an-upgrade"></a>[Check an upgrade](runtime.md#check-an-upgrade) and read the file plan, byte estimates and Fabric warnings
 - <a id="mods-and-modpacks"></a>[Mods and modpacks](content.md#mods-and-modpacks)
 - <a id="loaders"></a>[Loaders](content.md#loaders)
 - <a id="mod-addons"></a>[`Mod` addons](content.md#mod-addons)

@@ -385,26 +385,32 @@ func CheckFormat(root *os.Root, target runtimev1.SoftwareType) error {
 // one. A software marker by itself (e.g. after a failed first boot) is
 // insufficient evidence for a Java world downgrade.
 func CheckUpgrade(dir string, target runtimev1.SoftwareType, dataVersion int32) error {
+	_, err := CheckUpgradeFrom(dir, target, dataVersion)
+	return err
+}
+
+// CheckUpgradeFrom also returns the saved Java data version, or zero if unknown.
+func CheckUpgradeFrom(dir string, target runtimev1.SoftwareType, dataVersion int32) (int32, error) {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	defer root.Close()
 	if err := CheckFormat(root, target); err != nil {
-		return err
+		return 0, err
 	}
 	if target.Native() || !exists(root, "world/level.dat") {
-		return nil
+		return 0, nil
 	}
 	info, err := Inspect(dir)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	if !target.CanOpen(runtimev1.SoftwareType(info.SoftwareType)) {
-		return fmt.Errorf("world saved by %s cannot be opened by %s. Use a new volume or restore a compatible backup", info.SoftwareType, target)
+		return 0, fmt.Errorf("world saved by %s cannot be opened by %s. Use a new volume or restore a compatible backup", info.SoftwareType, target)
 	}
 	if dataVersion > 0 && info.DataVersion > dataVersion {
-		return fmt.Errorf("world data version %d is newer than the selected %s runtime (%d). Restore a matching backup before downgrading", info.DataVersion, target, dataVersion)
+		return 0, fmt.Errorf("world data version %d is newer than the selected %s runtime (%d). Restore a matching backup before downgrading", info.DataVersion, target, dataVersion)
 	}
-	return nil
+	return info.DataVersion, nil
 }

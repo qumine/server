@@ -4,6 +4,8 @@ Changes are grouped by release, newest first. Upgrade notes call out steps for e
 
 ## Unreleased
 
+- [Upgrade checks](docs/runtime.md#check-an-upgrade) report planned modpack changes, preserved edits, download and staging estimates, saved Java data versions and advisory Fabric diagnostics. Existing worlds restart as before.
+
 - Standalone Helm can [seed new worlds and configure Java plugins](docs/helm.md#new-worlds). Existing worlds keep their generation settings. Managed keys apply at each start. Extra TCP and UDP ports are opt-in on the player Service.
 
 - Standalone Helm upgrades now check individual addons even on pinned releases. Use [`check --data`](docs/runtime.md#check-an-upgrade) on a snapshot to catch file conflicts before restarting. The new Pod checksum can restart an existing server once on upgrade. Subsequent Java allowlist player and enabled changes apply live. Enforcement and operator changes still restart the Pod.

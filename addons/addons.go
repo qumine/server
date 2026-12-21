@@ -123,6 +123,11 @@ func Check(ctx context.Context, dl fetch.Downloader, target runtimev1.Software, 
 // CheckWithData also checks destinations against an optional read-only snapshot.
 // freed lists paths the modpack will remove before installation.
 func CheckWithData(ctx context.Context, dl fetch.Downloader, target runtimev1.Software, list []runtimev1.Addon, snapshot *datadir.Dir, freed map[string]bool) error {
+	return CheckWithDiagnostics(ctx, dl, target, list, snapshot, freed, nil)
+}
+
+// CheckWithDiagnostics collects Fabric metadata during the same addon check.
+func CheckWithDiagnostics(ctx context.Context, dl fetch.Downloader, target runtimev1.Software, list []runtimev1.Addon, snapshot *datadir.Dir, freed map[string]bool, scan *FabricScan) error {
 	if len(list) == 0 {
 		return nil
 	}
@@ -149,23 +154,21 @@ func CheckWithData(ctx context.Context, dl fetch.Downloader, target runtimev1.So
 		if err != nil {
 			return &Error{Reason: agentv1.ReasonAddonChecksumMismatch, Addon: a.Name, Err: err}
 		}
-		if snapshot != nil {
-			p, err := addonPath(a)
-			if err != nil {
-				return &Error{Reason: agentv1.ReasonAddonDownloadFailed, Addon: a.Name, Err: err}
-			}
-			if !freed[p] {
-				check := Syncer{Dir: snapshot}
-				if err := check.checkDestination(want{addon: a, path: p, sum: sum}, recorded); err != nil {
-					return err
-				}
+		p, err := addonPath(a)
+		if err != nil {
+			return &Error{Reason: agentv1.ReasonAddonDownloadFailed, Addon: a.Name, Err: err}
+		}
+		if snapshot != nil && !freed[p] {
+			check := Syncer{Dir: snapshot}
+			if err := check.checkDestination(want{addon: a, path: p, sum: sum}, recorded); err != nil {
+				return err
 			}
 		}
 		if err := syncer.fetch(ctx, a, sum); err != nil {
 			return err
 		}
 		file := syncer.cachePath(sum)
-		if err := syncer.checkMod(want{addon: a, sum: sum}, file); err != nil {
+		if err := syncer.checkMod(want{addon: a, path: p, sum: sum}, file, scan); err != nil {
 			return err
 		}
 		if err := d.Root().Remove(file); err != nil {
@@ -306,12 +309,12 @@ admit:
 	// Mods are checked before any is installed, those already in place
 	// too: they may have been uploaded by hand.
 	for _, w := range inPlace {
-		if err := s.checkMod(w, w.path); err != nil {
+		if err := s.checkMod(w, w.path, nil); err != nil {
 			return err
 		}
 	}
 	for _, w := range need {
-		if err := s.checkMod(w, s.cachePath(w.sum)); err != nil {
+		if err := s.checkMod(w, s.cachePath(w.sum), nil); err != nil {
 			return err
 		}
 	}
@@ -465,7 +468,7 @@ const (
 // server's loader cannot load: a file that is not a jar, or a jar built
 // only for the other loader. Jars for several loaders and library jars
 // pass; the loader itself checks game versions and dependencies.
-func (s *Syncer) checkMod(w want, name string) error {
+func (s *Syncer) checkMod(w want, name string, scan *FabricScan) error {
 	if w.addon.Kind != runtimev1.AddonMod {
 		return nil
 	}
@@ -502,6 +505,9 @@ func (s *Syncer) checkMod(w want, name string) error {
 			return refuse("this mod requires Forge or NeoForge, but the server runs Quilt")
 		}
 	case runtimev1.SoftwareFabric:
+		if scan != nil && (files[fabricModJSON] == nil || !scan.record(w.path, files[fabricModJSON])) {
+			scan.Unchecked = append(scan.Unchecked, w.path)
+		}
 		if err := s.checkFabric(files[fabricModJSON]); err != nil {
 			return refuse("%v", err)
 		}

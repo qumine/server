@@ -86,7 +86,7 @@ helm upgrade --install modded oci://ghcr.io/qumine/charts/qumine-server \
 - **Update.** Back up the world, change the URL and checksum, then repeat the command. For a changed configuration or image using individual addons, packs, custom builds or unlisted versions, Helm runs a pre-upgrade Job with the candidate config and no world volume. If it fails, inspect `kubectl -n games logs job/modded-check`. The running release keeps its configuration. The check needs Helm hooks and access to the selected image and pack sources. A plain YAML renderer can skip Helm hooks.
 - **Remove.** Set `modpack: null` and repeat the command. The agent removes unchanged managed files. It keeps edited overrides and refuses to overwrite a conflicting mod. Removing mods can damage an existing world when the game saves it.
 
-The Job checks compatibility and file availability. The server repeats validation at startup and checks the actual world, file conflicts, space and full hashes. A Helm rollback cannot undo changes to a saved world. Restore the matching data backup and values together if necessary. See [check an upgrade](runtime.md#check-an-upgrade) for an optional read-only volume check.
+The Job checks compatibility and file availability. Its JSON logs include a fresh-install modpack plan and advisory Fabric warnings where metadata is available. Supply a snapshot to the local check to see which edits survive an upgrade. The server repeats validation at startup and checks the actual world, file conflicts, space and full hashes. A Helm rollback cannot undo changes to a saved world. Restore the matching data backup and values together if necessary. See [check an upgrade](runtime.md#check-an-upgrade) for an optional read-only volume check.
 
 ### Bring your own server ZIP
 
