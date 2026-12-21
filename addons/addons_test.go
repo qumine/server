@@ -189,6 +189,26 @@ func TestSyncInstallsUpdatesAndRemoves(t *testing.T) {
 	}
 }
 
+func TestSyncCaseOnlyRename(t *testing.T) {
+	body := []byte("plugin")
+	r := newRepo(t, map[string][]byte{"plugin.jar": body})
+	s, dir := newSyncer(t, r)
+	a := r.addon(runtimev1.AddonPlugin, "EssentialsX", "plugin.jar", sha256sum(body))
+	if err := s.Sync(t.Context(), []runtimev1.Addon{a}); err != nil {
+		t.Fatal(err)
+	}
+	a.Name = "essentialsx"
+	if err := s.Sync(t.Context(), []runtimev1.Addon{a}); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(t, filepath.Join(dir, "plugins/essentialsx.jar")); got != string(body) {
+		t.Fatalf("renamed plugin = %q", got)
+	}
+	if entries, err := os.ReadDir(filepath.Join(dir, "plugins")); err != nil || len(entries) != 1 {
+		t.Errorf("expected one plugin after rename, got %v, %v", entries, err)
+	}
+}
+
 func TestSyncNeverTouchesUserFiles(t *testing.T) {
 	jar, update := []byte("official"), []byte("official v2")
 	r := newRepo(t, map[string][]byte{"a.jar": jar, "b.jar": update})

@@ -353,7 +353,8 @@ admit:
 				s.log().Info("leaving a removed addon's file to the modpack", "addon", in.Name, "path", in.Path)
 				continue
 			}
-			if err := s.removeIfUnchanged(in); err != nil {
+			replacement := wanted[key(in.Kind, in.Name)]
+			if err := s.removeIfUnchanged(in, replacement.path); err != nil {
 				return &Error{Reason: agentv1.ReasonAddonDownloadFailed, Addon: in.Name, Err: fmt.Errorf("removing %s: %w", in.Path, err)}
 			}
 		}
@@ -602,12 +603,23 @@ func (s *Syncer) unchanged(in installed) bool {
 }
 
 // The caller holds the volume lock.
-func (s *Syncer) removeIfUnchanged(in installed) error {
-	if _, err := s.Dir.Root().Lstat(in.Path); err != nil {
+func (s *Syncer) removeIfUnchanged(in installed, replacement string) error {
+	old, err := s.Dir.Root().Lstat(in.Path)
+	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil
 		}
 		return err
+	}
+	// A case-only rename can still point to the file we just verified.
+	if replacement != "" {
+		current, err := s.Dir.Root().Lstat(replacement)
+		if err != nil {
+			return err
+		}
+		if os.SameFile(old, current) {
+			return nil
+		}
 	}
 	// A file that cannot be read now was not changed by hand.
 	same := false
