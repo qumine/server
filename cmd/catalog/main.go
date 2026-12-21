@@ -28,6 +28,18 @@ func run(args []string) int {
 	defer cancel()
 	var err error
 	switch args[0] {
+	case "pin":
+		fs := flag.NewFlagSet("pin", flag.ContinueOnError)
+		var opts catalog.Pin
+		fs.StringVar(&opts.URL, "url", "", "public HTTPS source for the local file")
+		fs.StringVar(&opts.Claim, "claim", "", "separate import claim for a local server ZIP")
+		fs.StringVar(&opts.Target, "target", "", "server ZIP or JAR target, e.g. fabric:1.21.1@0.20.1 or paper:26.3")
+		fs.StringVar(&opts.Name, "name", "", "installed addon name without .jar")
+		if err := fs.Parse(args[1:]); err != nil {
+			return flagExit(err)
+		}
+		opts.Downloader.UserAgent = "QuMine-Catalog/" + gitVersion() + " (https://github.com/qumine/server)"
+		err = opts.Run(ctx, fs.Args(), os.Stdout)
 	case "preview":
 		fs := flag.NewFlagSet("preview", flag.ContinueOnError)
 		opts := catalog.Preview{}
@@ -88,6 +100,7 @@ func flagExit(err error) int {
 
 func usage() {
 	fmt.Fprintln(os.Stderr, `usage:
+  catalog pin [--url URL | --claim PVC] [--target software:version[@loader]] [--name addon] <file | Modrinth-version-URL>
   catalog preview [--versions file] [--catalog catalog.yaml] [--json] config.json ...
   catalog lock [--out charts/server/versions.json] <software>:<version>[@build] ...
   catalog resolve <software>:<version>[@build] ...

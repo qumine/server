@@ -57,3 +57,29 @@ func TestUsageScan(t *testing.T) {
 		t.Fatalf("failed refresh replaced %d with %d, valid=%t", want, got, ok)
 	}
 }
+
+func TestPingFailureWindow(t *testing.T) {
+	var s state
+	start := time.Now()
+	const timeout = time.Minute
+	for i := range 5 {
+		if s.recordPing(start.Add(time.Duration(i)*timeout), false, timeout) {
+			t.Fatal("stopped before first readiness")
+		}
+	}
+	for _, limit := range []time.Duration{timeout, 0, timeout} {
+		start = start.Add(10 * timeout)
+		s.recordPing(start, true, limit)
+		if !s.ready || s.failures != 0 || s.lastPing != start {
+			t.Fatal("success did not reset failures")
+		}
+		for i := 1; i <= 3; i++ {
+			if s.recordPing(start.Add(time.Duration(i)*time.Second), false, limit) || s.ready != (i < 3) {
+				t.Fatal("incorrect readiness or premature stop", i)
+			}
+		}
+		if s.recordPing(start.Add(2*timeout), false, limit) != (limit > 0) {
+			t.Fatal("wrong stop decision", limit)
+		}
+	}
+}

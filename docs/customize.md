@@ -46,6 +46,26 @@ The agent verifies the download before installing it as `plugins/ExamplePlugin.j
 
 For a loader-based server, use `kind: Mod` and a compatible JAR. For a collection of mods, see [Modrinth modpacks](helm.md#modrinth-modpacks) or [bring your own server ZIP](helm.md#bring-your-own-server-zip). Bedrock uses [resource and behavior packs](bedrock.md#add-resource-and-behavior-packs).
 
+## Pin a content file
+
+From a source checkout with Go installed, run one command per file. Replace the example names and URLs with your own. Each command writes a Helm fragment to standard output. Review it before merging it into your values file.
+
+```sh
+go run ./cmd/catalog pin --url https://example.org/trial.mrpack trial.mrpack
+go run ./cmd/catalog pin --target forge:1.20.1@47.4.28 --claim modpack-inputs server.zip
+go run ./cmd/catalog pin --target paper:26.3 --name ExamplePlugin --url https://example.org/plugin.jar plugin.jar
+go run ./cmd/catalog pin --target fabric:1.21.1@0.20.1 --name ExampleMod --url https://example.org/mod.jar mod.jar
+go run ./cmd/catalog pin https://modrinth.com/modpack/PROJECT/version/VERSION
+```
+
+For local files, the helper checks the file and hashes its complete contents with SHA-512. Supply the public HTTPS download that serves those same bytes. The helper neither uploads the file nor contacts that URL. For a [server ZIP](helm.md#bring-your-own-server-zip), you can instead place the file under its original name on a separate claim and pass `--claim`. URLs appear in the ConfigMap. Keep private links and tokens out of the command, including URL paths. Credentials, queries and fragments are rejected.
+
+A `.mrpack` supplies its own Minecraft and loader versions. For ZIPs and mods, get the exact `--target` from the author. For a plugin, supply the server and game version without a loader. Use `--name` without the JAR extension. The helper checks pack structure, plugin descriptors and the agent’s mod compatibility rules. It cannot prove that plugins work together or that all dependencies are present.
+
+For Modrinth, supply an exact mod, plugin or modpack version page, a `https://api.modrinth.com/v2/version/ID` URL or the exact versioned CDN file. Prefer the version ID. The helper downloads the primary or sole file and verifies its published SHA-512. If selection is ambiguous, use the CDN file URL. The same target and name flags apply to remote JARs and ZIPs.
+
+Generating values leaves the server untouched. Before applying them, back up your world, check the game and loader selection and merge addon lists. Keep your existing EULA choice. On the next start the agent checks the configured content against the world and installs changes under the [usual ownership rules](runtime.md#run).
+
 ## Apply your changes
 
 Game settings and addon changes restart the Pod. Use your existing chart version and include all previous values you intend to keep. This example assumes you already accepted the [Minecraft EULA](https://aka.ms/MinecraftEULA) at installation. Install jq to read the installed chart version. Helm replaces lists, so keep all desired entries.

@@ -316,6 +316,19 @@ func (h *harness) scrape() string {
 	return string(b)
 }
 
+func TestUnresponsiveStop(t *testing.T) {
+	h := newHarness(t, vanillaServer)
+	h.opts.UnresponsiveTimeout = time.Second
+	h.start()
+	h.waitReady()
+	if code, _ := h.request("POST", "/v1/console", agentv1.ConsoleRequest{Command: "disable-status"}); code != 204 {
+		t.Fatal(code)
+	}
+	if code := h.wait(); code != 0 || !strings.Contains(h.output.String(), "Stopping the server (saving=true)") {
+		t.Fatalf("exit %d: %s", code, h.output.String())
+	}
+}
+
 func TestRunLifecycle(t *testing.T) {
 	h := newHarness(t, paperServer)
 	h.opts.MetricsAddr = fmt.Sprintf("127.0.0.1:%d", freePort(t))
@@ -343,7 +356,7 @@ func TestRunLifecycle(t *testing.T) {
 		t.Fatalf("backup %d %s", code, body)
 	}
 	metrics := h.scrape()
-	for _, want := range []string{"qumine_server_data_available_bytes ", "qumine_server_data_capacity_bytes ", "qumine_server_ready 1\n", "qumine_server_players_online 1\n", "qumine_server_players_max 7\n", `qumine_server_backups_total{result="success"} 1`, "qumine_server_backup_duration_seconds_count 1", "go_goroutines "} {
+	for _, want := range []string{"qumine_server_data_available_bytes ", "qumine_server_data_capacity_bytes ", "qumine_server_ready 1\n", "qumine_server_last_successful_ping_timestamp_seconds ", "qumine_server_consecutive_ping_failures 0\n", "qumine_server_players_online 1\n", "qumine_server_players_max 7\n", `qumine_server_backups_total{result="success"} 1`, "qumine_server_backup_duration_seconds_count 1", "go_goroutines "} {
 		if !strings.Contains(metrics, want) {
 			t.Errorf("missing metric %q", want)
 		}

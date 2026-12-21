@@ -37,17 +37,18 @@ import (
 )
 
 type Options struct {
-	Paths       config.Paths
-	ListenAddr  string
-	MetricsAddr string
-	UserAgent   string
-	GameAddr    string // where the readiness ping goes
-	gameDir     string // the child process working directory
-	releases    dist.Releases
-	observe     func(dist.Progress)
-	Output      io.Writer
-	Log         *slog.Logger
-	Stop        <-chan os.Signal
+	Paths               config.Paths
+	ListenAddr          string
+	MetricsAddr         string
+	UserAgent           string
+	GameAddr            string // where the readiness ping goes
+	gameDir             string // the child process working directory
+	releases            dist.Releases
+	observe             func(dist.Progress)
+	Output              io.Writer
+	Log                 *slog.Logger
+	Stop                <-chan os.Signal
+	UnresponsiveTimeout time.Duration
 
 	// Overrides for tests.
 	Listener           net.Listener // instead of listening on ListenAddr
@@ -299,8 +300,9 @@ func run(ctx context.Context, opts Options) (int, error) {
 		}
 		wg.Go(func() { st.readTicks(measurements) })
 	}
+	unresponsive := make(chan time.Time)
 	wg.Go(func() {
-		monitor(runCtx, st, opts.GameAddr, cfg.Server.ProxyProtocol == runtimev1.ProxyProtocolV2, opts.PingInterval, log)
+		monitor(runCtx, st, opts.GameAddr, cfg.Server.ProxyProtocol == runtimev1.ProxyProtocolV2, opts.PingInterval, opts.UnresponsiveTimeout, unresponsive, log)
 	})
 	if !ri.Type.Native() {
 		opLevel := setup.OpPermissionLevel(paths.Data)
@@ -319,15 +321,13 @@ func run(ctx context.Context, opts Options) (int, error) {
 	// its own and later signals still escalate. Without its API the
 	// server cannot be managed, so it is stopped like at a signal.
 	signals := 0
+	stopping := false
 	done, api := ctx.Done(), apiDone
 	for {
 		select {
 		case <-con.Done():
 			code := con.ExitCode()
 			logs.Close()
-			st.mu.Lock()
-			stopping := st.stopping
-			st.mu.Unlock()
 			log.Info("server exited", "code", code, "requested", stopping)
 			// A backup ends with its server, spool file included.
 			sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
@@ -340,26 +340,39 @@ func run(ctx context.Context, opts Options) (int, error) {
 				return code, fail(agentv1.ReasonServerExited, fmt.Errorf("exit code %d\n%s", code, lastLines(logs, 20, 3000)))
 			}
 			return code, nil
+		case since := <-unresponsive:
+			if stopping || !backups.CloseIfIdleSince(since) {
+				continue
+			}
+			log.Warn("server unresponsive, requesting graceful shutdown", "timeout", opts.UnresponsiveTimeout)
 		case <-done:
 			done = nil
+			signals++
 		case <-opts.Stop:
+			signals++
 		case apiErr = <-api:
 			api = nil
 			log.Error("stopping the server", "err", apiErr)
-			if signals > 0 {
+			if stopping {
 				continue
 			}
+			signals++
 		}
-		signals++
-		// Before stopping shows, so no backup or pause starts once it does.
-		backups.Close()
-		st.mu.Lock()
-		st.stopping = true
-		st.mu.Unlock()
-		switch signals {
-		case 1:
+		// An automatic stop doesn't count as an external signal.
+		if !stopping {
+			stopping = true
+			// Before stopping shows, so no backup or pause starts once it does.
+			backups.Close()
+			st.mu.Lock()
+			st.stopping = true
+			st.mu.Unlock()
 			log.Info("stopping the server")
 			wg.Go(func() { stop(ctx, con, backups, log) })
+			continue
+		}
+		switch signals {
+		case 1:
+			continue
 		case 2:
 			log.Warn("second stop signal: sending SIGTERM to the server")
 			_ = con.Signal(syscall.SIGTERM)

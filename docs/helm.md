@@ -60,6 +60,8 @@ On a standalone install, verified downloads are reused but unlisted selections c
 
 ### Modrinth modpacks
 
+Use [catalog pin](customize.md#pin-a-content-file) to generate values for a pack, server ZIP or JAR.
+
 Set `modpack` in your values file to install one `.mrpack` without the operator. Choose the pack's exact Minecraft version and loader family. Leave `loaderVersion` unset to let the agent use the pack's exact loader, even when it differs from the release default. An explicit `loaderVersion` must agree with the pack. See the [tested Fabric example](compatibility.md#modrinth-packs).
 
 Save this example as `world.yaml`. Replace the URL and digest with the actual file and checksum from the publisher. A SHA-256 digest also works.
@@ -250,6 +252,8 @@ terminationGracePeriodSeconds: 300
 ```
 
 This gives startup about 20 minutes and shutdown five minutes. The agent blocks new backups and allows up to one minute to unwind a live backup or save pause before sending `stop`. Leave room for the final world save or Kubernetes may kill the game mid-write. The chart keeps a minimum of 120 seconds. Increasing the grace period leaves the agent’s internal timeout unchanged.
+
+To request a graceful stop after five minutes of failed game pings, set `unresponsiveTimeoutSeconds: 300` with an agent image that supports `--unresponsive-timeout`. The default is `0` (disabled). The timer starts only after first readiness. A successful ping, live backup or save pause resets the window. Choose a window longer than normal stalls. A hung game may never process `stop`. Kubernetes can restart the container once it exits. See [agent supervision](runtime.md#supervision).
 
 Changing these settings rolls the Pod. The outgoing Pod uses its existing grace period. The replacement reuses the world and cached installation without migration. Check [available space](monitoring.md#low-space-alerts) before a large upgrade.
 
