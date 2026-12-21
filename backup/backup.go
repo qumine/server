@@ -41,8 +41,9 @@ var (
 )
 
 const (
-	maxOperations = 32
-	saveTimeout   = 15 * time.Minute // bounds "save-all flush"
+	DefaultLiveTimeout = 30 * time.Minute
+	maxOperations      = 32
+	saveTimeout        = 15 * time.Minute // bounds "save-all flush"
 )
 
 // errNoSaveAll: without save-all (Folia), a running server's world cannot
@@ -58,13 +59,15 @@ var (
 // Manager runs backups of a live server and pauses of its saves, one at a
 // time.
 type Manager struct {
-	DataDir    string
-	Console    Console
-	Client     *http.Client
-	UserAgent  string
-	Log        *slog.Logger
-	OriginFile string                     // read-only projection beside the agent token
-	OnComplete func(time.Duration, error) // one observation per live backup, outside the manager lock
+	LiveTimeout time.Duration       // Nonpositive uses DefaultLiveTimeout.
+	OnSavePause func(time.Duration) // Live backups that owe save-on.
+	DataDir     string
+	Console     Console
+	Client      *http.Client
+	UserAgent   string
+	Log         *slog.Logger
+	OriginFile  string                     // read-only projection beside the agent token
+	OnComplete  func(time.Duration, error) // one observation per live backup, outside the manager lock
 
 	mu        sync.Mutex
 	closed    bool
@@ -145,9 +148,13 @@ func (m *Manager) Start(ctx context.Context, req agentv1.BackupRequest) (agentv1
 	op := &agentv1.BackupOperation{ID: req.ID, Phase: agentv1.PhaseRunning}
 	m.ops[req.ID] = op
 	m.order = append(m.order, req.ID)
-	ctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	timeout := m.LiveTimeout
+	if timeout <= 0 {
+		timeout = DefaultLiveTimeout
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeout)
 	m.running, m.cancel, m.archived, m.done = req.ID, cancel, make(chan struct{}), make(chan struct{})
-	go m.run(ctx, origin, req, m.archived, m.done)
+	go m.run(ctx, cancel, origin, req, m.archived, m.done)
 	return *op, nil
 }
 
@@ -218,7 +225,8 @@ func (m *Manager) update(id string, f func(*agentv1.BackupOperation)) {
 	}
 }
 
-func (m *Manager) run(ctx context.Context, origin string, req agentv1.BackupRequest, archived, done chan struct{}) {
+func (m *Manager) run(ctx context.Context, cancel context.CancelFunc, origin string, req agentv1.BackupRequest, archived, done chan struct{}) {
+	defer cancel()
 	log := m.log().With("backup", req.ID)
 	start := time.Now()
 	res, err := m.live(ctx, m.Console, origin, req, archived, log)
@@ -248,21 +256,37 @@ func (m *Manager) run(ctx context.Context, origin string, req agentv1.BackupRequ
 // turned back on whatever happens, unless someone else turned it off
 // before the backup. A save-on the server did not confirm fails the backup.
 // archived is closed before save-on.
-func (m *Manager) live(ctx context.Context, con Console, origin string, req agentv1.BackupRequest, archived chan struct{}, log *slog.Logger) (_ agentv1.BackupOperation, err error) {
+func (m *Manager) live(ctx context.Context, con Console, origin string, req agentv1.BackupRequest, archived chan struct{}, log *slog.Logger) (agentv1.BackupOperation, error) {
 	if datadir.Exists(filepath.Join(m.DataDir, datadir.Restoring)) {
 		close(archived)
 		return agentv1.BackupOperation{}, errUnfinishedRestore
 	}
+	start := time.Now()
 	owed, err := m.saveOffAndFlush(ctx, con, log)
+	var result agentv1.BackupOperation
+	if err == nil {
+		log.Info("world saved, archiving")
+		result, err = m.archive(ctx, origin, req)
+	}
+	close(archived)
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		if err == nil {
+			err = ctx.Err()
+		}
+		err = fmt.Errorf("live backup timed out: %w", err)
+	}
 	if owed {
-		defer func() { err = errors.Join(err, m.saveOn(ctx, con)) }()
+		resumeErr := m.saveOn(ctx, con)
+		elapsed := time.Since(start)
+		if resumeErr != nil {
+			log.Warn("save-on was not confirmed, check automatic saving immediately", "pauseSeconds", elapsed.Seconds(), "err", resumeErr)
+			err = errors.Join(err, resumeErr)
+		}
+		if m.OnSavePause != nil {
+			m.OnSavePause(elapsed)
+		}
 	}
-	defer close(archived)
-	if err != nil {
-		return agentv1.BackupOperation{}, err
-	}
-	log.Info("world saved, archiving")
-	return m.archive(ctx, origin, req)
+	return result, err
 }
 
 // saveOffAndFlush runs save-off, then save-all flush. owed reports that

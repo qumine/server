@@ -253,6 +253,8 @@ terminationGracePeriodSeconds: 300
 
 This gives startup about 20 minutes and shutdown five minutes. The agent blocks new backups and allows up to one minute to unwind a live backup or save pause before sending `stop`. Leave room for the final world save or Kubernetes may kill the game mid-write. The chart keeps a minimum of 120 seconds. Increasing the grace period leaves the agent’s internal timeout unchanged.
 
+[Live Java backups](backups.md#live-backup) have a 30-minute deadline before save cleanup. Set `liveBackupTimeoutSeconds` to a positive integer to change it. Use an updated agent image before overriding the default. The chart omits the flag at the default so older images still start with their previous behavior. Changing the value restarts the Pod and reuses the existing world.
+
 To request a graceful stop after five minutes of failed game pings, set `unresponsiveTimeoutSeconds: 300` with an agent image that supports `--unresponsive-timeout`. The default is `0` (disabled). The timer starts only after first readiness. A successful ping, live backup or save pause resets the window. Choose a window longer than normal stalls. A hung game may never process `stop`. Kubernetes can restart the container once it exits. See [agent supervision](runtime.md#supervision).
 
 Changing these settings rolls the Pod. The outgoing Pod uses its existing grace period. The replacement reuses the world and cached installation without migration. Check [available space](monitoring.md#low-space-alerts) before a large upgrade.

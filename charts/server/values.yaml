@@ -74,6 +74,8 @@ agentTokenSecret: ""
 # Live backup uploads require an exact trusted origin, e.g. https://bucket.example.org.
 # No path, query, credentials or trailing slash. Empty disables live uploads.
 backupOrigin: ""
+# Total live backup budget before save-on cleanup.
+liveBackupTimeoutSeconds: 1800
 service:
   type: ClusterIP
   # Defaults to 25565 TCP for Java Edition and 19132 TCP + UDP for Bedrock.

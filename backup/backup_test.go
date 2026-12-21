@@ -437,6 +437,46 @@ func TestLiveBackup(t *testing.T) {
 	}
 }
 
+func TestLiveBackupDeadline(t *testing.T) {
+	t.Setenv("QUMINE_BACKUP_ORIGIN", "https://s3.example")
+	synctest.Test(t, func(t *testing.T) {
+		for _, alreadyOff := range []bool{false, true} {
+			con := &fakeConsole{saveOff: alreadyOff}
+			var pauses []time.Duration
+			m := &Manager{DataDir: dataDir(t), Console: con, LiveTimeout: 30 * time.Second,
+				OnSavePause: func(d time.Duration) { pauses = append(pauses, d) }}
+			var stalled bool
+			m.Client = &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+				<-r.Context().Done()
+				stalled = true
+				if commands, off := con.state(); !off || commands != "save-off,save-all flush" {
+					t.Errorf("saving resumed before upload returned: %s", commands)
+				}
+				return nil, r.Context().Err()
+			})}
+			up := agentv1.Upload{PartURLs: []string{"https://s3.example/a?partNumber=1"}, PartSize: agentv1.MinPartSize, MaxBytes: 1 << 30}
+			start := time.Now()
+			if _, err := m.Start(t.Context(), agentv1.BackupRequest{ID: "a", Upload: up}); err != nil {
+				t.Fatal(err)
+			}
+			op := wait(m, "a")
+			if !stalled || time.Since(start) != m.LiveTimeout || op.Phase != agentv1.PhaseFailed || !strings.Contains(op.Message, "live backup timed out") || m.Running() {
+				t.Fatalf("after %s: %+v", time.Since(start), op)
+			}
+			want := "save-off,save-all flush"
+			if !alreadyOff {
+				want += ",save-on"
+			}
+			if commands, off := con.state(); commands != want || off != alreadyOff {
+				t.Errorf("commands %s, saving off %t", commands, off)
+			}
+			if alreadyOff && len(pauses) != 0 || !alreadyOff && (len(pauses) != 1 || pauses[0] != m.LiveTimeout) {
+				t.Errorf("already off %t: pauses %v", alreadyOff, pauses)
+			}
+		}
+	})
+}
+
 func TestBackupConflictAndRepeat(t *testing.T) {
 	t.Setenv("QUMINE_BACKUP_ORIGIN", "https://s3.example")
 	// In a bubble, a pause that ignores the slot fails as a deadlock instead

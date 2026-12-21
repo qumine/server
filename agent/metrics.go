@@ -114,12 +114,15 @@ func (m serverMetrics) Collect(ch chan<- prometheus.Metric) {
 type backupMetrics struct {
 	count    *prometheus.CounterVec
 	duration prometheus.Histogram
+	pause    prometheus.Histogram
 }
 
 func newBackupMetrics() backupMetrics {
+	buckets := []float64{1, 5, 15, 30, 60, 120, 300, 600, 1800, 3600}
 	m := backupMetrics{
 		count:    prometheus.NewCounterVec(prometheus.CounterOpts{Name: "qumine_server_backups_total", Help: "Completed live backups by outcome."}, []string{"result"}),
-		duration: prometheus.NewHistogram(prometheus.HistogramOpts{Name: "qumine_server_backup_duration_seconds", Help: "Time to finish live backups including failed attempts.", Buckets: []float64{1, 5, 15, 30, 60, 120, 300, 600, 1800, 3600}}),
+		duration: prometheus.NewHistogram(prometheus.HistogramOpts{Name: "qumine_server_backup_duration_seconds", Help: "Time to finish live backups including failed attempts.", Buckets: buckets}),
+		pause:    prometheus.NewHistogram(prometheus.HistogramOpts{Name: "qumine_server_backup_save_pause_seconds", Help: "Time from attempting save-off through save-on cleanup for live backups that owe save-on.", Buckets: buckets}),
 	}
 	// Start at zero so rate() can see the first completion.
 	m.count.WithLabelValues("success")

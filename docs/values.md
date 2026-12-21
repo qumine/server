@@ -98,6 +98,7 @@ For Java only, optional `jvm.systemProperties` takes a list of string name/value
 | `geyser.checksum` | string | `""` | Required with the URL. Use `sha256:` and 64 lowercase hex digits. |
 | `geyser.advertiseAddress` | string | `""` | Numeric public IP for direct LoadBalancer cross-play. Leave empty behind Gateway. |
 | `agentTokenSecret` | string | `""` | Existing [management Secret](operations.md#enable-the-management-api) with key token |
+| `liveBackupTimeoutSeconds` | integer | `1800` | [Live backup](backups.md#live-backup) deadline in seconds before save cleanup, from 1 to 2147483647. |
 | `backupOrigin` | string | `""` | [Live upload origin](backups.md#live-backup), e.g. https://bucket.example.org without a trailing slash. Empty disables standalone live uploads. |
 | `metrics.port` | integer | `9090` | Private [metrics](monitoring.md) listener. Choose a free port 1024–65535 excluding 8080, 19132 and 25565, or 0 to disable. |
 | `logging.format` | string | `"json"` | json or text |
