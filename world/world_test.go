@@ -268,10 +268,34 @@ func TestWorldFormatBoundary(t *testing.T) {
 				t.Fatalf("Inspect = %+v, %v", info, err)
 			}
 			for _, sw := range []runtimev1.SoftwareType{runtimev1.SoftwareVanilla, runtimev1.SoftwarePumpkin, runtimev1.SoftwareBedrock} {
+				if err := CheckPolicy(dir, sw, runtimev1.WorldPolicyRequireExisting); (err == nil) != (sw == tc.allowed) {
+					t.Errorf("RequireExisting with %s: %v", sw, err)
+				}
+				if err := CheckPolicy(dir, sw, runtimev1.WorldPolicyRequireNew); err == nil {
+					t.Errorf("RequireNew accepted saved world for %s", sw)
+				}
 				if err := CheckFormat(root, sw); (err == nil) != (sw == tc.allowed) {
 					t.Errorf("opening with %s: %v", sw, err)
 				}
 			}
 		})
+	}
+}
+
+func TestMisplacedWorld(t *testing.T) {
+	for _, file := range []string{"level.dat", "survival/level.dat", "MyServer/world/level.dat", "worlds/Bedrock level/level.dat"} {
+		dir := t.TempDir()
+		write(t, dir, map[string]string{file: "saved"})
+		for _, policy := range []runtimev1.WorldPolicy{runtimev1.WorldPolicyRequireNew, runtimev1.WorldPolicyRequireExisting} {
+			if err := CheckPolicy(dir, runtimev1.SoftwarePaper, policy); err == nil || !strings.Contains(err.Error(), file) || !strings.Contains(err.Error(), "world/level.dat") {
+				t.Errorf("%s, %s: %v", file, policy, err)
+			}
+		}
+		if err := CheckPolicy(dir, runtimev1.SoftwarePaper, runtimev1.WorldPolicyAuto); err != nil {
+			t.Fatal(err)
+		}
+		if b, err := os.ReadFile(filepath.Join(dir, file)); err != nil || string(b) != "saved" {
+			t.Fatalf("misplaced world changed: %q %v", b, err)
+		}
 	}
 }

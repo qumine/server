@@ -42,6 +42,8 @@ buildSHA256: ""
 # Optional output of qumine-agent check --prepare-runtime, as a map.
 # Pins the installation across restarts even if it is outside versions.json.
 runtimeLock: null
+# Auto, RequireExisting or RequireNew. Change RequireNew after the first boot.
+worldPolicy: Auto
 # Applied only when creating a world. Quote seed and generatorSettings.
 newWorld: null
 game:

@@ -11,6 +11,7 @@ Changes are grouped by release, newest first. Upgrade notes call out steps for e
 - [Live backups](docs/backups.md#live-backup) now time out after 30 minutes by default. Adjust `--live-backup-timeout` or Helm’s `liveBackupTimeoutSeconds` for large worlds. The agent measures save pauses and warns if saving cannot be confirmed. Existing worlds need no migration.
 - [Geyser Standalone](docs/helm.md#bedrock-players-on-java) accepts paired Helm release and SHA-256 pins and explicit online or Floodgate authentication. Automatic detection remains the default. The sidecar now inherits `downloadProxy`. Upgrade the mirror for the bundled pin or set `downloadMirrors.Geyser: ""` before restarting. Existing worlds need no migration.
 - [Game ping metrics](docs/monitoring.md#check-a-server) report the last success and consecutive failures. After first readiness, the agent can [request a graceful stop](docs/helm.md#startup-and-shutdown) during a prolonged outage. This is disabled by default. Existing worlds restart without migration.
+- The agent and standalone chart can [require a saved world or a fresh start](docs/helm.md#world-policy) before writing to a volume. The default `Auto` preserves existing behavior. Switch `RequireNew` to `RequireExisting` after first boot.
 
 ## 0.2.0 · 2026-12-21
 

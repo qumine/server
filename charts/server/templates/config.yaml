@@ -15,6 +15,10 @@
 {{- fail "jvm.heapPercentage must be auto or an integer from 25 to 90" }}
 {{- end }}
 {{- $server := dict "eulaAccepted" true "software" $software "game" .Values.game "jvm" $jvm "timeZone" .Values.timeZone "proxyProtocol" "None" "properties" .Values.properties "addons" .Values.addons }}
+{{- if not (has .Values.worldPolicy (list "Auto" "RequireExisting" "RequireNew")) }}
+{{- fail "worldPolicy must be Auto, RequireExisting or RequireNew" }}
+{{- end }}
+{{- if ne .Values.worldPolicy "Auto" }}{{- $_ := set $server "worldPolicy" .Values.worldPolicy }}{{ end }}
 {{- $runtime := deepCopy $software }}
 {{- $pin := index (.Files.Get "versions.json" | fromJson) (printf "%s:%s" (lower .Values.software) (toString .Values.version)) }}
 {{- $native := has .Values.software (list "Bedrock" "Pumpkin") }}

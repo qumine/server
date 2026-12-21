@@ -19,6 +19,7 @@ Choose a topic below. For a first installation, choose [Docker Compose](compose.
 
 - [Generate Helm content pins](customize.md#pin-a-content-file)
 
+- [World policy for new and restored saves](helm.md#world-policy)
 - [New worlds](helm.md#new-worlds) and [plugin configuration and ports](helm.md#plugin-configuration-and-ports)
 
 - <a id="commands"></a>[Commands](runtime.md#commands)
