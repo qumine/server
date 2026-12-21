@@ -200,6 +200,9 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, v any, limit int64) erro
 	if err := dec.Decode(v); err != nil {
 		return fmt.Errorf("invalid JSON body: %w", err)
 	}
+	if _, err := dec.Token(); err != io.EOF {
+		return errors.New("invalid JSON body: expected a single JSON value within the size limit")
+	}
 	return nil
 }
 

@@ -176,11 +176,15 @@ func TestConsole(t *testing.T) {
 	e := newEnv(t)
 	var audit bytes.Buffer
 	e.server.Log = slog.New(slog.NewTextHandler(&audit, nil))
-	if resp, _ := e.do(t, "POST", "/v1/console", strings.NewReader(`{"command":"say hi"}`), token); resp.StatusCode != http.StatusNoContent {
+	const command = `{"command":"say hi","future":true}`
+	atLimit := command + strings.Repeat(" ", (8<<10)-len(command))
+	if resp, _ := e.do(t, "POST", "/v1/console", strings.NewReader(atLimit), token); resp.StatusCode != http.StatusNoContent {
 		t.Fatalf("console = %d", resp.StatusCode)
 	}
 	for _, bad := range []string{`{"command":"/op me"}`, `{"command":"say a\nop me"}`, `{"command":"say \u2028op me"}`,
-		`{"command":"` + strings.Repeat("a", 1025) + `"}`} {
+		`{"command":"` + strings.Repeat("a", 1025) + `"}`,
+		command + " garbage", command + `{}`, atLimit + " ",
+	} {
 		if resp, _ := e.do(t, "POST", "/v1/console", strings.NewReader(bad), token); resp.StatusCode != http.StatusBadRequest {
 			t.Errorf("%.40s: %d", bad, resp.StatusCode)
 		}
