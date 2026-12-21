@@ -584,13 +584,16 @@ func checkRestart(t *testing.T, pin dist.Release, image, dir, data string) {
         "jvm":{"heapPercentage":70,"garbageCollector":"G1"},"timeZone":"UTC","proxyProtocol":"None"}}`,
 		sw, pin.Version, pin.DataVersion, pin.LoaderVersion, sw, pin.Version)
 	var packs *tlsServer
-	boots := 2
+	boots := []string{"fresh", "cached"}
+	if os.Getenv("SMOKE_DAMAGE_CACHE") == "true" {
+		boots = append(boots, "damaged")
+	}
 	if pin.Software == dist.Bedrock {
 		packs = newTLSServer(t)
 		pack := bedrockAddon(t)
 		packs.put("/pair.mcaddon", pack)
 		cfg = strings.Replace(cfg, `"game":`, fmt.Sprintf(`"bedrockPacks":[{"url":%q,"checksum":"sha256:%x"}],"game":`, packs.url+"/pair.mcaddon", sha256.Sum256(pack)), 1)
-		boots = 3
+		boots = append(boots, "restored")
 	}
 	for file, body := range map[string]string{"config/config.json": cfg, "access/access.json": "{}", "agent/token": token} {
 		path := filepath.Join(dir, file)
@@ -599,15 +602,19 @@ func checkRestart(t *testing.T, pin dist.Release, image, dir, data string) {
 			t.Fatal(err)
 		}
 	}
-	for i := range boots {
+	for i, boot := range boots {
 		var opts []string
 		if packs != nil {
 			opts = append(opts, "-v", packs.ca+":/etc/qumine-test/ca.pem:ro", "-e", "SSL_CERT_FILE=/etc/qumine-test/ca.pem", "-p", "127.0.0.1::19132/tcp", "-p", "127.0.0.1::19132/udp")
 		}
-		if i == 1 {
+		switch boot {
+		case "cached":
 			opts = append(opts, "-e", "QUMINE_DOWNLOAD_PROXY=http://127.0.0.1:1")
-		}
-		if i == 2 {
+		case "damaged":
+			if err := os.Truncate(filepath.Join(data, "cache", "qumine-runtime"), 0); err != nil {
+				t.Fatal(err)
+			}
+		case "restored":
 			data = restoreOffline(t, data)
 		}
 		level := filepath.Join(data, "world")
@@ -628,13 +635,20 @@ func checkRestart(t *testing.T, pin dist.Release, image, dir, data string) {
 			t.Fatalf("status after boot %d: %d %s", i+1, code, body)
 		}
 		ins := status.Installation
-		t.Logf("boot %d: %+v", i+1, *ins)
-		if i == 1 {
+		t.Logf("%s boot: %+v", boot, *ins)
+		switch boot {
+		case "cached":
 			if ins.Cache != "verified" || ins.Source != "cache" || ins.DownloadBytes != 0 || ins.Downloads != 0 {
 				t.Error("warm startup did not use the cache")
 			}
-		} else if ins.Downloads == 0 || ins.DownloadBytes == 0 || ins.Cache != "empty" {
-			t.Error("expected fresh runtime downloads")
+		default:
+			want := "empty"
+			if boot == "damaged" {
+				want = "mismatch"
+			}
+			if ins.Downloads == 0 || ins.DownloadBytes == 0 || ins.Cache != want {
+				t.Errorf("%s boot: expected cache %s and fresh runtime downloads", boot, want)
+			}
 		}
 		if packs != nil {
 			addr := docker(t, "port", srv.name, "19132/tcp")
