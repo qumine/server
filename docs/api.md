@@ -2,7 +2,9 @@
 
 Use the private Pod port 8080. [Set up the token, tunnel and agent shell helper](operations.md#enable-the-management-api) before trying these examples. Only health and readiness on this port allow unauthenticated requests. Send `Authorization: Bearer TOKEN` on every other request. Missing or invalid credentials return 401. The default token file is `/etc/qumine/agent/token`. The agent reloads it every five seconds.
 
-Use JSON for request bodies except file uploads. Most handler errors return JSON such as `{"message":"unknown backup"}`. Expect 400 for invalid input, 409 for unavailable operations or conflicts and 500 for internal failures. A successful console write confirms submission only. Inspect the logs for the game's response.
+Except for file uploads, send one JSON document per request. The agent ignores unknown fields and accepts surrounding whitespace. Extra documents, trailing garbage and oversized bodies return 400 before the agent acts. Whitespace counts toward the size limit.
+
+Most handler errors return JSON such as `{"message":"unknown backup"}`. Expect 400 for invalid input, 409 for unavailable operations or conflicts and 500 for internal failures. A successful console write confirms submission only. Inspect the logs for the game's response.
 
 ## HTTP API
 

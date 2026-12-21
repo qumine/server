@@ -4,6 +4,8 @@ Changes are grouped by release, newest first. Upgrade notes call out steps for e
 
 ## Unreleased
 
+- The [management API](docs/api.md) now rejects extra JSON documents, trailing garbage and oversized bodies before running a console command, starting a backup or changing save state.
+
 ## 0.2.0 · 2026-12-21
 
 - [Upgrade checks](docs/runtime.md#check-an-upgrade) report planned modpack changes, preserved edits, download and staging estimates, saved Java data versions and advisory Fabric diagnostics. Existing worlds restart as before.
