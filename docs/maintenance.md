@@ -75,9 +75,11 @@ The workflow runs the catalog builder for Linux amd64 and arm64 with BuildKit SB
 
 Run the [public verification steps](releases.md#verify-delivery) and test registry access from a clean client.
 
-If a step failed after publishing an artifact, inspect the registry and release first. Reuse an already built chart when retrying its upload. For a change to the released contents, use a new version and leave previous tags and digests intact.
+Before the first image push, the workflow checks that all six versioned runtime tags are unused. If an upload stops before draft creation, the workflow cannot resume a partial image build. An existing tag or an inconclusive registry check stops the build. Inspect GHCR before retrying and use a new version if any images were published.
 
-For draft 491730508 only, review the recovery commit and run **Recover v0.2.0** manually on `main`. It rechecks the signed tag, original attestations and catalog, then assigns the missing chart tag to the existing manifest. It compares the pulled archive before attesting the manifest, promoting the default runtime and publishing the draft. An unexpected chart tag or stable channel stops recovery. Inspect both channels before retrying. After publication, follow the [v0.2.0 verification steps](releases.md) and check the configured announcement.
+If publication stops after the draft upload, inspect the draft and registry, then rerun **Release** on the same signed tag with the same approved commit. The workflow verifies the attested checksums, compares the six live indexes with the draft and resumes attestations without rebuilding the images or chart. It retries temporary Helm failures and reuses an existing chart only after checking its manifest and downloading the exact archive.
+
+Stop and investigate incomplete drafts, digest conflicts or a release that is already public. For changed contents, use a new version and leave previous tags and digests intact. The [v0.2.0 verification steps](releases.md) explain that release’s separate chart provenance.
 
 ## Discord announcements
 
