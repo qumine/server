@@ -1,0 +1,46 @@
+name: qumine-paper
+
+services:
+  paper:
+    image: ghcr.io/qumine/server:java25-v0.1.0
+    command: ["run", "-listen-address=127.0.0.1:8080"]
+    mem_limit: 2g
+    stop_grace_period: 2m
+    ports:
+      - "127.0.0.1:25565:25565/tcp"
+    volumes:
+      - world:/data
+    configs:
+      - source: runtime
+        target: /etc/qumine/config/config.json
+    healthcheck:
+      test:
+        - CMD
+        - bash
+        - -ec
+        - |
+          exec 3<>/dev/tcp/127.0.0.1/8080
+          printf 'GET /readyz HTTP/1.0\r\n\r\n' >&3
+          head -n 1 <&3 | grep -q "^HTTP/1[.][01] 200 "
+      interval: 10s
+      timeout: 5s
+      start_period: 10m
+      retries: 6
+
+volumes:
+  world:
+
+configs:
+  runtime:
+    content: |
+      {
+        "runtime": {"type": "Paper", "version": "26.3", "dataVersion": 5023},
+        "server": {
+          "eulaAccepted": ${ACCEPT_MINECRAFT_EULA:-false},
+          "software": {"type": "Paper", "version": "26.3"},
+          "game": {"maxPlayers": 20, "motd": "A QuMine server"},
+          "jvm": {"garbageCollector": "G1", "heapPercentage": 75},
+          "timeZone": "UTC",
+          "proxyProtocol": "None"
+        }
+      }

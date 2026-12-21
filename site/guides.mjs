@@ -6,6 +6,7 @@ import { docSlug } from './url.mjs';
 const repo = 'https://github.com/qumine/server';
 const pages = {
   'docs/quickstart.md': ['quickstart', 'Your first server', 'Install Paper with Helm, join your Minecraft world locally and remove the release safely.'],
+  'docs/compose.md': ['compose', 'Docker Compose', 'Start Paper locally with Docker Compose, join the game and verify that the world survives a restart.'],
   'docs/helm.md': ['helm', 'Install with Helm', 'Select a runtime, install server packs and connect Bedrock players with Geyser.'],
   'docs/compatibility.md': ['compatibility', 'Versions and upgrades', 'Check game and loader compatibility, preview an upgrade and lock a verified installation.'],
   'docs/customize.md': ['customize', 'Settings and addons', 'Apply Paper settings and verified plugin or mod downloads to an existing release.'],
@@ -33,7 +34,7 @@ const pages = {
 };
 
 export const sections = [
-  { label: 'Guides', items: ['quickstart', 'helm', 'compatibility', 'customize', 'bedrock', 'voice'] },
+  { label: 'Guides', items: ['quickstart', 'compose', 'helm', 'compatibility', 'customize', 'bedrock', 'voice'] },
   { label: 'Operations', items: ['operations', 'worlds', 'backups', 'monitoring', 'troubleshooting', 'mirror'] },
   { label: 'Reference', items: ['reference', 'values', 'runtime', 'content', 'images', 'api', 'status', 'jobs'] },
   { label: 'Project', items: ['changelog', 'releases', 'security', 'contributing', 'ci'] },

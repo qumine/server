@@ -2,6 +2,8 @@
 
 Run one persistent Minecraft server with a StatefulSet and a Service. No QuMine CRDs, operator, gateway or Kubernetes credentials are needed inside the server Pod.
 
+For a local Docker host, see [Start Paper with Docker Compose](compose.md).
+
 ## Install
 
 This chart requires Kubernetes 1.35 or later. We test it on 1.35, 1.36 and 1.37.
