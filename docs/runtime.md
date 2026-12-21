@@ -36,7 +36,7 @@ The requested `server.software` contains `type` and `version`, plus any exact bu
     "eulaAccepted": false,
     "software": {"type": "Paper", "version": "26.3"},
     "game": {"maxPlayers": 20, "motd": "A QuMine server"},
-    "jvm": {"garbageCollector": "G1", "heapPercentage": 75},
+    "jvm": {"garbageCollector": "G1", "heapPercentage": 75, "adaptiveHeap": true},
     "timeZone": "UTC",
     "proxyProtocol": "None",
     "properties": [],
@@ -126,7 +126,23 @@ Live operator changes require a verified name and UUID. If a live grant would ex
 
 Java 8 and 11 images require G1. At each launch the agent reads the Java major version from the prepared `runtime.json` and the container's hard limits from cgroup v2 or v1. Changes take effect on the next start.
 
-**Heap.** `jvm.heapPercentage` sets `-XX:MaxRAMPercentage` (25–90, default 75). With a known memory limit, the initial heap targets the smallest of the configured maximum, half the container limit and 1 GiB. HotSpot can round to region boundaries. Skipping `AlwaysPreTouch` avoids touching every heap page at startup. Some allocation work can move to later ticks as the heap grows.
+**Maximum heap.** With the chart default `jvm.heapPercentage: auto`, the agent sets `-XX:MaxRAMPercentage` from the hard memory limit at launch. Small servers leave a larger share for the agent and JVM memory outside the heap. Between the limits below, the percentage changes linearly.
+
+| Container limit | Heap percentage | Maximum heap target |
+| --- | ---: | ---: |
+| 2 GiB or less | 65% | 1.30 GiB at 2 GiB |
+| 3 GiB | 75% | 2.25 GiB |
+| 4 GiB | 78% | 3.12 GiB |
+| 6 GiB | 82% | 4.92 GiB |
+| 8 GiB | 85% | 6.80 GiB |
+| 12 GiB | 88% | 10.56 GiB |
+| 16–32 GiB | 90% | 14.40–28.80 GiB |
+
+Above 32 GiB the target is the larger of 28.8 GiB and 75% of the limit. This avoids moving G1 past the compressed object reference range earlier than the previous default. For workloads with heavy native allocations, set a lower fixed percentage and check [container and heap metrics](monitoring.md#reading-the-metrics).
+
+**Runtime JSON.** The chart translates `auto` to `server.jvm.adaptiveHeap: true` with a required numeric `heapPercentage` of 75. Older agents ignore the new field. They and agents without a readable limit use the numeric percentage. Without `adaptiveHeap`, the numeric percentage stays fixed, including an explicit 75. Direct JSON writers should always supply an integer from 25 to 90 for `heapPercentage`.
+
+**Initial heap.** With a known memory limit, the initial heap targets the smallest of the maximum heap, half the container limit and 1 GiB. HotSpot can round to region boundaries. Skipping `AlwaysPreTouch` avoids touching every heap page at startup. Some allocation work can move to later ticks as the heap grows.
 
 **Processors.** The agent rounds a finite CPU quota up to whole processors and caps it at the CPUs available to the process. It passes this count as [`-XX:ActiveProcessorCount`](https://docs.oracle.com/en/java/javase/25/docs/specs/man/java.html) for thread pool sizing. CPU requests do not cap the JVM. Without a readable quota, HotSpot detects the processor count itself. Without a readable memory limit, HotSpot chooses the initial heap. Set a memory limit in production so the heap percentage applies to the intended budget.
 

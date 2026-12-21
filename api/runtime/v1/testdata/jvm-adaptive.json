@@ -1,0 +1,5 @@
+{
+  "garbageCollector": "G1",
+  "heapPercentage": 75,
+  "adaptiveHeap": true
+}
