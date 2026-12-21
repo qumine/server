@@ -1,5 +1,7 @@
 // Check the generated HTML, including links from Starlight navigation and
 // rewritten repository Markdown. External sites stay out of the build.
+import assert from 'node:assert/strict';
+import { parse as parseYaml } from 'yaml';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { parse } from 'parse5';
 import { site } from './url.mjs';
@@ -48,3 +50,21 @@ for (const [page, href] of links) {
 }
 if (missing.size) throw new Error('Broken local links\n' + [...missing].join('\n'));
 console.log('Checked links and anchors in ' + anchors.size + ' pages.');
+
+// Compare typed defaults in the GitHub-readable table with every chart leaf.
+function defaults(map, prefix = '') {
+  return Object.entries(map).flatMap(([key, value]) => {
+    const path = prefix + key;
+    if (value && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).length) {
+      return defaults(value, path + '.');
+    }
+    return [path + '=' + JSON.stringify(value)];
+  });
+}
+const values = readFileSync('../docs/values.md', 'utf8');
+const rows = [...values.matchAll(/^\| `([\w.]+)` \| [^|]+ \| `([^`]+)` \|/gm)];
+assert.deepEqual(
+  rows.map(([, key, value]) => key + '=' + value).sort(),
+  defaults(parseYaml(readFileSync('../charts/server/values.yaml', 'utf8'))).sort(),
+  'Update docs/values.md to match the chart defaults'
+);

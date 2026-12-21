@@ -6,13 +6,13 @@ Run one persistent Minecraft server with a StatefulSet and a Service. No QuMine 
 
 This chart requires Kubernetes 1.35 or later. We test it on 1.35, 1.36 and 1.37.
 
-The [quickstart](quickstart.md) starts Paper and shows how to join it. The chart requires a storage provisioner or an existing claim. Review the [Minecraft EULA](https://aka.ms/MinecraftEULA) and set `eulaAccepted=true` only if you agree.
+The [quickstart](quickstart.md) uses the latest stable OCI chart, starts Paper and shows how to join it. The chart requires a storage provisioner or an existing claim. Review the [Minecraft EULA](https://aka.ms/MinecraftEULA) and set `eulaAccepted=true` only if you agree.
 
-The runtime includes [game measurements](reference.md#game-measurements) without a chart setting or extra container. Use the authenticated status API for player counts, available names, TPS and supported tick durations.
+The runtime includes [game measurements](status.md#game-measurements) without a chart setting or extra container. Use the authenticated status API for player counts, available names, TPS and supported tick durations.
 
-The standalone chart preserves existing dimensions at startup. Terrain regeneration is an explicit [restore job option](reference.md#regenerating-terrain-during-a-restore).
+The standalone chart preserves existing dimensions at startup. Terrain regeneration is an explicit [restore job option](jobs.md#regenerating-terrain-during-a-restore).
 
-The [runtime images](reference.md#images) include Bash and BusyBox. For the quickstart server, open a shell with `kubectl -n games exec -it survival-server-0 -- sh` or copy a log with `kubectl -n games cp survival-server-0:/data/logs/latest.log ./latest.log`.
+The [Wolfi runtime images](images.md#images) include Bash and BusyBox. For the quickstart server, open a shell with `kubectl -n games exec -it survival-server-0 -- sh` or copy a log with `kubectl -n games cp survival-server-0:/data/logs/latest.log ./latest.log`.
 
 ## Software and versions
 
@@ -48,7 +48,7 @@ helm install fabric-world \
   --set eulaAccepted=true --wait --timeout 12m
 ```
 
-The first start downloads the pinned game and prepares its dependencies. The agent checks the complete installation against a SHA-256 digest on every boot. A matching cache in `/data/cache/qumine-runtime` skips downloads and installers. A changed pin, a damaged cache or a freshly restored world requires a new download. Backups omit the cache. Allow temporary space in `/tmp` for installation and extraction.
+For bundled selections the first start downloads the pinned game and prepares its dependencies. The agent checks the complete installation against a SHA-256 digest on every boot. A matching cache in `/data/cache/qumine-runtime` skips downloads and installers. A changed pin, a damaged cache or a freshly restored world requires a new download. Backups omit the cache. Allow temporary space in `/tmp` for installation and extraction.
 
 ### Other Java versions
 
@@ -80,17 +80,17 @@ helm upgrade --install modded oci://ghcr.io/qumine/charts/qumine-server \
   --set eulaAccepted=true --wait --timeout 15m
 ```
 
-- **Install.** The agent validates the archive and game selection before it starts Minecraft. Exclusions are [path patterns](reference.md#the-modpack) relative to `/data`. The config is visible in a ConfigMap. Use URLs without private credentials.
+- **Install.** The agent validates the archive and game selection before it starts Minecraft. Exclusions are [path patterns](content.md#the-modpack) relative to `/data`. The config is visible in a ConfigMap. Use URLs without private credentials.
 - **Update.** Back up the world, change the URL and checksum, then repeat the command. For a changed configuration or image using packs, custom builds or unlisted versions, Helm runs a pre-upgrade Job with the candidate config and no world volume. If it fails, inspect `kubectl -n games logs job/modded-check`. The running release keeps its configuration. The check needs Helm hooks and access to the selected image and pack sources. A plain YAML renderer can skip Helm hooks.
 - **Remove.** Set `modpack: null` and repeat the command. The agent removes unchanged managed files. It keeps edited overrides and refuses to overwrite a conflicting mod. Removing mods can damage an existing world when the game saves it.
 
-The Job checks compatibility and file availability. The server repeats validation at startup and checks the actual world, file conflicts, space and full hashes. A Helm rollback cannot undo changes to a saved world. Restore the matching data backup and values together if necessary. See [check an upgrade](reference.md#check-an-upgrade) for an optional read-only volume check.
+The Job checks compatibility and file availability. The server repeats validation at startup and checks the actual world, file conflicts, space and full hashes. A Helm rollback cannot undo changes to a saved world. Restore the matching data backup and values together if necessary. See [check an upgrade](runtime.md#check-an-upgrade) for an optional read-only volume check.
 
 ### Bring your own server ZIP
 
 Use a self-contained Java **server pack** such as the Server Files download attached to a CurseForge release. Open the ZIP first. It must already contain JARs under `mods/`, either at the root or inside one enclosing folder. A single inner server ZIP with an optional text or Markdown README also works. Use the outer filename and checksum. A CurseForge client export or a pack that needs an installer to download the mods will fail the check. QuMine does not run the supplied launch scripts or contact CurseForge to resolve files. No API key is needed.
 
-Choose the exact Minecraft version, loader family and `loaderVersion` from the pack author. If the ZIP contains a ServerPackCreator manifest, the agent checks these settings against it. Back up an existing world before changing mods. Check that the [pack destination directories](reference.md#pack-destinations) are real directories. Calculate the checksum over the **entire ZIP**.
+Choose the exact Minecraft version, loader family and `loaderVersion` from the pack author. If the ZIP contains a ServerPackCreator manifest, the agent checks these settings against it. Back up an existing world before changing mods. Check that the [pack destination directories](content.md#pack-destinations) are real directories. Calculate the checksum over the **entire ZIP**.
 
 ```sh
 shasum -a 256 server.zip
@@ -112,7 +112,7 @@ packImport:
 
 For a ZIP hosted on your own HTTPS server, replace `file` with `url: https://example.org/server.zip` and omit `packImport`. Use a direct file URL without credentials. Both sources support the same `modpack.exclude` path patterns as Modrinth.
 
-Use the [quickstart installation steps](quickstart.md#install-the-chart) with these values. The agent installs the [supported server directories](reference.md#server-zip-files), prepares the loader and launches Minecraft. Check the pack author's memory and world-generation settings separately. Root files such as `server.properties` and JVM arguments are ignored.
+Use the [quickstart installation steps](quickstart.md#install-the-chart) with these values. The agent installs the [supported server directories](content.md#server-zip-files), prepares the loader and launches Minecraft. Check the pack author's memory and world-generation settings separately. Root files such as `server.properties` and JVM arguments are ignored.
 
 To update, supply a new ZIP and checksum together. Keep the previous ZIP and a matching world backup. An unchanged restart reuses installed files. A missing mod may require the original ZIP after a restore. To remove the pack, clear both `modpack` and `packImport.existingClaim`.
 
@@ -134,11 +134,15 @@ helm install bedrock-world \
 kubectl -n games get service bedrock-world-server
 ```
 
-If the server sits behind NAT, set `properties` with `name: server-public-ip` and the reachable load balancer IP as the value. The standalone chart cannot discover an IP allocated after installation. Use `bedrockPacks` to activate resource and behavior packs. See [Bedrock setup and the two-client acceptance test](bedrock.md) before opening the server to players.
+If the server sits behind NAT, set `properties` with `name: server-public-ip` and the reachable load balancer IP as the value. The standalone chart cannot discover an IP allocated after installation. Use `bedrockPacks` to activate resource and behavior packs. See [Bedrock setup and join checks](bedrock.md) before opening the server to players.
+
+#### Start Pumpkin
+
+Save the [picker](https://server.qumine.io/#software) output for Pumpkin 26.4 as `world.yaml`. Follow the [OCI install](quickstart.md#from-a-published-release) with a new claim. Use the [Java tunnel](quickstart.md#join-your-world) and a Java Edition 26.4 client. Confirm the world loads and you can reconnect. Leave Geyser disabled.
 
 ### Bedrock players on Java
 
-To bridge a compatible Java server, add the following values to a release using an image with `qumine-agent geyser`. The default chart uses ClusterIP. Publish the two 19132 ports through [QuMine Gateway](https://github.com/qumine/gateway/blob/main/docs/bedrock.md#java-cross-play). A direct mixed-protocol LoadBalancer needs its numeric public IP in `geyser.advertiseAddress`.
+For a new Java world use the [picker](https://server.qumine.io/#software) with cross-play selected or save this complete `world.yaml` and use the [install command](quickstart.md#from-a-published-release). On an existing compatible server keep its software and version and merge only the `geyser` fields. The default chart uses ClusterIP. Publish the two 19132 ports through [QuMine Gateway](https://gateway.qumine.io/docs/bedrock/#java-cross-play). For a direct mixed-protocol LoadBalancer reserve the public IP first. Set `service.type` to `LoadBalancer` and add `advertiseAddress` with that numeric IP under the existing `geyser` key.
 
 ```yaml
 software: Vanilla
@@ -150,6 +154,8 @@ geyser:
 Geyser Standalone runs as a second container in the same Pod and connects to Java over loopback. The launcher checks the pinned JAR against SHA-256 in its own scratch directory. Each Pod needs another 100m CPU and 512 MiB of requested memory. Use a Java 21+ image. The installed Java protocol must match Geyser or use a compatible version translator.
 
 Vanilla requires players to sign in with a Java account. On supported backends, supplying a pinned Floodgate addon named `geysermc-floodgate` (Plugin) or `mr-bwrnnfkb` (Mod) switches authentication to Floodgate using only that world's key. Remove any Geyser plugin or mod before enabling the sidecar. For native Bedrock leave the sidecar disabled.
+
+Join from Java first. From a Bedrock client add the public host on port 19132, sign in and check both players can see each other in the same world. If the card appears but the join stalls, check UDP and the advertised address.
 
 ### Download proxy
 
@@ -167,15 +173,15 @@ An entry overrides `downloadProxy` for both the server and its upgrade check. Em
 
 For a fleet, add `--set-string downloadProxy=https://cache.example.net/minecraft` to the install command. The agent fetches public runtime files through that base URL. Leave it empty for direct downloads. This setting excludes player lookups, customer addons, modpacks and backups.
 
-A request for `https://piston-data.mojang.com/v1/objects/<hash>/server.jar` becomes `https://cache.example.net/minecraft/piston-data.mojang.com/v1/objects/<hash>/server.jar`. Configure your cache to allow the expected upstream hosts and return the file bytes directly. QuMine checks the same digests and rejects redirects and corrupt responses. Use a URL without embedded credentials, query parameters or fragments. See [download behavior](reference.md#downloads-and-caching) for conventional `HTTPS_PROXY` support and for dependencies that Forge and NeoForge download separately.
+A request for `https://piston-data.mojang.com/v1/objects/<hash>/server.jar` becomes `https://cache.example.net/minecraft/piston-data.mojang.com/v1/objects/<hash>/server.jar`. Configure your cache to allow the expected upstream hosts and return the file bytes directly. QuMine checks the same digests and rejects redirects and corrupt responses. Use a URL without embedded credentials, query parameters or fragments. See [download behavior](images.md#downloads-and-caching) for conventional `HTTPS_PROXY` support and for dependencies that Forge and NeoForge download separately.
 
-[Installation diagnostics](reference.md#installation-diagnostics) distinguish a warm start, a missing or mismatched cache entry and a download through the mirror.
+[Installation diagnostics](status.md#installation-diagnostics) distinguish a warm start, a missing or mismatched cache entry and a download through the mirror.
 
 ## Configuration and data
 
 For Java runtimes the chart defaults to G1. HotSpot manages garbage collection using the available memory and CPUs. The default 4 GiB memory limit gives Java a 1 GiB initial heap target and a 3 GiB maximum. The remaining memory covers native allocations, thread stacks and the agent. Set `resources.limits.memory` to change the container budget and `jvm.heapPercentage` to change the heap's share.
 
-The default 500m CPU request affects scheduling. Set `resources.limits.cpu` if you need a hard CPU limit. For example, a limit of `1500m` lets Java size its thread pools for two processors if both are available. The kernel still enforces 1.5 CPUs. See [JVM sizing](reference.md#jvm-sizing) for the collector settings.
+The default 500m CPU request affects scheduling. Set `resources.limits.cpu` if you need a hard CPU limit. For example, a limit of `1500m` lets Java size its thread pools for two processors if both are available. The kernel still enforces 1.5 CPUs. See [JVM sizing](runtime.md#jvm-sizing) for the collector settings.
 
 - The chart writes the runtime and access JSON files. Use the values file for game settings, JVM settings, properties, addons and access. Changes to the generated config restart the Pod.
 - Supply an existing Secret with key `token` via `agentTokenSecret` if management access is needed. Without it the agent refuses authenticated operations. Neither Service publishes the management port.
@@ -184,7 +190,7 @@ The default 500m CPU request affects scheduling. Set `resources.limits.cpu` if y
 
 ## Choosing a release
 
-Helm selects the newest stable chart when you omit `--version`. The chart names the image built for that release, so a Pod restart keeps the same version. To repeat an installation, add `--version "$CHART_VERSION"` with the exact chart version. Review the changelog before upgrading an existing installation.
+Helm selects the newest stable chart when you omit `--version`. The chart names the image built for that release, so a Pod restart keeps the same version. To repeat an installation, first set `CHART_VERSION=0.1.1` (replace with the verified release), then add `--version "$CHART_VERSION"` with the exact chart version. Review the [changelog](../CHANGELOG.md) before upgrading an existing installation.
 
 The `latest` image alias follows the default Paper build. Use the chart's versioned images for saved worlds and other distributions. A different Minecraft version may change the world format.
 
@@ -192,4 +198,4 @@ The `latest` image alias follows the default Paper build. Use the chart's versio
 
 The quickstart uses the OCI chart and image from the same release. Public packages need no login. For private packages, [sign Helm in to ghcr.io](https://helm.sh/docs/topics/registries/) and ensure your cluster can pull the image separately. A Helm login applies to your workstation only.
 
-To use an existing pull Secret in the release namespace, add `--set 'imagePullSecrets[0].name=ghcr-pull'` to the install command. For custom images, set `image.repository` and `image.tag`. See [all values](../charts/server/values.yaml).
+To use an existing pull Secret in the release namespace, add `--set 'imagePullSecrets[0].name=ghcr-pull'` to the install command. For custom images, set `image.repository` and `image.tag`. See [all values](values.md).

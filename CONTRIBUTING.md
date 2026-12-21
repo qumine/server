@@ -24,7 +24,7 @@ git switch -c my-change
 go mod download
 ```
 
-See [runtime configuration](docs/reference.md#run), [loader compatibility](docs/reference.md#mods-and-modpacks) and [image smoke tests](docs/reference.md#tests).
+See [runtime configuration](docs/runtime.md#run), [loader compatibility](docs/content.md#mods-and-modpacks) and [image smoke tests](docs/development.md#tests).
 
 ## Test your changes
 
@@ -52,7 +52,7 @@ For a change to game configuration or startup, start with these packages.
 go test ./agent ./config ./setup ./addons ./modpack/...
 ```
 
-Use temporary directories and fake server processes for normal tests. Run `make fuzz FUZZTIME=30s` for parser changes. The [smoke suite](docs/reference.md#tests) is separate and requires suitable local images.
+Use temporary directories and fake server processes for normal tests. Run `make fuzz FUZZTIME=30s` for parser changes. The [smoke suite](docs/development.md#tests) is separate and requires suitable local images.
 
 Format changed Go files with `gofmt` and run the checks relevant to your change. CI runs the full suite. To reproduce all the local checks, use the commands below.
 
@@ -73,7 +73,7 @@ Use a temporary data directory. Keep customer worlds, real server configs and pr
 make server-image RUNTIME=java25 SERVER_IMAGE=qumine/server:dev
 ```
 
-The build creates `qumine/server:dev` without downloading Minecraft. See [the runtime table](docs/helm.md#software-and-versions) for other values of `RUNTIME`. To change an upstream build or loader, [refresh its pin](docs/releases.md#prepare-a-version). With kind, use `kind load docker-image qumine/server:dev`. With minikube, use `minikube image load qumine/server:dev`. Clusters that share your Docker image store can use the image directly.
+The build creates `qumine/server:dev` without downloading Minecraft. See [the runtime table](docs/helm.md#software-and-versions) for other values of `RUNTIME`. To change an upstream build or loader, [refresh its pin](docs/maintenance.md#prepare-a-version). With kind, use `kind load docker-image qumine/server:dev`. With minikube, use `minikube image load qumine/server:dev`. Clusters that share your Docker image store can use the image directly.
 
 Read the [Minecraft EULA](https://aka.ms/MinecraftEULA) first. Only run the install command if you accept it. Then [connect to the server](docs/quickstart.md#join-your-world).
 
@@ -117,4 +117,4 @@ Keep one behavior change per pull request. Link any related issue, explain the u
 
 Update [the reference](docs/reference.md) and [chart guide](docs/helm.md) when applicable. Add a short entry under [Unreleased](CHANGELOG.md#unreleased) for user-facing changes. Keep examples free of private data.
 
-CI runs race-enabled tests, formatting and packaging checks, dependency integrity checks and component-specific safeguards. Dependabot proposes dependency updates separately. [Release steps](docs/releases.md) are for maintainers.
+CI runs race-enabled tests, formatting and packaging checks, dependency integrity checks and component-specific safeguards. Dependabot proposes dependency updates separately. [Release steps](docs/maintenance.md) are for maintainers.

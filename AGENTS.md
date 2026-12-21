@@ -16,7 +16,7 @@ Read the [quickstart](docs/quickstart.md) and the nearest tests. Check `git stat
 | World archives and backup jobs | `archive/`, `world/`, `backup/` | `agent/`, `test/smoke/` |
 | Images and publishing | `dist/`, `cmd/fetch-server/`, `catalog/` | `cmd/catalog/`, Dockerfile, `charts/server/` |
 
-For content changes, start with [modpacks](modpack/), [Bedrock packs](bedrock/) and the [standalone chart](docs/helm.md). A check Job must work without a data claim. Keep the first start, cached restart and restored world paths covered. Follow the [Bedrock acceptance test](docs/bedrock.md#public-acceptance-test) before claiming public client support for a provider.
+For content changes, start with [modpacks](modpack/), [Bedrock packs](bedrock/) and the [standalone chart](docs/helm.md). A check Job must work without a data claim. Keep the first start, cached restart and restored world paths covered. Follow the [Bedrock acceptance test](docs/bedrock-testing.md#public-acceptance-test) before claiming public client support for a provider.
 
 ## Invariants
 
@@ -30,7 +30,7 @@ For content changes, start with [modpacks](modpack/), [Bedrock packs](bedrock/) 
 
 Use a temporary data directory. Keep customer worlds, real server configs and private download URLs out of fixtures. The catalog build pushes images. Use a disposable local registry for publishing tests. Keep secrets out of diffs, logs and reports. Use the [private reporting guidance](SECURITY.md) for sensitive findings.
 
-Regular development has no deployment step. Check the target before running a command that uses a live cluster, publishes an image or creates a Git tag. A version tag triggers a [read-only rehearsal](docs/releases.md). Publication requires a separate approval on the tag.
+Regular development has no deployment step. Check the target before running a command that uses a live cluster, publishes an image or creates a Git tag. A version tag triggers a [read-only rehearsal](docs/maintenance.md). Publication requires a separate approval on the tag.
 
 ## Verify the change
 
@@ -46,7 +46,7 @@ go test ./httpapi ./archive ./backup ./world
 go test ./api/... ./catalog ./dist
 ```
 
-Use temporary directories and fake server processes for normal tests. Run `make fuzz FUZZTIME=30s` for parser changes. The [smoke suite](docs/reference.md#tests) is separate and requires suitable local images.
+Use temporary directories and fake server processes for normal tests. Run `make fuzz FUZZTIME=30s` for parser changes. The [smoke suite](docs/development.md#tests) is separate and requires suitable local images.
 
 CI runs the full suite. To reproduce it locally use Go 1.27.5 or later, Make, Helm 3.8+ and [golangci-lint v2.16.0](https://github.com/golangci/golangci-lint/releases/tag/v2.16.0).
 

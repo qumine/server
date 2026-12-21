@@ -42,10 +42,26 @@ The standalone chart retains its generated claim when uninstalled. Reinstalling 
 
 For a standalone world, stop the server and use a snapshot or an independent copy supplied by your storage provider. Keep a copy outside the source volume. Prove that you can open it before you rely on it.
 
-The agent can also create a tar.zst archive using a pre-signed multipart upload. The [backup API](reference.md#http-api) describes the request and save sequence. Folia, native Bedrock and Pumpkin require a stopped-volume backup. The chart does not schedule backups for you.
+The agent can also create a tar.zst archive using a pre-signed multipart upload. The [backup API](api.md#http-api) describes the request and save sequence. Folia, native Bedrock and Pumpkin require a stopped-volume backup. The chart does not schedule backups for you.
 
 ## Restore to an empty claim
 
-For an archive restore, run the [agent job](reference.md#job) on an empty destination. Supply a verified checksum, a download URL and a size limit large enough for both the archive and its extracted contents. Protect the request as a secret. Keep the original volume untouched.
+For an archive restore, run the [agent job](jobs.md#job) on an empty destination. Supply a verified checksum, a download URL and a size limit large enough for both the archive and its extracted contents. Protect the request as a secret. Keep the original volume untouched.
 
 Check the result, inspect the world and start the restored copy with its original software. Join it and confirm player progress before moving the public address. Helm rollback alone does not undo changes to game files.
+
+Follow the [backup and restore walkthrough](backups.md) for Secret, Job and claim examples, including how to finish the multipart upload.
+
+## Permanently delete a world
+
+First [uninstall the release](quickstart.md#remove-the-example). The example claim remains usable after uninstall. Keep it for recovery unless you intend to discard this world.
+
+**Irreversible action.** Deleting the claim can destroy the backing volume. Inspect the claim, bound volume and storage reclaim policy. Verify an independent restore and confirm no other workload uses the volume. Never delete a shared namespace or an imported claim as part of routine cleanup.
+
+Only for the disposable quickstart claim after those checks, run the following separately.
+
+```sh
+kubectl -n games delete pvc data-survival-server-0
+```
+
+A Retain policy may leave the underlying storage allocated. Ask your storage administrator to confirm disposition.

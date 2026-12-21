@@ -3,7 +3,7 @@
 // Package smoke checks what only the real images can show: PID 1, the
 // read-only root, the real game's console, saves and PROXY handling, the
 // Jobs, and on modded Java servers the loader with a mod and a modpack.
-// See docs/reference.md for the required images and explicit EULA opt-in.
+// See docs/development.md for the required images and explicit EULA opt-in.
 package smoke
 
 import (
