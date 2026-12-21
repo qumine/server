@@ -243,7 +243,7 @@ Changing these settings rolls the Pod. The outgoing Pod uses its existing grace 
 
 ## Choosing a release
 
-Helm selects the newest stable chart when you omit `--version`. The chart names the image built for that release, so a Pod restart keeps the same version. To repeat an installation, first set `CHART_VERSION=0.1.1` (replace with the verified release), then add `--version "$CHART_VERSION"` with the exact chart version. Review the [changelog](../CHANGELOG.md) before upgrading an existing installation.
+Helm selects the newest stable chart when you omit `--version`. The chart names the image built for that release, so a Pod restart keeps the same version. To repeat an installation, first set `CHART_VERSION=0.2.0` (replace with the verified release), then add `--version "$CHART_VERSION"` with the exact chart version. Review the [changelog](../CHANGELOG.md) before upgrading an existing installation.
 
 The `latest` image alias follows the default Paper build. Use the chart's versioned images for saved worlds and other distributions. A different Minecraft version may change the world format.
 

@@ -4,10 +4,10 @@ Changes are grouped by release, newest first. Upgrade notes call out steps for e
 
 ## Unreleased
 
+## 0.2.0 · 2026-12-21
+
 - [Upgrade checks](docs/runtime.md#check-an-upgrade) report planned modpack changes, preserved edits, download and staging estimates, saved Java data versions and advisory Fabric diagnostics. Existing worlds restart as before.
-
 - Standalone Helm can [seed new worlds and configure Java plugins](docs/helm.md#new-worlds). Existing worlds keep their generation settings. Managed keys apply at each start. Extra TCP and UDP ports are opt-in on the player Service.
-
 - Standalone Helm upgrades now check individual addons even on pinned releases. Use [`check --data`](docs/runtime.md#check-an-upgrade) on a snapshot to catch file conflicts before restarting. The new Pod checksum can restart an existing server once on upgrade. Subsequent Java allowlist player and enabled changes apply live. Enforcement and operator changes still restart the Pod.
 - The standalone chart now defaults to [adaptive JVM heap sizing](docs/runtime.md#jvm-sizing). At the next start the agent uses the container limit to choose the maximum heap. Existing worlds need no migration. Numeric `jvm.heapPercentage` values stay fixed, including 75. Set `auto` to switch a reused value. Older images fall back to 75%.
 - The agent reports [filesystem capacity and available bytes](docs/monitoring.md#low-space-alerts), warns at 10% free and keeps the last complete directory scan after errors. Hard links count once.
