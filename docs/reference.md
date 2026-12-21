@@ -16,6 +16,8 @@ Choose a topic below. For a first installation, choose [Docker Compose](compose.
 
 ## Topic shortcuts
 
+- [Generate Helm content pins](customize.md#pin-a-content-file)
+
 - [New worlds](helm.md#new-worlds) and [plugin configuration and ports](helm.md#plugin-configuration-and-ports)
 
 - <a id="commands"></a>[Commands](runtime.md#commands)

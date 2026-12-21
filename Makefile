@@ -50,7 +50,7 @@ chart:
 	@if $(HELM) template test $(CHART) --kube-version 1.34.99 --set eulaAccepted=true >/dev/null 2>&1; then \
 		echo "chart accepted Kubernetes 1.34"; exit 1; \
 	fi
-	HELM="$(HELM)" go test ./config ./catalog -run '^Test(HelmConfig|ChartReleaseImages)$$' -count=1
+	HELM="$(HELM)" go test ./config ./catalog -run '^Test(HelmConfig|ChartReleaseImages|Pin)$$' -count=1
 	@out=$$($(TEMPLATE) --set eulaAccepted=true --set image.repository=local/test --set image.tag=dev --set 'imagePullSecrets[0].name=demo-pull') && \
 		echo "$$out" | grep -F 'image: "local/test:dev"' >/dev/null && echo "$$out" | grep -F 'name: demo-pull' >/dev/null
 	$(MAKE) package-chart

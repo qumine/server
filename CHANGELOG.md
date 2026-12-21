@@ -4,6 +4,7 @@ Changes are grouped by release, newest first. Upgrade notes call out steps for e
 
 ## Unreleased
 
+- [catalog pin](docs/customize.md#pin-a-content-file) generates checked Helm values for local Java packs and JARs or exact Modrinth versions. Existing worlds and runtime images are unchanged.
 - The [management API](docs/api.md) now rejects extra JSON documents, trailing garbage and oversized bodies before running a console command, starting a backup or changing save state.
 - [Verify a local backup](docs/backups.md#verify-a-local-backup) against a trusted digest and inspect the restored world in temporary storage without starting Minecraft.
 - [Game ping metrics](docs/monitoring.md#check-a-server) report the last success and consecutive failures. After first readiness, the agent can [request a graceful stop](docs/helm.md#startup-and-shutdown) during a prolonged outage. This is disabled by default. Existing worlds restart without migration.
