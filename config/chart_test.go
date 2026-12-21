@@ -21,8 +21,10 @@ func TestHelmConfig(t *testing.T) {
 	render := func(args ...string) ([]byte, error) {
 		return exec.Command(helm, append([]string{"template", "test", "../charts/server", "--kube-version", "1.35.0", "--show-only", "templates/config.yaml"}, args...)...).CombinedOutput()
 	}
-	if _, err := render(); err == nil {
-		t.Fatal("rendered without EULA acceptance")
+	for _, args := range [][]string{nil, {"--set", "eulaAccepted=false"}} {
+		if out, err := render(args...); err == nil || !bytes.Contains(out, []byte("set eulaAccepted=true")) {
+			t.Fatalf("expected EULA gate for %v: %v: %s", args, err, out)
+		}
 	}
 	t.Run("metrics stay off Services", func(t *testing.T) {
 		for chart, values := range map[string]string{"server": "eulaAccepted=true", "mirror": "image=local/mirror"} {
