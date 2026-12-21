@@ -124,6 +124,21 @@ jq '{sha256,sizeBytes}' operation.json
 
 Compare both size and SHA-256 with the agent's receipt. A multipart ETag is not an archive checksum. Investigate any mismatch. Keep the independently verified digest and object version securely. After an offline backup, [remove the Job and Secret](#cleanup-and-recovery) and restart the original only when the volume is free.
 
+## Verify a local backup
+
+From the Server source checkout, use Go to rehearse extraction before provisioning a claim. Keep the archive and trusted receipt outside the live data directory. Use the digest saved at backup time. Computing a new digest from the file under test would miss later damage.
+
+```sh
+go run ./cmd/verify-backup -checksum "sha256:$(jq -er '.sha256' operation.json)" \
+  -max-bytes 8589934592 verified.tar.zst
+```
+
+The positive byte limit applies separately to the archive and its expanded files. Choose a local `TMPDIR` away from live data with space for both. The command checks a private copy against the supplied SHA-256 or SHA-512 digest, extracts it, normalizes the world name and requires a nonempty regular `level.dat`. It removes its temporary directory on return and leaves the input in place.
+
+Success prints JSON with detected `world.softwareType` and Java `world.dataVersion` (zero when unknown or native). Optional `recordedPins` come from the writable software marker. Compare the recorded distribution, game version, loader and build with your saved deployment settings before reuse. These hints may be stale. A nonzero exit means verification failed.
+
+This local tool runs outside the server image. It never launches Minecraft or checks every chunk. Test playability on a separate restore. QuMine Operator handles managed storage, schedules and backup history.
+
 ## Restore a separate copy
 
 Choose an unused claim name. Save this as `restore-pvc.yaml` and run `kubectl -n games create -f restore-pvc.yaml`. Allow space for the download **and** expanded files at the same time. The example assumes a default StorageClass and a small world.
