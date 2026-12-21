@@ -60,6 +60,8 @@ On a standalone install, verified downloads are reused but unlisted selections c
 
 ### Modrinth modpacks
 
+Use [catalog pin](customize.md#pin-a-content-file) to generate values for a pack, server ZIP or JAR.
+
 Set `modpack` in your values file to install one `.mrpack` without the operator. Choose the pack's exact Minecraft version and loader family. Leave `loaderVersion` unset to let the agent use the pack's exact loader, even when it differs from the release default. An explicit `loaderVersion` must agree with the pack. See the [tested Fabric example](compatibility.md#modrinth-packs).
 
 Save this example as `world.yaml`. Replace the URL and digest with the actual file and checksum from the publisher. A SHA-256 digest also works.
