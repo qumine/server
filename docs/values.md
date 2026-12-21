@@ -74,6 +74,9 @@ access:
 | `resources.limits.memory` | string | `"4Gi"` | Container memory budget, including native and agent allocations |
 | `jvm.garbageCollector` | string | `"G1"` | G1 or ZGC. Java 8 and 11 require G1. |
 | `jvm.heapPercentage` | string or integer | `"auto"` | Adapt to the container memory limit or set a fixed integer percentage from 25 to 90. See [JVM sizing](runtime.md#jvm-sizing). |
+| `startupProbe.periodSeconds` | integer | `5` | Seconds between [startup checks](helm.md#startup-and-shutdown), at least 1 |
+| `startupProbe.failureThreshold` | integer | `120` | Consecutive failed startup checks before restart, at least 1 |
+| `terminationGracePeriodSeconds` | integer | `120` | Pod shutdown budget in seconds, at least 120 |
 | `podAnnotations` | map | `{}` | String annotations on the server Pod. checksum/config is reserved. |
 
 For Java only, optional `jvm.systemProperties` takes a list of string name/value pairs for JVM system properties. Leave the JVM defaults untouched on native runtimes.

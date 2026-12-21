@@ -26,6 +26,41 @@ func TestHelmConfig(t *testing.T) {
 			t.Fatalf("expected EULA gate for %v: %v: %s", args, err, out)
 		}
 	}
+	t.Run("startup and shutdown windows", func(t *testing.T) {
+		args := []string{"template", "test", "../charts/server", "--kube-version", "1.35.0", "--show-only", "templates/statefulset.yaml", "--set", "eulaAccepted=true"}
+		out, err := exec.Command(helm, append(args, "--set", "startupProbe.periodSeconds=8,startupProbe.failureThreshold=150,terminationGracePeriodSeconds=300")...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+		var workload struct {
+			Spec struct {
+				Template struct {
+					Spec struct {
+						TerminationGracePeriodSeconds int
+						Containers                    []struct {
+							StartupProbe struct {
+								HTTPGet                         struct{ Path, Port string }
+								PeriodSeconds, FailureThreshold int
+							}
+						}
+					}
+				}
+			}
+		}
+		if err := yaml.Unmarshal(out, &workload); err != nil {
+			t.Fatal(err)
+		}
+		pod := workload.Spec.Template.Spec
+		probe := pod.Containers[0].StartupProbe
+		if pod.TerminationGracePeriodSeconds != 300 || probe.HTTPGet.Path != "/readyz" || probe.HTTPGet.Port != "agent" || probe.PeriodSeconds != 8 || probe.FailureThreshold != 150 {
+			t.Errorf("unexpected shutdown grace or startup probe: %+v", pod)
+		}
+		for _, bad := range []string{"startupProbe.periodSeconds=0", "startupProbe.failureThreshold=1.5", "terminationGracePeriodSeconds=60"} {
+			if err := exec.Command(helm, append(args, "--set", bad)...).Run(); err == nil {
+				t.Errorf("accepted %s", bad)
+			}
+		}
+	})
 	t.Run("metrics stay off Services", func(t *testing.T) {
 		for chart, values := range map[string]string{"server": "eulaAccepted=true", "mirror": "image=local/mirror"} {
 			for _, port := range []string{"9091", "0"} {

@@ -1,5 +1,11 @@
 # Set to true only after reading and accepting https://aka.ms/MinecraftEULA.
 eulaAccepted: false
+# Allow ten minutes for installation and the first successful game ping.
+startupProbe:
+  periodSeconds: 5
+  failureThreshold: 120
+# Leave time for backup cancellation and the final world save.
+terminationGracePeriodSeconds: 120
 image:
   repository: ghcr.io/qumine/server
   # Selected from versions.json, e.g. java25-v<appVersion> or native-v<appVersion>.

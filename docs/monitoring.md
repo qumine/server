@@ -100,6 +100,7 @@ Server names below use the `qumine_server_` prefix. The agent reuses its [status
 | `memory_bytes`, `memory_limit_bytes` | Container working set and configured memory limit. CPU and memory readings require cgroup v2. |
 | `heap_bytes`, `heap_limit_bytes` | JVM heap after collection and its maximum, where supported. |
 | `data_bytes` | Allocated bytes from the last completed directory scan. Scrapes share a five-minute cache and skip the reading until the first scan finishes. |
+| `data_available_bytes`, `data_capacity_bytes` | Bytes available to the agent and total bytes on the filesystem containing the data directory, queried at each scrape. |
 | `downloads_total`, `download_bytes_total` | Verified runtime downloads and bytes this boot. |
 | `backups_total{result}`, `backup_duration_seconds` | Completed live backups by `success` or `error`, and a duration histogram across both results. |
 
@@ -115,6 +116,28 @@ sum by (namespace) (qumine_server_players_online)
 # Failed mirror downloads over the last hour
 increase(qumine_mirror_upstream_failures_total[1h])
 ```
+
+## Low space alerts
+
+After game launch the agent checks space once a minute, even with metrics disabled. It logs `low data filesystem space` once when available space reaches 10% or less, and warns again after recovery if space runs low again. A missing filesystem reading produces no space gauges. Check the mount and storage provider if they disappear.
+
+For a sustained warning, add this rule to a Prometheus rule group. Tune the absolute threshold to cover your largest backup spool, installation or restore.
+
+```yaml
+- alert: QuMineServerLowSpace
+  expr: |
+    qumine_server_data_available_bytes / qumine_server_data_capacity_bytes <= 0.10
+    or qumine_server_data_available_bytes < 1073741824
+  for: 5m
+  labels:
+    severity: warning
+  annotations:
+    summary: "Low space on {{ $labels.instance }} (10% or less, or under 1 GiB free)"
+```
+
+Shared volumes may include other writers and reserved blocks. Compare the filesystem readings with provider quotas and PVC metrics. Subtracting `data_bytes` from the claim size can overestimate free space. The directory scan counts hard links once, skips symlink targets and keeps the last good result on failure.
+
+Pause new backup jobs and upgrades. Expand the volume through your storage provider or [stop the server safely](worlds.md) before moving data. Verify free space before resuming writes. Changing `storage.size` alone does not expand an existing claim.
 
 ## Logs and short-lived work
 

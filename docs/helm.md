@@ -190,6 +190,21 @@ The default 500m CPU request affects scheduling. Set `resources.limits.cpu` if y
 - Data lives on a 10 GiB ReadWriteOnce claim by default. Set `storage.existingClaim` for an existing world. The StatefulSet keeps its claim on uninstall. Reinstall with the same release name and namespace to reuse it. Back up the world before changing software.
 - For automatic backups, lifecycle management or wake-on-join, let QuMine Operator create the workload from a MinecraftServer resource. Never mount one world in two running workloads.
 
+## Startup and shutdown
+
+The startup probe checks `/readyz` every five seconds and allows 120 consecutive failures. That gives installation, world generation and the first successful game status response about ten minutes. For a large modpack or slow volume, allow more time and set Helm’s `--timeout` above the startup window, including time to schedule the Pod and pull images.
+
+```yaml
+startupProbe:
+  periodSeconds: 5
+  failureThreshold: 240
+terminationGracePeriodSeconds: 300
+```
+
+This gives startup about 20 minutes and shutdown five minutes. The agent blocks new backups and allows up to one minute to unwind a live backup or save pause before sending `stop`. Leave room for the final world save or Kubernetes may kill the game mid-write. The chart keeps a minimum of 120 seconds. Increasing the grace period leaves the agent’s internal timeout unchanged.
+
+Changing these settings rolls the Pod. The outgoing Pod uses its existing grace period. The replacement reuses the world and cached installation without migration. Check [available space](monitoring.md#low-space-alerts) before a large upgrade.
+
 ## Choosing a release
 
 Helm selects the newest stable chart when you omit `--version`. The chart names the image built for that release, so a Pod restart keeps the same version. To repeat an installation, first set `CHART_VERSION=0.1.1` (replace with the verified release), then add `--version "$CHART_VERSION"` with the exact chart version. Review the [changelog](../CHANGELOG.md) before upgrading an existing installation.

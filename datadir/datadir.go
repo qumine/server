@@ -120,11 +120,30 @@ func Exists(path string) bool {
 // FreeBytes bounds downloads and extraction by the volume's available space.
 // If the filesystem cannot report it, keep a finite fallback of 1 TiB.
 func FreeBytes(dir string) int64 {
-	var st syscall.Statfs_t
-	if err := syscall.Statfs(dir, &st); err != nil || st.Bsize <= 0 {
+	available, _, ok := filesystemBytes(dir)
+	if !ok {
 		return 1 << 40
 	}
-	return availableBytes(st.Bavail, uint64(st.Bsize))
+	return available
+}
+
+// Space reports bytes available to the agent and total filesystem capacity.
+// Unlike FreeBytes, a missing measurement never yields a download budget.
+func Space(dir string) (available, capacity int64, ok bool) {
+	available, capacity, ok = filesystemBytes(dir)
+	return available, capacity, ok && capacity > 0
+}
+
+func filesystemBytes(dir string) (available, capacity int64, ok bool) {
+	var st syscall.Statfs_t
+	if err := syscall.Statfs(dir, &st); err != nil || st.Bsize <= 0 {
+		return 0, 0, false
+	}
+	// A negative unprivileged balance can wrap in the unsigned field.
+	if st.Bavail > st.Blocks {
+		st.Bavail = 0
+	}
+	return availableBytes(st.Bavail, uint64(st.Bsize)), availableBytes(st.Blocks, uint64(st.Bsize)), true
 }
 
 func availableBytes(blocks, size uint64) int64 {
