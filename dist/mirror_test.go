@@ -104,6 +104,10 @@ func TestMirrorIndex(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	f := m.files[strings.TrimPrefix(defaultGeyserURL, "https:/")]
+	if f == nil || f.algorithm+":"+f.digest != defaultGeyserSum || f.limit != maxGeyserSize {
+		t.Fatal("missing Geyser pin")
+	}
 	for _, r := range pins {
 		a, err := pins.Lookup(r.Software, r.Version)
 		if err != nil {

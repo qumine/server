@@ -7,6 +7,7 @@ Changes are grouped by release, newest first. Upgrade notes call out steps for e
 - [catalog pin](docs/customize.md#pin-a-content-file) generates checked Helm values for local Java packs and JARs or exact Modrinth versions. Existing worlds and runtime images are unchanged.
 - The [management API](docs/api.md) now rejects extra JSON documents, trailing garbage and oversized bodies before running a console command, starting a backup or changing save state.
 - [Verify a local backup](docs/backups.md#verify-a-local-backup) against a trusted digest and inspect the restored world in temporary storage without starting Minecraft.
+- [Geyser Standalone](docs/helm.md#bedrock-players-on-java) accepts paired Helm release and SHA-256 pins and explicit online or Floodgate authentication. Automatic detection remains the default. The sidecar now inherits `downloadProxy`. Upgrade the mirror for the bundled pin or set `downloadMirrors.Geyser: ""` before restarting. Existing worlds need no migration.
 - [Game ping metrics](docs/monitoring.md#check-a-server) report the last success and consecutive failures. After first readiness, the agent can [request a graceful stop](docs/helm.md#startup-and-shutdown) during a prolonged outage. This is disabled by default. Existing worlds restart without migration.
 
 ## 0.2.0 · 2026-12-21

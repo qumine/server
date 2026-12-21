@@ -46,13 +46,17 @@
 
 {{/* Both preflight and startup must use the same mirror. */}}
 {{- define "qumine-server.downloadProxy" -}}
+{{- include "qumine-server.proxyFor" (dict "Values" .Values "target" .Values.software) -}}
+{{- end -}}
+
+{{- define "qumine-server.proxyFor" -}}
 {{- $url := .Values.downloadProxy -}}
 {{- range $software, $base := .Values.downloadMirrors -}}
-  {{- if not (has $software (list "Vanilla" "Paper" "Purpur" "Folia" "Leaf" "Fabric" "Quilt" "Forge" "NeoForge" "Pumpkin" "Bedrock")) -}}
+  {{- if not (has $software (list "Vanilla" "Paper" "Purpur" "Folia" "Leaf" "Fabric" "Quilt" "Forge" "NeoForge" "Pumpkin" "Bedrock" "Geyser")) -}}
     {{- fail (printf "Unknown downloadMirrors key %s" $software) -}}
   {{- end -}}
   {{- if not (kindIs "string" $base) }}{{ fail "downloadMirrors values must be URL strings" }}{{ end -}}
-  {{- if eq $.Values.software $software }}{{ $url = $base }}{{ end -}}
+  {{- if eq $.target $software }}{{ $url = $base }}{{ end -}}
 {{- end -}}
 {{- if and $url (not (regexMatch "^https?://[^/?#@[:space:]]+(/[^?#[:space:]]*)?$" $url)) -}}
   {{- fail "Use an HTTP(S) mirror URL without credentials, query or fragment" -}}

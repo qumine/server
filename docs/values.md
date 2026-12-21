@@ -62,7 +62,7 @@ access:
 | `image.pullPolicy` | string | `"IfNotPresent"` | IfNotPresent, Always or Never |
 | `imagePullSecrets` | list | `[]` | Existing [registry Secrets](helm.md#registry-access), e.g. [{name: ghcr-pull}] |
 | `downloadProxy` | string | `""` | HTTP(S) base URL for verified game downloads. Empty selects direct downloads. |
-| `downloadMirrors` | map | `{}` | [Per-software overrides](helm.md#download-proxy) keyed by exact software name. Empty URL bypasses the proxy. |
+| `downloadMirrors` | map | `{}` | [Per-software overrides](helm.md#download-proxy) keyed by exact software name or `Geyser`. Empty URL bypasses the proxy. |
 
 ## Storage and compute
 
@@ -93,6 +93,9 @@ For Java only, optional `jvm.systemProperties` takes a list of string name/value
 | `service.port` | integer or null | `null` | TCP 25565 by default. Native Bedrock requires TCP and UDP 19132. With Geyser keep Java separate from 19132. |
 | `service.annotations` | map | `{}` | Provider-specific string annotations on the game Service |
 | `geyser.enabled` | boolean | `false` | [Java cross-play](helm.md#bedrock-players-on-java) on a compatible Java 21+ image |
+| `geyser.authType` | string | `"auto"` | Detect Floodgate, require its addon with `floodgate`, or use Java sign-in with `online`. |
+| `geyser.url` | string | `""` | Exact Geyser Standalone release URL. Empty with no checksum uses the bundled pin. |
+| `geyser.checksum` | string | `""` | Required with the URL. Use `sha256:` and 64 lowercase hex digits. |
 | `geyser.advertiseAddress` | string | `""` | Numeric public IP for direct LoadBalancer cross-play. Leave empty behind Gateway. |
 | `agentTokenSecret` | string | `""` | Existing [management Secret](operations.md#enable-the-management-api) with key token |
 | `backupOrigin` | string | `""` | [Live upload origin](backups.md#live-backup), e.g. https://bucket.example.org without a trailing slash. Empty disables standalone live uploads. |
