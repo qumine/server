@@ -4,6 +4,11 @@
 !**/*.go
 **/*_test.go
 **/testdata
+# The publishing CLI and test helpers aren't image inputs.
+catalog
+cmd/catalog
+fakes3
+test
 .git
 bin
 !charts/server/versions.json

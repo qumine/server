@@ -370,6 +370,16 @@ The [release list](../catalog/release.txt) identifies games and upstream builds.
 
 Build a runtime locally with `make server-image RUNTIME=java25` or `make server-image RUNTIME=native`. The installer requires writable, executable temporary storage at `/tmp` and a persistent volume at `/data`. Neither image needs a writable root filesystem. The native image contains no JVM. The game is selected by `server.software.type` and `server.software.version` in the runtime config.
 
+The server runs as UID and GID 10001 on a minimal Wolfi filesystem assembled with [Chainguard's Wolfi base](https://images.chainguard.dev/directory/image/wolfi-base/overview). The package manager stays in the build stage. All six runtime images include Bash and use BusyBox for `/bin/sh`, `tar` and common shell commands. Run `busybox --list` to see the available commands. Check scripts that depend on GNU-specific flags.
+
+`kubectl cp` uses the server user's permissions. With a read-only root filesystem, copy uploads to a writable mount such as `/data`.
+
+Java images include the Temurin JRE, fonts and measurement probe. Java 17 and newer omit alternate class archives for heaps without compressed pointers. Those heaps can take longer to start.
+
+BuildKit shares the Go compiler cache across builds on the same builder. The agent, release manifest, probe and JRE have separate layers. Changing the manifest alone leaves the agent build cached.
+
+The Wolfi builder and Temurin images are pinned by digest. Wolfi package versions can change on a fresh build, so deploy by the final image digest for repeatability. To refresh packages on a persistent builder, run `docker buildx build --load --no-cache-filter wolfi,jre-root --build-arg RUNTIME=java25 -t qumine/server:java25 .`. For native builds use `--no-cache-filter wolfi,native-root`, `RUNTIME=native` and a native tag.
+
 ### Downloads and caching
 
 1. The agent reads the image's `/opt/qumine/versions.json`. For a bundled or separately checked selection it knows the complete installation digest before reading the cache. For an unlisted standalone release it [verifies the source files](compatibility.md#keep-restarts-reproducible) and rebuilds private launch files instead.
