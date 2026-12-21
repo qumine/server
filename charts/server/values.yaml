@@ -35,6 +35,8 @@ buildSHA256: ""
 # Optional output of qumine-agent check --prepare-runtime, as a map.
 # Pins the installation across restarts even if it is outside versions.json.
 runtimeLock: null
+# Applied only when creating a world. Quote seed and generatorSettings.
+newWorld: null
 game:
   maxPlayers: 20
   motd: "A QuMine server"
@@ -44,6 +46,8 @@ jvm:
   heapPercentage: auto
 timeZone: UTC
 properties: []
+# Managed Java plugin or mod files. Values are stored in a ConfigMap.
+configs: []
 addons: []
 # A pinned Modrinth .mrpack for Fabric, Quilt, Forge or NeoForge.
 # modpack:
@@ -67,6 +71,8 @@ service:
   type: ClusterIP
   # Defaults to 25565 TCP for Java Edition and 19132 TCP + UDP for Bedrock.
   port: null
+  # Java plugin listeners on the player Service, e.g. [{name: voice, port: 24454, protocol: UDP}].
+  extraPorts: []
   annotations: {}
 storage:
   size: 10Gi

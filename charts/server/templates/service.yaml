@@ -67,3 +67,24 @@ spec:
     targetPort: game-udp
     protocol: UDP
   {{- end }}
+  {{- $ports := .Values.service.extraPorts }}
+  {{- if and (ne (kindOf $ports) "invalid") (not (kindIs "slice" $ports)) }}{{ fail "service.extraPorts must be a list" }}{{ end }}
+  {{- if and $ports (has .Values.software (list "Bedrock" "Pumpkin")) }}{{ fail "service.extraPorts requires a Java server" }}{{ end }}
+  {{- $names := list "game" "game-udp" "bedrock" "bedrock-rtc" "agent" "metrics" }}
+  {{- $reserved := list 8080 19132 24455 25565 (int $.Values.metrics.port) (int $publicPort) }}
+  {{- $listeners := list }}
+  {{- range $ports }}
+  {{- if or (not (kindIs "map" .)) (omit . "name" "port" "protocol") (not (has .protocol (list "TCP" "UDP"))) }}
+  {{- fail "service.extraPorts entries require name, port and protocol (TCP or UDP)" }}
+  {{- end }}
+  {{- if or (not (kindIs "string" .name)) (gt (len .name) 15) (not (regexMatch "^[a-z0-9]+(-[a-z0-9]+)*$" .name)) (not (regexMatch "[a-z]" .name)) (has .name $names) }}
+  {{- fail "service.extraPorts requires unique, unreserved Kubernetes port names" }}
+  {{- end }}
+  {{- $listener := printf "%v/%s" .port .protocol }}
+  {{- if or (not (regexMatch "^[1-9][0-9]{3,4}$" (mustToJson .port))) (lt (int .port) 1024) (gt (int .port) 65535) (has (int .port) $reserved) (has $listener $listeners) }}
+  {{- fail "service.extraPorts requires free TCP or UDP ports from 1024 to 65535" }}
+  {{- end }}
+  {{- $names = append $names .name }}
+  {{- $listeners = append $listeners $listener }}
+  - {name: {{ .name | quote }}, port: {{ .port }}, targetPort: {{ .name | quote }}, protocol: {{ .protocol }}}
+  {{- end }}

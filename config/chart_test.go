@@ -80,6 +80,39 @@ func TestHelmConfig(t *testing.T) {
 			}
 		}
 	})
+	t.Run("plugin ports", func(t *testing.T) {
+		opts := "eulaAccepted=true," +
+			"service.extraPorts[0].name=voice,service.extraPorts[0].port=24454,service.extraPorts[0].protocol=UDP," +
+			"service.extraPorts[1].name=map,service.extraPorts[1].port=8123,service.extraPorts[1].protocol=TCP"
+		out, err := exec.Command(helm, "template", "test", "../charts/server", "--kube-version", "1.35.0", "--set", opts).CombinedOutput()
+		if err != nil {
+			t.Fatal(err, string(out))
+		}
+		for _, want := range []string{
+			`name: "voice", containerPort: 24454, protocol: UDP`,
+			`port: 24454, targetPort: "voice", protocol: UDP`,
+			`name: "map", containerPort: 8123, protocol: TCP`,
+			`port: 8123, targetPort: "map", protocol: TCP`,
+		} {
+			if bytes.Count(out, []byte(want)) != 1 {
+				t.Errorf("expected exactly one %s", want)
+			}
+		}
+		for _, bad := range []string{
+			"metrics.port=8123",
+			"service.port=8123",
+			"service.extraPorts[1].port=8080",
+			"service.extraPorts[1].port=24455",
+			"service.extraPorts[1].name=agent",
+			"service.extraPorts[1].name=voice",
+			"service.extraPorts[1].protocol=SCTP",
+			"service.extraPorts[1].port=24454,service.extraPorts[1].protocol=UDP",
+		} {
+			if _, err := render("--set", opts+","+bad); err == nil {
+				t.Errorf("accepted %s", bad)
+			}
+		}
+	})
 	t.Run("Geyser Standalone", func(t *testing.T) {
 		args := []string{"template", "test", "../charts/server", "--kube-version", "1.35.0", "--set", "eulaAccepted=true,geyser.enabled=true,software=Vanilla", "--set-string", "version=26.3"}
 		out, err := exec.Command(helm, args...).CombinedOutput()
@@ -94,6 +127,21 @@ func TestHelmConfig(t *testing.T) {
 	})
 	sum := "sha512:" + strings.Repeat("ab", 64)
 	args := []string{"--set", "eulaAccepted=true", "--set", "software=Fabric", "--set-string", "version=1.21.1", "--set-string", "modpack.url=https://cdn.modrinth.com/pack.mrpack", "--set-string", "modpack.checksum=" + sum, "--set-string", "modpack.exclude[0]=mods/optional-*.jar"}
+	values := filepath.Join(t.TempDir(), "world.yaml")
+	if err := os.WriteFile(values, []byte(`
+newWorld:
+  seed: "-42"
+  levelType: minecraft:flat
+  generatorSettings: '{"layers":[]}'
+  generateStructures: false
+configs:
+  - path: config/voice.properties
+    format: Properties
+    set: [{key: port, value: "24454"}]
+`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	args = append(args, "-f", values)
 	out, err := render(args...)
 	if err != nil {
 		t.Fatalf("helm template: %v, %s", err, out)
@@ -114,6 +162,17 @@ func TestHelmConfig(t *testing.T) {
 	}
 	if cfg.Runtime.Type != "Fabric" || cfg.Runtime.Version != "1.21.1" || cfg.Server.Software.Type != cfg.Runtime.Type || !cfg.Server.EULAAccepted {
 		t.Fatalf("unexpected chart config: %+v", cfg)
+	}
+	if b := cfg.Server.Bootstrap; b == nil || b.NewWorld == nil || b.NewWorld.Seed != "-42" || b.NewWorld.LevelType != "minecraft:flat" || b.NewWorld.GeneratorSettings != `{"layers":[]}` || b.NewWorld.GenerateStructures == nil || *b.NewWorld.GenerateStructures {
+		t.Fatalf("wrong world settings: %+v", cfg.Server.Bootstrap)
+	}
+	if files := cfg.Server.Configs; len(files) != 1 || files[0].Path != "config/voice.properties" || files[0].Format != "Properties" || len(files[0].Set) != 1 || files[0].Set[0].Key != "port" || files[0].Set[0].Value != "24454" {
+		t.Fatalf("wrong managed files: %+v", files)
+	}
+	for _, bad := range []string{"newWorld.seed=42", "newWorld.archive.url=x", "configs[0].path=plugins/../x.properties", "configs[0].format=YAML", "configs[0].set[0].value=42"} {
+		if _, err := render(append(args, "--set", bad)...); err == nil {
+			t.Errorf("accepted %s", bad)
+		}
 	}
 	if jvm := cfg.Server.JVM; !jvm.AdaptiveHeap || jvm.HeapPercentage != 75 {
 		t.Fatalf("expected adaptive heap with a fallback for older agents: %+v", jvm)
@@ -179,8 +238,13 @@ func TestHelmConfig(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
-	native, err := render("--set", "eulaAccepted=true", "--set", "software=Bedrock", "--set-string", "version=1.26.71.1", "--set-string", "bedrockPacks[0].url=https://example.com/pack.mcpack", "--set-string", "bedrockPacks[0].checksum="+sum)
-	if err != nil || !bytes.Contains(native, []byte("bedrockPacks")) || !bytes.Contains(native, []byte(sum)) || bytes.Contains(native, []byte("jvm")) {
+	for _, bad := range []string{"newWorld.generateStructures=false", "configs[0].path=config/test.yml,configs[0].format=YAML,configs[0].set[0].key=flag,configs[0].set[0].value=on"} {
+		if _, err := render("--set", "eulaAccepted=true,software=Bedrock,"+bad, "--set-string", "version=1.26.71.1"); err == nil {
+			t.Errorf("accepted %s on Bedrock", bad)
+		}
+	}
+	native, err := render("--set", "eulaAccepted=true", "--set-string", "newWorld.seed=00123", "--set", "software=Bedrock", "--set-string", "version=1.26.71.1", "--set-string", "bedrockPacks[0].url=https://example.com/pack.mcpack", "--set-string", "bedrockPacks[0].checksum="+sum)
+	if err != nil || !bytes.Contains(native, []byte("00123")) || !bytes.Contains(native, []byte("bedrockPacks")) || !bytes.Contains(native, []byte(sum)) || bytes.Contains(native, []byte("jvm")) {
 		t.Fatalf("Bedrock config: %v %s", err, native)
 	}
 	// A portable lock deliberately chooses a non-default loader.
