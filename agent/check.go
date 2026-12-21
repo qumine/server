@@ -74,7 +74,8 @@ func checkConfig(ctx context.Context, cfg *runtimev1.Config, ri *config.RuntimeI
 		defer d.Close()
 	}
 	s := modpack.Syncer{Downloader: dl}
-	plan, err := s.Check(ctx, cfg.Server.Modpack, packTarget(cfg, ri, rs), addons.Owns(cfg.Server.Addons))
+	addonPath := addons.Owns(cfg.Server.Addons)
+	plan, err := s.Check(ctx, cfg.Server.Modpack, packTarget(cfg, ri, rs), addonPath)
 	if err != nil {
 		return nil, packFailure(err)
 	}
@@ -131,10 +132,11 @@ func checkConfig(ctx context.Context, cfg *runtimev1.Config, ri *config.RuntimeI
 		}
 	}
 	s.Dir = d
-	if err := s.CheckSources(ctx, plan); err != nil {
+	freed, err := s.CheckSourcesForAddons(ctx, plan, addonPath)
+	if err != nil {
 		return nil, packFailure(err)
 	}
-	if err := addons.CheckWithData(ctx, dl, runtimev1.Software{Type: ri.Type, Version: ri.Version, LoaderVersion: ri.LoaderVersion}, cfg.Server.Addons, d); err != nil {
+	if err := addons.CheckWithData(ctx, dl, runtimev1.Software{Type: ri.Type, Version: ri.Version, LoaderVersion: ri.LoaderVersion}, cfg.Server.Addons, d, freed); err != nil {
 		if ae, ok := errors.AsType[*addons.Error](err); ok {
 			return nil, fail(ae.Reason, ae)
 		}

@@ -641,15 +641,44 @@ admit:
 // the whole pack twice. Run it in a volume-free upgrade Job. A normal
 // startup uses its local files and only fetches missing content.
 func (s *Syncer) CheckSources(ctx context.Context, p *Plan) error {
+	_, err := s.CheckSourcesForAddons(ctx, p, nil)
+	return err
+}
+
+// CheckSourcesForAddons also reports unchanged files that Apply will remove
+// before addon installation. Check has already rejected any candidate pack
+// entries at the requested addon paths.
+func (s *Syncer) CheckSourcesForAddons(ctx context.Context, p *Plan, addonPath func(string) bool) (map[string]bool, error) {
 	var st state
 	if s.Dir != nil {
 		if err := s.Dir.LoadState(stateFile, &st); err != nil {
-			return err
+			return nil, err
 		}
 		if err := s.checkDestinations(&st, p); err != nil {
-			return err
+			return nil, err
 		}
 	}
+	if err := s.checkSources(ctx, p, &st); err != nil {
+		return nil, err
+	}
+	if addonPath == nil || p != nil && p.Cached {
+		return nil, nil
+	}
+	freed := map[string]bool{}
+	for _, rec := range st.Files {
+		if addonPath(rec.Path) && s.fileUnchanged(rec) {
+			freed[rec.Path] = true
+		}
+	}
+	for _, rec := range st.Overrides {
+		if addonPath(rec.Path) && s.overrideUnchanged(rec, nil) {
+			freed[rec.Path] = true
+		}
+	}
+	return freed, nil
+}
+
+func (s *Syncer) checkSources(ctx context.Context, p *Plan, st *state) error {
 	if p == nil || p.Cached {
 		return nil
 	}
@@ -659,11 +688,11 @@ func (s *Syncer) CheckSources(ctx context.Context, p *Plan) error {
 			need = append(need, pending{f: f})
 		}
 	} else {
-		if _, err := s.checkSpace(&st, p.files, p.overrides); err != nil {
+		if _, err := s.checkSpace(st, p.files, p.overrides); err != nil {
 			return err
 		}
 		var err error
-		need, err = s.requiredFiles(&st, p.files)
+		need, err = s.requiredFiles(st, p.files)
 		if err != nil {
 			return err
 		}

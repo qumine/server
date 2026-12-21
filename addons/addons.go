@@ -117,11 +117,12 @@ func (s *Syncer) log() *slog.Logger {
 // storage only. Discard each download before checking the next one, so a
 // large collection needs room for just one addon.
 func Check(ctx context.Context, dl fetch.Downloader, target runtimev1.Software, list []runtimev1.Addon) error {
-	return CheckWithData(ctx, dl, target, list, nil)
+	return CheckWithData(ctx, dl, target, list, nil, nil)
 }
 
 // CheckWithData also checks destinations against an optional read-only snapshot.
-func CheckWithData(ctx context.Context, dl fetch.Downloader, target runtimev1.Software, list []runtimev1.Addon, snapshot *datadir.Dir) error {
+// freed lists paths the modpack will remove before installation.
+func CheckWithData(ctx context.Context, dl fetch.Downloader, target runtimev1.Software, list []runtimev1.Addon, snapshot *datadir.Dir, freed map[string]bool) error {
 	if len(list) == 0 {
 		return nil
 	}
@@ -153,13 +154,11 @@ func CheckWithData(ctx context.Context, dl fetch.Downloader, target runtimev1.So
 			if err != nil {
 				return &Error{Reason: agentv1.ReasonAddonDownloadFailed, Addon: a.Name, Err: err}
 			}
-			if _, err := snapshot.Root().Lstat(p); err == nil {
+			if !freed[p] {
 				check := Syncer{Dir: snapshot}
-				if _, err := check.checkExisting(want{addon: a, path: p, sum: sum}, recorded); err != nil {
+				if err := check.checkDestination(want{addon: a, path: p, sum: sum}, recorded); err != nil {
 					return err
 				}
-			} else if !errors.Is(err, fs.ErrNotExist) {
-				return &Error{Reason: agentv1.ReasonAddonConflict, Addon: a.Name, Err: err}
 			}
 		}
 		if err := syncer.fetch(ctx, a, sum); err != nil {
@@ -182,6 +181,18 @@ func (st state) byPath() map[string]installed {
 		recorded[in.Path] = in
 	}
 	return recorded
+}
+
+func (s *Syncer) checkDestination(w want, recorded map[string]installed) error {
+	_, err := s.Dir.Root().Lstat(w.path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return &Error{Reason: agentv1.ReasonAddonConflict, Addon: w.addon.Name, Err: err}
+	}
+	_, err = s.checkExisting(w, recorded)
+	return err
 }
 
 // checkExisting reports whether the requested bytes are already installed.

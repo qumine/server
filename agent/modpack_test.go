@@ -324,4 +324,30 @@ func TestCheckAgainstExistingVolume(t *testing.T) {
 	if _, err := inspect(t.Context(), paths, "", dir, dl, false); err != nil || datadir.Exists(filepath.Join(dir, datadir.StateDir)) {
 		t.Fatalf("identical addon should pass without adoption: %v", err)
 	}
+
+	// Startup applies the pack before addons. A dropped, unchanged pack
+	// file will be gone by the time the replacement addon is installed.
+	m := newModdedServer(t)
+	old := fabricJar(t, "previous")
+	pack := m.host.pack(t, map[string][]byte{"mods/local.jar": old}, nil)
+	m.mustPrepare(pack)
+	dl.Client = m.host.srv.Client()
+	spec.Server.Addons = []runtimev1.Addon{m.host.addon("local", jar)}
+	pack.Exclude = []string{"mods/local.jar"}
+	for _, candidate := range []*runtimev1.Modpack{nil, pack} {
+		spec.Server.Modpack = candidate
+		paths.Config = writeJSON("config.json", spec)
+		if _, err := inspect(t.Context(), paths, "", m.dir, dl, false); err != nil {
+			t.Fatalf("handoff from pack: %v", err)
+		}
+		if m.read("mods/local.jar") != string(old) || !m.records("modpack.json", "mods/local.jar") {
+			t.Fatal("preflight changed the installed pack")
+		}
+	}
+	if err := m.d.WriteFile("mods/local.jar", []byte("edited"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := inspect(t.Context(), paths, "", m.dir, dl, false); err == nil || !strings.Contains(err.Error(), agentv1.ReasonAddonConflict) {
+		t.Fatalf("handoff over edited mod: %v", err)
+	}
 }
