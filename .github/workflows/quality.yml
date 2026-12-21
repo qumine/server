@@ -106,6 +106,9 @@ jobs:
       - name: Test release checks with disposable signing keys
         run: bash hack/check-release-test.sh
 
+      - name: Test chart publication with a fake registry
+        run: bash hack/release-chart-test.sh
+
       - name: Save the default-branch cache
         if: >-
           github.ref == 'refs/heads/main' &&
