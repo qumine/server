@@ -605,7 +605,10 @@ func checkRestart(t *testing.T, pin dist.Release, image, dir, data string) {
 	for i, boot := range boots {
 		var opts []string
 		if packs != nil {
-			opts = append(opts, "-v", packs.ca+":/etc/qumine-test/ca.pem:ro", "-e", "SSL_CERT_FILE=/etc/qumine-test/ca.pem", "-p", "127.0.0.1::19132/tcp", "-p", "127.0.0.1::19132/udp")
+			// Add the pack fixture's CA to Go's trust directory. BDS needs the
+			// system CA bundle for Minecraft services and inherits SSL_CERT_FILE.
+			opts = append(opts, "-v", packs.ca+":/etc/ssl/certs/qumine-smoke.pem:ro",
+				"-p", "127.0.0.1::19132/tcp", "-p", "127.0.0.1::19132/udp")
 		}
 		switch boot {
 		case "cached":
