@@ -1,6 +1,6 @@
 # Simple Voice Chat
 
-For a dedicated voice port, install a compatible plugin or mod and give it its own reachable UDP endpoint. The standalone Server chart publishes only game ports. Use a separate Service and firewall rule for voice.
+For a dedicated voice port, install a compatible plugin or mod and give it its own reachable UDP endpoint. Add a [UDP port to the player Service](helm.md#plugin-configuration-and-ports) or use a separate Service and firewall rule for voice.
 
 ## Shared voice bridge
 

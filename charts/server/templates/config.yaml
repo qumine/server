@@ -18,6 +18,41 @@
 {{- $runtime := deepCopy $software }}
 {{- $pin := index (.Files.Get "versions.json" | fromJson) (printf "%s:%s" (lower .Values.software) (toString .Values.version)) }}
 {{- $native := has .Values.software (list "Bedrock" "Pumpkin") }}
+{{- if ne (kindOf .Values.newWorld) "invalid" }}
+{{- $world := .Values.newWorld }}
+{{- if or (not (kindIs "map" $world)) (omit $world "seed" "levelType" "generatorSettings" "generateStructures") }}
+{{- fail "newWorld accepts seed, levelType, generatorSettings and generateStructures" }}
+{{- end }}
+{{- if and $native (omit $world "seed") }}{{ fail "Bedrock and Pumpkin support only newWorld.seed" }}{{ end }}
+{{- range $key, $value := $world }}
+{{- if eq $key "generateStructures" }}
+{{- if not (kindIs "bool" $value) }}{{ fail "newWorld.generateStructures must be a boolean" }}{{ end }}
+{{- else if or (not (kindIs "string" $value)) (regexMatch "[[:cntrl:]]" $value) }}
+{{- fail (printf "newWorld.%s must be a string without control characters" $key) }}
+{{- end }}
+{{- end }}
+{{- if $world }}{{- $_ := set $server "bootstrap" (dict "newWorld" $world) }}{{ end }}
+{{- end }}
+{{- if and (ne (kindOf .Values.configs) "invalid") (not (kindIs "slice" .Values.configs)) }}{{ fail "configs must be a list" }}{{ end }}
+{{- with .Values.configs }}
+{{- if $native }}{{ fail "configs requires a Java server" }}{{ end }}
+{{- /* Match runtimev1.ConfigPathAllowed before rolling the Pod. */}}
+{{- $extensions := dict "Properties" "[.]properties$" "YAML" "[.]ya?ml$" "HOCON" "[.]conf$" }}
+{{- range . }}
+{{- if or (not (kindIs "map" .)) (omit . "path" "format" "set") (not (kindIs "string" .path)) (not (kindIs "string" .format)) (not (kindIs "slice" .set)) (not .set) }}
+{{- fail "configs entries require path, format and a nonempty set list" }}
+{{- end }}
+{{- if or (gt (len .path) 128) (not (regexMatch "^(plugins|config)(/[A-Za-z0-9_-][A-Za-z0-9._-]*)+$" .path)) (eq .path "config/paper-global.yml") (not (hasKey $extensions .format)) (not (regexMatch (get $extensions .format) .path)) }}
+{{- fail "Invalid configs path or format. Use Properties, YAML or HOCON under plugins/ or config/" }}
+{{- end }}
+{{- range .set }}
+{{- if or (not (kindIs "map" .)) (omit . "key" "value") (not (kindIs "string" .key)) (not .key) (not (kindIs "string" .value)) }}
+{{- fail "configs.set entries require a nonempty key and a string value" }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- $_ := set $server "configs" . }}
+{{- end }}
 {{- $loader := has .Values.software (list "Fabric" "Quilt" "Forge" "NeoForge") }}
 {{- $built := has .Values.software (list "Paper" "Purpur" "Leaf" "Folia") }}
 {{- if and .Values.loaderVersion (not $loader) }}{{ fail "loaderVersion requires Fabric, Quilt, Forge or NeoForge" }}{{ end }}

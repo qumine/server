@@ -112,7 +112,7 @@ The sequence below describes Java. See [native settings](helm.md#bedrock-and-pum
 
 ## Managed configuration
 
-The standalone chart does not expose `configs`. For a managed server use `spec.configs`. Files must be regular files under `plugins/` or `config/` with the matching extension. Exclude symlinks, agent-owned files and `config/paper-global.yml`. Invalid paths, parse errors and files over 4 MiB cause `ConfigFailed`.
+Use [`configs` in standalone Helm](helm.md#plugin-configuration-and-ports). For a managed server use `spec.configs`. Files must be regular files under `plugins/` or `config/` with the matching extension. Exclude symlinks, agent-owned files and `config/paper-global.yml`. Invalid paths, parse errors and files over 4 MiB cause `ConfigFailed`.
 
 Properties use literal keys, YAML uses dotted paths and HOCON uses top-level keys. Changes preserve unrelated settings and comments. In YAML and HOCON only plain integers, decimals and lowercase true or false become typed values. Values such as 007 and yes stay strings.
 

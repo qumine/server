@@ -84,6 +84,9 @@ spec:
         {{- end }}
         - name: agent
           containerPort: 8080
+        {{- range .Values.service.extraPorts }}
+        - {name: {{ .name | quote }}, containerPort: {{ .port }}, protocol: {{ .protocol }}}
+        {{- end }}
         startupProbe:
           httpGet: {path: /readyz, port: agent}
           periodSeconds: 5

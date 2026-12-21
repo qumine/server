@@ -13,6 +13,7 @@
 | `build` | string | `""` | Exact Paper, Purpur, Folia or Leaf build |
 | `buildSHA256` | string | `""` | 64 lowercase hex digits for an unbundled Purpur build |
 | `runtimeLock` | map or null | `null` | [Verified Java check report](compatibility.md#keep-restarts-reproducible). Keep the entire object including runtime.type, version, dataVersion, selected build or loader and top-level installSHA256. |
+| `newWorld` | map or null | `null` | [First start](helm.md#new-worlds) only. String seed on all servers. Java also accepts string levelType and generatorSettings and boolean generateStructures. |
 | `game.maxPlayers` | integer | `20` | Positive player limit |
 | `game.motd` | string | `"A QuMine server"` | Multiplayer description, up to two lines |
 | `timeZone` | string | `"UTC"` | Time zone such as Europe/Zurich |
@@ -25,6 +26,7 @@ Optional game fields include `difficulty` (Peaceful, Easy, Normal, Hard), `gameM
 | --- | --- | --- | --- |
 | `properties` | list | `[]` | String name/value pairs for [server.properties](runtime.md#run). Reserved keys are managed by the agent. Unavailable on Pumpkin. |
 | `access` | map | `{}` | Java operators and allowlist. See [restart behavior](runtime.md#access-changes). |
+| `configs` | list | `[]` | Java [managed files](runtime.md#managed-configuration). Each needs path, format (Properties, YAML or HOCON) and a set list of string key/value pairs. |
 | `addons` | list | `[]` | Up to 128 [Java addons](customize.md#add-a-plugin). Each needs name (1–64 letters, digits, dots, hyphens or underscores, starting with a letter or digit), kind (Plugin, Mod or Datapack), HTTPS url and sha256: or sha512: checksum. |
 | `modpack` | map or null | `null` | [Modrinth](helm.md#modrinth-modpacks) by default or [ServerZip](helm.md#bring-your-own-server-zip). Set format, checksum, url or local file, and optional exclude patterns. |
 | `packImport.existingClaim` | string | `""` | Separate read-only claim mounted at /imports for a local ServerZip file |
@@ -83,6 +85,7 @@ For Java only, optional `jvm.systemProperties` takes a list of string name/value
 | Key | Type | Default | Purpose and choices |
 | --- | --- | --- | --- |
 | `service.type` | string | `"ClusterIP"` | ClusterIP or LoadBalancer. NodePort is available for Java without Geyser. |
+| `service.extraPorts` | list | `[]` | [Java plugin ports](helm.md#plugin-configuration-and-ports). Each needs a unique Kubernetes port name (up to 15 characters), integer port (1024–65535) and protocol (TCP or UDP). Reserve game and Service ports, 19132, 8080, 24455 and the active metrics port. |
 | `service.port` | integer or null | `null` | TCP 25565 by default. Native Bedrock requires TCP and UDP 19132. With Geyser keep Java separate from 19132. |
 | `service.annotations` | map | `{}` | Provider-specific string annotations on the game Service |
 | `geyser.enabled` | boolean | `false` | [Java cross-play](helm.md#bedrock-players-on-java) on a compatible Java 21+ image |
