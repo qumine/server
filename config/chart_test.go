@@ -192,6 +192,7 @@ func TestHelmConfig(t *testing.T) {
 	args := []string{"--set", "eulaAccepted=true", "--set", "software=Fabric", "--set-string", "version=1.21.1", "--set-string", "modpack.url=https://cdn.modrinth.com/pack.mrpack", "--set-string", "modpack.checksum=" + sum, "--set-string", "modpack.exclude[0]=mods/optional-*.jar"}
 	values := filepath.Join(t.TempDir(), "world.yaml")
 	if err := os.WriteFile(values, []byte(`
+worldPolicy: RequireNew
 newWorld:
   seed: "-42"
   levelType: minecraft:flat
@@ -226,13 +227,16 @@ configs:
 	if cfg.Runtime.Type != "Fabric" || cfg.Runtime.Version != "1.21.1" || cfg.Server.Software.Type != cfg.Runtime.Type || !cfg.Server.EULAAccepted {
 		t.Fatalf("unexpected chart config: %+v", cfg)
 	}
+	if cfg.Server.WorldPolicy != "RequireNew" {
+		t.Fatalf("worldPolicy = %q", cfg.Server.WorldPolicy)
+	}
 	if b := cfg.Server.Bootstrap; b == nil || b.NewWorld == nil || b.NewWorld.Seed != "-42" || b.NewWorld.LevelType != "minecraft:flat" || b.NewWorld.GeneratorSettings != `{"layers":[]}` || b.NewWorld.GenerateStructures == nil || *b.NewWorld.GenerateStructures {
 		t.Fatalf("wrong world settings: %+v", cfg.Server.Bootstrap)
 	}
 	if files := cfg.Server.Configs; len(files) != 1 || files[0].Path != "config/voice.properties" || files[0].Format != "Properties" || len(files[0].Set) != 1 || files[0].Set[0].Key != "port" || files[0].Set[0].Value != "24454" {
 		t.Fatalf("wrong managed files: %+v", files)
 	}
-	for _, bad := range []string{"newWorld.seed=42", "newWorld.archive.url=x", "configs[0].path=plugins/../x.properties", "configs[0].format=YAML", "configs[0].set[0].value=42"} {
+	for _, bad := range []string{"worldPolicy=Unknown", "newWorld.seed=42", "newWorld.archive.url=x", "configs[0].path=plugins/../x.properties", "configs[0].format=YAML", "configs[0].set[0].value=42"} {
 		if _, err := render(append(args, "--set", bad)...); err == nil {
 			t.Errorf("accepted %s", bad)
 		}

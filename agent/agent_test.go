@@ -38,6 +38,7 @@ import (
 	"github.com/qumine/server/datadir"
 	"github.com/qumine/server/fakes3"
 	"github.com/qumine/server/fetch"
+	"github.com/qumine/server/world"
 )
 
 // Waits on the agent subprocess are bounded so a failure shows its output.
@@ -659,6 +660,7 @@ func TestStartFailures(t *testing.T) {
 	for _, c := range []struct {
 		name, server, reason string
 	}{
+		{"unknown world policy", strings.Replace(paperServer, "{", `{"worldPolicy":"Existing",`, 1), "InvalidConfig: server.worldPolicy"},
 		{"addon checksum", strings.Replace(paperServer, "ADDON_SUM", "sha256:"+strings.Repeat("0", 64), 1), "AddonChecksumMismatch: "},
 		{"unsupported software", `{"software": {"type": "Forge"}}`, "InvalidConfig: "},
 		// The harness serves the same bytes for every URL, not a jar.
@@ -719,6 +721,52 @@ func TestStateDirLinkRefused(t *testing.T) {
 	}
 }
 
+func TestWorldPolicyRestart(t *testing.T) {
+	dir := t.TempDir()
+	for _, step := range []struct {
+		policy  string
+		blocked bool
+	}{
+		{"RequireExisting", true},
+		{"RequireNew", false},
+		{"RequireNew", true},
+		{"RequireExisting", false},
+	} {
+		h := newHarness(t, strings.Replace(paperServer, "{", `{"worldPolicy":"`+step.policy+`",`, 1))
+		h.dataDir, h.opts.Paths.Data = dir, dir
+		if step.blocked {
+			report, err := inspect(t.Context(), h.opts.Paths, "", "", h.opts.Downloader, false)
+			if err != nil || report.WorldChecked {
+				t.Fatalf("volume-free check: %+v, %v", report, err)
+			}
+			_, err = inspect(t.Context(), h.opts.Paths, "", dir, h.opts.Downloader, false)
+			if err == nil || !strings.Contains(err.Error(), step.policy) {
+				t.Fatalf("check --data with %s: %v", step.policy, err)
+			}
+			h.start()
+			if h.wait() != 1 {
+				t.Fatalf("%s allowed startup", step.policy)
+			}
+			msg, _ := os.ReadFile(h.opts.Paths.Termination)
+			if string(msg) != err.Error() {
+				t.Fatalf("startup failure %q differs from check %q", msg, err)
+			}
+			if step.policy == "RequireExisting" {
+				if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
+					t.Fatalf("failed startup changed empty volume: %v, %v", entries, err)
+				}
+			}
+			continue
+		}
+		h.start()
+		h.waitReady()
+		h.cancel()
+		if code := h.wait(); code != 0 {
+			t.Fatalf("%s exit %d", step.policy, code)
+		}
+	}
+}
+
 func TestBootstrapArchive(t *testing.T) {
 	// An archive of a server folder ("MyServer/...") with a world.
 	var buf bytes.Buffer
@@ -750,6 +798,9 @@ func TestBootstrapArchive(t *testing.T) {
 	if b, _ := os.ReadFile(filepath.Join(dataDir, "server.properties")); !strings.Contains(string(b), "motd=imported") {
 		t.Fatalf("server.properties = %s", b)
 	}
+	if err := world.CheckPolicy(dataDir, runtimev1.SoftwarePaper, runtimev1.WorldPolicyRequireExisting); err != nil {
+		t.Fatalf("restored world: %v", err)
+	}
 	// Applied once: not again after the world was deleted.
 	if err := os.RemoveAll(filepath.Join(dataDir, "world")); err != nil {
 		t.Fatal(err)
@@ -770,6 +821,9 @@ func TestBootstrapArchive(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(killed, p), levelDat(t), 0o644); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if err := world.CheckPolicy(killed, runtimev1.SoftwarePaper, runtimev1.WorldPolicyRequireExisting); err == nil || !strings.Contains(err.Error(), "unfinished restore") {
+		t.Fatalf("partial restore: %v", err)
 	}
 	if err := bootstrap(t.Context(), openDir(t, killed), source, dl, log); err != nil {
 		t.Fatal(err)

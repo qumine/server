@@ -70,6 +70,9 @@ func checkConfig(ctx context.Context, cfg *runtimev1.Config, ri *config.RuntimeI
 		if err := datadir.CheckStateDir(volume); err != nil {
 			return nil, fail(agentv1.ReasonInvalidConfig, err)
 		}
+		if err := world.CheckPolicy(volume, cfg.Server.Software.Type, cfg.Server.WorldPolicy); err != nil {
+			return nil, fail(agentv1.ReasonInvalidConfig, err)
+		}
 		d, err = datadir.Open(volume)
 		if err != nil {
 			return nil, fail(agentv1.ReasonInvalidConfig, err)

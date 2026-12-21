@@ -159,6 +159,15 @@ func hasControl(s string) bool {
 func Validate(cfg *runtimev1.Config) error {
 	s := &cfg.Server
 	var errs []error
+	switch s.WorldPolicy {
+	case "", runtimev1.WorldPolicyAuto, runtimev1.WorldPolicyRequireExisting:
+	case runtimev1.WorldPolicyRequireNew:
+		if s.Bootstrap != nil && s.Bootstrap.Archive != nil {
+			errs = append(errs, errors.New("server.worldPolicy RequireNew cannot import a bootstrap archive"))
+		}
+	default:
+		errs = append(errs, fmt.Errorf("server.worldPolicy must be Auto, RequireExisting or RequireNew, got %q", s.WorldPolicy))
+	}
 	switch s.Software.Type {
 	case runtimev1.SoftwareLeaf, runtimev1.SoftwareQuilt, runtimev1.SoftwareVanilla, runtimev1.SoftwarePaper, runtimev1.SoftwarePurpur, runtimev1.SoftwareFolia,
 		runtimev1.SoftwareFabric, runtimev1.SoftwareNeoForge, runtimev1.SoftwareForge, runtimev1.SoftwarePumpkin, runtimev1.SoftwareBedrock:

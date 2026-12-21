@@ -58,7 +58,9 @@ kubectl -n games get configmap survival-server -o jsonpath='{.data.access\.json}
 
 Keep the rendered Java and Bedrock `server.properties`, Pumpkin TOML, Paper, Spigot, Leaf and managed configuration files at or below 4 MiB each. Startup and live access merges allow up to 16 MiB per operator or allowlist file. The status report still reads up to 1 MiB per file. Volume reads must resolve to regular files inside the data directory.
 
-The API starts first (`/healthz` 200, `/readyz` 503, status `Starting`), then the agent prepares the data directory. A failure exits 1 and writes `<Reason>: <message>` to the termination log. Reasons include `InvalidConfig`, `BootstrapFailed`, `AddonDownloadFailed`, `AddonChecksumMismatch`, `AddonConflict`, `AddonIncompatible`, the `Modpack…` reasons ([pack errors](content.md#reasons)), `ConfigFailed` ([managed configuration](#managed-configuration)), `PrepareFailed`, `ServerExited` and `AgentAPIFailed`. The operator can map them onto the `Ready` condition. Use relative links inside `/data`. Absolute symlinks or links that escape the data directory can prevent startup.
+Optional `server.worldPolicy` defaults to `Auto`. Before starting the API or preparing the volume, `RequireExisting` requires a nonempty regular `world/level.dat` for Java or Pumpkin, or `worlds/world/level.dat` for Bedrock. Complete a restore before using this mode. `RequireNew` refuses an existing save and cannot be combined with an archive bootstrap. [Change the policy after first boot](helm.md#world-policy). Both strict modes reject unfinished restores and check for misplaced saves at the volume root and in immediate subdirectories of the root and `worlds/`. These checks do not verify world identity or replace compatibility checks.
+
+After these checks the API starts (`/healthz` 200, `/readyz` 503, status `Starting`), then the agent prepares the data directory. A failure exits 1 and writes `<Reason>: <message>` to the termination log. Reasons include `InvalidConfig`, `BootstrapFailed`, `AddonDownloadFailed`, `AddonChecksumMismatch`, `AddonConflict`, `AddonIncompatible`, the `Modpack…` reasons ([pack errors](content.md#reasons)), `ConfigFailed` ([managed configuration](#managed-configuration)), `PrepareFailed`, `ServerExited` and `AgentAPIFailed`. The operator can map them onto the `Ready` condition. Use relative links inside `/data`. Absolute symlinks or links that escape the data directory can prevent startup.
 
 The sequence below describes Java. See [native settings](helm.md#bedrock-and-pumpkin) for Bedrock and Pumpkin.
 
@@ -161,7 +163,7 @@ Run this from a Server checkout with the candidate runtime JSON. The optional `-
 go run ./cmd/qumine-agent check --config config.json --versions charts/server/versions.json --data ./world-snapshot
 ```
 
-A successful check prints JSON with the selected runtime, pack information when applicable and `worldChecked`. A failure exits nonzero with the reason. The check does not start Minecraft, install the game or write into the world. Supply a data directory to check the world format, known Java data version, modpack and individual addon destinations, available space and existing Bedrock pack activations. Legacy worlds without a recorded Java data version cannot establish a downgrade on their own.
+A successful check prints JSON with the selected runtime, pack information when applicable and `worldChecked`. A failure exits nonzero with the reason. The check does not start Minecraft, install the game or write into the world. Without `--data`, the agent validates the policy value and reports `worldChecked: false`. Supply a data directory to check the world policy, world format, known Java data version, modpack and individual addon destinations, available space and existing Bedrock pack activations. Legacy worlds without a recorded Java data version cannot establish a downgrade on their own.
 
 Read the report before upgrading.
 

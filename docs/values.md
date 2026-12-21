@@ -13,6 +13,7 @@
 | `build` | string | `""` | Exact Paper, Purpur, Folia or Leaf build |
 | `buildSHA256` | string | `""` | 64 lowercase hex digits for an unbundled Purpur build |
 | `runtimeLock` | map or null | `null` | [Verified Java check report](compatibility.md#keep-restarts-reproducible). Keep the entire object including runtime.type, version, dataVersion, selected build or loader and top-level installSHA256. |
+| `worldPolicy` | string | `"Auto"` | [World policy](helm.md#world-policy). Use RequireExisting for a saved world or RequireNew for first boot only. |
 | `newWorld` | map or null | `null` | [First start](helm.md#new-worlds) only. String seed on all servers. Java also accepts string levelType and generatorSettings and boolean generateStructures. |
 | `game.maxPlayers` | integer | `20` | Positive player limit |
 | `game.motd` | string | `"A QuMine server"` | Multiplayer description, up to two lines |

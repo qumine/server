@@ -206,6 +206,14 @@ The default 500m CPU request affects scheduling. Set `resources.limits.cpu` if y
 - Data lives on a 10 GiB ReadWriteOnce claim by default. Set `storage.existingClaim` for an existing world. The StatefulSet keeps its claim on uninstall. Reinstall with the same release name and namespace to reuse it. Back up the world before changing software.
 - For automatic backups, lifecycle management or wake-on-join, let QuMine Operator create the workload from a MinecraftServer resource. Never mount one world in two running workloads.
 
+### World policy
+
+Set `worldPolicy: RequireExisting` when reusing a claim or starting from a completed restore. If the expected `level.dat` is missing or empty, startup stops before the agent writes to the claim. Check the claim, mount and reported path. The agent leaves misplaced saves where it found them.
+
+Use `worldPolicy: RequireNew` **only for first boot** on a fresh claim. Once the game saves the world, even an automatic Pod restart will fail with this setting. Change your values to `RequireExisting` and upgrade the release after the first successful start. The change rolls the Pod, so plan for a restart.
+
+The default `Auto` keeps existing startup and restart behavior. The Helm check Job has no data claim. Only startup or [a check with a mounted snapshot](runtime.md#check-an-upgrade) can verify the save. Older agent images ignore the setting, so upgrade the agent before relying on it.
+
 ### New worlds
 
 Merge these settings into a Java values file before the first start. Quote the seed to preserve every digit. Supply generator settings as a single string in the format expected by your Minecraft version.

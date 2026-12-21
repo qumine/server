@@ -34,6 +34,7 @@ import (
 	"github.com/qumine/server/jvm"
 	"github.com/qumine/server/setup"
 	"github.com/qumine/server/voice"
+	"github.com/qumine/server/world"
 )
 
 type Options struct {
@@ -131,6 +132,9 @@ func run(ctx context.Context, opts Options) (int, error) {
 	ri, releases, err := loadImage(cfg, "", paths.RuntimeInfo, log)
 	if err != nil {
 		return 1, err
+	}
+	if err := world.CheckPolicy(paths.Data, sw.Type, cfg.Server.WorldPolicy); err != nil {
+		return 1, fail(agentv1.ReasonInvalidConfig, err)
 	}
 	opts.releases = releases
 	if releases != nil {
