@@ -5,21 +5,8 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 )
-
-func TestGeyserPins(t *testing.T) {
-	src, sum, err := geyserSource("", "")
-	if err != nil || src != defaultGeyserURL || sum.Algorithm != "sha256" {
-		t.Fatal("invalid default release", err)
-	}
-	for _, bad := range [][2]string{{src, ""}, {"", defaultGeyserSum}, {strings.Replace(src, "standalone", "spigot", 1), defaultGeyserSum}, {src + "?redirect=1", defaultGeyserSum}, {src, "sha256:ff"}} {
-		if _, _, err := geyserSource(bad[0], bad[1]); err == nil {
-			t.Errorf("accepted %q", bad)
-		}
-	}
-}
 
 func TestWorldFloodgateKey(t *testing.T) {
 	t.Chdir(t.TempDir())

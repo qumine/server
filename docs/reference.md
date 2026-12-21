@@ -7,7 +7,7 @@ Choose a topic below. For a first installation, choose [Docker Compose](compose.
 | [Helm values](values.md) | Defaults, accepted settings and example configuration |
 | [Agent and startup](runtime.md) | Commands, JSON files, game settings, access and JVM sizing |
 | [Mods and modpacks](content.md) | Supported files, checksums, limits and failure reasons |
-| [Bedrock](bedrock.md) and [voice](voice.md) | Ports, pack formats and connectivity |
+| [Bedrock](bedrock.md), [Geyser](helm.md#bedrock-players-on-java) and [voice](voice.md) | Ports, pack formats and connectivity |
 | [Images and downloads](images.md) | Runtime tags, catalog, cache and proxies |
 | [Agent HTTP API](api.md) | Authentication, methods, examples and response codes |
 | [Monitoring](monitoring.md#low-space-alerts) | Data volume metrics and low-space alerts |

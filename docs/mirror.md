@@ -27,7 +27,7 @@ Standalone Server chart deployments can use `downloadProxy: http://game-mirror.q
 
 ## Scope and maintenance
 
-The mirror index uses the image's [release pins](../charts/server/versions.json) and trusted native and logging pins. It accepts GET and HEAD only at exact `/<host>/<escaped-path>` URLs, with no query, authorization or cookies. An unknown path returns 404. An upstream or integrity failure returns 502. The service never takes an upstream address from a client. `/healthz` confirms that the index loaded.
+The mirror index uses the image's [release pins](../charts/server/versions.json) and trusted native, logging and Geyser Standalone pins. Upgrade the mirror before routing Geyser through it. Only the bundled Standalone build is indexed. For another build or an older mirror, set `downloadMirrors.Geyser: ""` for direct downloads or specify a cache serving that build. The sidecar verifies SHA-256 independently and stops on mirror failure. It accepts GET and HEAD only at exact `/<host>/<escaped-path>` URLs, with no query, authorization or cookies. An unknown path returns 404. An upstream or integrity failure returns 502. The service never takes an upstream address from a client. `/healthz` confirms that the index loaded.
 
 Unbundled versions, API metadata, Forge and NeoForge installer-managed libraries, addons, modpacks, backups and player authentication are outside the index. Keep the needed upstream connections available. Enable caching only for content you may store and serve privately.
 

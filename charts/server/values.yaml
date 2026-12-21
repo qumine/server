@@ -25,6 +25,11 @@ downloadMirrors: {}
 geyser:
   enabled: false
   advertiseAddress: ""
+  # auto detects a recognized Floodgate addon. online never mounts its key.
+  authType: auto
+  # Override the bundled Standalone pin together or leave both empty.
+  url: ""
+  checksum: ""
 software: Paper
 version: "26.3"
 # Optional exact upstream selectors. A .mrpack supplies its own loader.

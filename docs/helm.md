@@ -155,7 +155,19 @@ geyser:
 
 Geyser Standalone runs as a second container in the same Pod and connects to Java over loopback. The launcher checks the pinned JAR against SHA-256 in its own scratch directory. Each Pod needs another 100m CPU and 512 MiB of requested memory. Use a Java 21+ image. The installed Java protocol must match Geyser or use a compatible version translator.
 
-Vanilla requires players to sign in with a Java account. On supported backends, supplying a pinned Floodgate addon named `geysermc-floodgate` (Plugin) or `mr-bwrnnfkb` (Mod) switches authentication to Floodgate using only that world's key. Remove any Geyser plugin or mod before enabling the sidecar. For native Bedrock leave the sidecar disabled.
+By default, `geyser.authType: auto` uses Java account sign-in unless you supply a pinned Floodgate addon named `geysermc-floodgate` (Plugin) or `mr-bwrnnfkb` (Mod) on a compatible backend. Set `authType: floodgate` to require one of those addons. Only Floodgate authentication mounts this world's Floodgate directory read-only. Set `authType: online` to require Java sign-in even with the addon installed. Vanilla uses online authentication.
+
+Leave both pins empty for the image's default release. To select a specific build, verify its SHA-256 against the publisher and supply both values. This example matches the current bundled pin.
+
+```yaml
+geyser:
+  enabled: true
+  authType: auto
+  url: https://download.geysermc.org/v2/projects/geyser/versions/2.12.2/builds/1344/downloads/standalone
+  checksum: sha256:2de725806af53124e9847458dd70ad9d5fea91b6767b365a7da2a89ee891bb13
+```
+
+Changing the effective pin or authentication restarts the Pod. The new sidecar verifies its download in fresh scratch space. The existing world stays on its claim. A container restart within the same Pod rechecks the cached JAR. Remove any Geyser plugin or mod before enabling the sidecar. For native Bedrock leave the sidecar disabled.
 
 Join from Java first. From a Bedrock client add the public host on port 19132, sign in and check both players can see each other in the same world. If the card appears but the join stalls, check UDP and the advertised address.
 
@@ -171,7 +183,7 @@ downloadMirrors:
   Forge: ""
 ```
 
-An entry overrides `downloadProxy` for both the server and its upgrade check. Empty means direct. The private mirror only knows bundled pins. For a custom build, use an external cache that knows that build or choose direct downloads. A failed cache request never retries directly.
+A software entry overrides `downloadProxy` for both the server and its upgrade check. The Geyser sidecar inherits `downloadProxy` independently. Use `downloadMirrors.Geyser` to override only the sidecar. Empty means direct. The private mirror only knows bundled pins. For a custom build, use an external cache that knows that build or choose direct downloads. A failed cache request never retries directly.
 
 For a fleet, add `--set-string downloadProxy=https://cache.example.net/minecraft` to the install command. The agent fetches public runtime files through that base URL. Leave it empty for direct downloads. This setting excludes player lookups, customer addons, modpacks and backups.
 

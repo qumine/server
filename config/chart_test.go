@@ -119,7 +119,41 @@ func TestHelmConfig(t *testing.T) {
 		if err != nil || !bytes.Contains(out, []byte(`args: ["geyser"]`)) || !bytes.Contains(out, []byte(`GEYSER_JAVA_AUTH_TYPE, value: "online"`)) || bytes.Count(out, []byte("targetPort: bedrock-rtc")) != 2 {
 			t.Fatalf("invalid Vanilla bridge: %v\n%s", err, out)
 		}
-		for _, bad := range []string{"software=Bedrock", "service.type=NodePort", "service.type=LoadBalancer", "service.port=19132"} {
+		const src = "https://download.geysermc.org/v2/projects/geyser/versions/2.12.2/builds/1344/downloads/standalone"
+		sum := "sha256:" + strings.Repeat("ab", 32)
+		pins := "geyser.url=" + src + ",geyser.checksum=" + sum
+		renderBridge := func(opts string) string {
+			t.Helper()
+			out, err := exec.Command(helm, append(args, "--set", opts)...).CombinedOutput()
+			if err != nil {
+				t.Fatalf("%v: %s", err, out)
+			}
+			before, bridge, ok := strings.Cut(string(out), "- name: geyser\n")
+			if !ok || strings.Contains(before, "QUMINE_GEYSER_") {
+				t.Fatal("expected isolated sidecar")
+			}
+			return bridge
+		}
+		plugin := "software=Paper,addons[0].kind=Plugin,addons[0].name=geysermc-floodgate,addons[0].url=https://example.org/plugin.jar,addons[0].checksum=" + sum
+		bridge := renderBridge(plugin + "," + pins + ",downloadProxy=https://cache,downloadMirrors.Paper=https://paper")
+		for _, want := range []string{`GEYSER_JAVA_AUTH_TYPE, value: "floodgate"`, `subPath: "plugins/floodgate", readOnly: true`, `QUMINE_GEYSER_URL, value: "` + src + `"`, `QUMINE_GEYSER_CHECKSUM, value: "` + sum + `"`, `QUMINE_DOWNLOAD_PROXY, value: "https://cache"`} {
+			if !strings.Contains(bridge, want) {
+				t.Errorf("missing %s", want)
+			}
+		}
+		bridge = renderBridge(plugin + ",geyser.authType=online,downloadProxy=https://cache,downloadMirrors.Geyser=")
+		if strings.Contains(bridge, "/floodgate") || strings.Contains(bridge, "QUMINE_DOWNLOAD_PROXY") || !strings.Contains(bridge, `GEYSER_JAVA_AUTH_TYPE, value: "online"`) {
+			t.Fatal("online override retained key access or proxy")
+		}
+		bridge = renderBridge("software=Fabric,addons[0].kind=Mod,addons[0].name=mr-bwrnnfkb,addons[0].url=https://example.org/mod.jar,addons[0].checksum=" + sum + ",geyser.authType=floodgate")
+		if !strings.Contains(bridge, `subPath: "config/floodgate", readOnly: true`) {
+			t.Fatal("missing mod key mount")
+		}
+		for _, bad := range []string{
+			"geyser.authType=offline", "geyser.authType=floodgate", plugin + ",software=Vanilla",
+			"geyser.url=" + src, "geyser.checksum=" + sum, pins + "ff", strings.Replace(pins, "1344", "latest", 1),
+			"software=Bedrock", "service.type=NodePort", "service.type=LoadBalancer", "service.port=19132",
+		} {
 			if err := exec.Command(helm, append(args, "--set", bad)...).Run(); err == nil {
 				t.Errorf("allowed %s with Geyser", bad)
 			}

@@ -4,6 +4,8 @@ Changes are grouped by release, newest first. Upgrade notes call out steps for e
 
 ## Unreleased
 
+- [Geyser Standalone](docs/helm.md#bedrock-players-on-java) accepts paired Helm release and SHA-256 pins and explicit online or Floodgate authentication. Automatic detection remains the default. The sidecar now inherits `downloadProxy`. Upgrade the mirror for the bundled pin or set `downloadMirrors.Geyser: ""` before restarting. Existing worlds need no migration.
+
 ## 0.2.0 · 2026-12-21
 
 - [Upgrade checks](docs/runtime.md#check-an-upgrade) report planned modpack changes, preserved edits, download and staging estimates, saved Java data versions and advisory Fabric diagnostics. Existing worlds restart as before.

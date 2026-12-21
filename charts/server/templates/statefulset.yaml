@@ -126,18 +126,44 @@ spec:
           readOnly: true
         {{- end }}
       {{- if .Values.geyser.enabled }}
+      {{- $g := mergeOverwrite (dict "authType" "auto" "url" "" "checksum" "") .Values.geyser }}
+      {{- if or (ne $g.url "") (ne $g.checksum "") }}
+      {{- if not (and (regexMatch `^https://download\.geysermc\.org/v2/projects/geyser/versions/[0-9][0-9A-Za-z._+-]{0,63}/builds/[1-9][0-9]{0,9}/downloads/standalone$` $g.url) (regexMatch `^sha256:[0-9a-f]{64}$` $g.checksum)) }}
+      {{- fail "Set geyser.url and geyser.checksum together to a pinned Geyser Standalone release and lowercase sha256 digest" }}
+      {{- end }}
+      {{- end }}
+      {{- if not (has $g.authType (list "auto" "online" "floodgate")) }}
+      {{- fail "geyser.authType must be auto, online or floodgate" }}
+      {{- end }}
       {{- $key := "" }}
       {{- range .Values.addons }}
       {{- if eq (lower .name) "mr-wkkoqhrh" }}{{ fail "Remove the Geyser plugin or mod before enabling the sidecar" }}{{ end }}
-      {{- if and (eq .kind "Plugin") (eq .name "geysermc-floodgate") }}{{ $key = "plugins/floodgate" }}{{ end }}
-      {{- if and (eq .kind "Mod") (eq (lower .name) "mr-bwrnnfkb") }}{{ $key = "config/floodgate" }}{{ end }}
+      {{- if and (eq .kind "Plugin") (eq .name "geysermc-floodgate") }}
+      {{- if not (has $.Values.software (list "Paper" "Purpur" "Leaf" "Folia")) }}{{ fail "Floodgate Plugin requires a Paper-compatible server" }}{{ end }}
+      {{- $key = "plugins/floodgate" }}
       {{- end }}
+      {{- if and (eq .kind "Mod") (eq (lower .name) "mr-bwrnnfkb") }}
+      {{- if not (has $.Values.software (list "Fabric" "Quilt" "Forge" "NeoForge")) }}{{ fail "Floodgate Mod requires a mod loader" }}{{ end }}
+      {{- $key = "config/floodgate" }}
+      {{- end }}
+      {{- end }}
+      {{- if and (eq $g.authType "floodgate") (not $key) }}
+      {{- fail "geyser.authType=floodgate requires the geysermc-floodgate Plugin or mr-bwrnnfkb Mod" }}
+      {{- end }}
+      {{- if eq $g.authType "online" }}{{ $key = "" }}{{ end }}
       - name: geyser
         image: {{ include "qumine-server.image" . | quote }}
         imagePullPolicy: {{ .Values.image.pullPolicy }}
         args: ["geyser"]
         workingDir: /tmp
         env:
+        {{- with include "qumine-server.proxyFor" (dict "Values" .Values "target" "Geyser") }}
+        - {name: QUMINE_DOWNLOAD_PROXY, value: {{ . | quote }}}
+        {{- end }}
+        {{- if $g.url }}
+        - {name: QUMINE_GEYSER_URL, value: {{ $g.url | quote }}}
+        - {name: QUMINE_GEYSER_CHECKSUM, value: {{ $g.checksum | quote }}}
+        {{- end }}
         - {name: GEYSER_BEDROCK_PORT, value: "19132"}
         - {name: GEYSER_BEDROCK_SIGNALING_MODE, value: builtin}
         - {name: GEYSER_BEDROCK_SIGNALING_STUN_DISCOVERY, value: "false"}
