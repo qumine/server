@@ -104,6 +104,7 @@ Server names below use the `qumine_server_` prefix. The agent reuses its [status
 | `data_bytes` | Allocated bytes from the last completed directory scan. Scrapes share a five-minute cache and skip the reading until the first scan finishes. |
 | `data_available_bytes`, `data_capacity_bytes` | Bytes available to the agent and total bytes on the filesystem containing the data directory, queried at each scrape. |
 | `downloads_total`, `download_bytes_total` | Verified runtime downloads and bytes this boot. |
+| `backup_save_pause_seconds` | Histogram from the live backup’s first `save-off` attempt through `save-on` cleanup, including failed confirmations. Excludes saves already disabled by an operator. An unconfirmed pause may continue beyond the observation. |
 | `backups_total{result}`, `backup_duration_seconds` | Completed live backups by `success` or `error`, and a duration histogram across both results. |
 
 The mirror reports `qumine_mirror_cache_requests_total{result}` for permitted lookups (`hit`, `miss`, `error`), `qumine_mirror_response_bytes_total` for bytes written from verified artifacts and `qumine_mirror_upstream_failures_total` for failed fetches including failed verification. Concurrent waiters share one fetch. Both listeners also expose Go and process collectors for the supervising binary.

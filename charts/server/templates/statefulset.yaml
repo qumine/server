@@ -1,4 +1,4 @@
-{{- range $key, $value := dict "startupProbe.periodSeconds" .Values.startupProbe.periodSeconds "startupProbe.failureThreshold" .Values.startupProbe.failureThreshold "terminationGracePeriodSeconds" .Values.terminationGracePeriodSeconds }}
+{{- range $key, $value := dict "liveBackupTimeoutSeconds" .Values.liveBackupTimeoutSeconds "startupProbe.periodSeconds" .Values.startupProbe.periodSeconds "startupProbe.failureThreshold" .Values.startupProbe.failureThreshold "terminationGracePeriodSeconds" .Values.terminationGracePeriodSeconds }}
 {{- $min := ternary 120 1 (eq $key "terminationGracePeriodSeconds") }}
 {{- if or (not (regexMatch "^[1-9][0-9]{0,9}$" (toString $value))) (lt (int $value) $min) (gt (int $value) 2147483647) }}
 {{- fail (printf "%s must be an integer from %d to 2147483647" $key $min) }}
@@ -65,7 +65,7 @@ spec:
       - name: server
         image: {{ include "qumine-server.image" . | quote }}
         imagePullPolicy: {{ .Values.image.pullPolicy }}
-        args: ["run", "--metrics-bind-address={{ if $metrics }}:{{ end }}{{ $metrics }}"{{ if gt (int $timeout) 0 }}, "--unresponsive-timeout={{ $timeout }}s"{{ end }}]
+        args: ["run", "--metrics-bind-address={{ if $metrics }}:{{ end }}{{ $metrics }}"{{ if ne (int .Values.liveBackupTimeoutSeconds) 1800 }}, "--live-backup-timeout={{ .Values.liveBackupTimeoutSeconds }}s"{{ end }}{{ if gt (int $timeout) 0 }}, "--unresponsive-timeout={{ $timeout }}s"{{ end }}]
         env:
         - name: QUMINE_LOG_FORMAT
           value: {{ .Values.logging.format | quote }}

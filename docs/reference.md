@@ -12,6 +12,7 @@ Choose a topic below. For a first installation, choose [Docker Compose](compose.
 | [Agent HTTP API](api.md) | Authentication, methods, examples and response codes |
 | [Monitoring](monitoring.md#check-a-server) | Game ping metrics, [graceful shutdown](runtime.md#supervision) and [low-space alerts](monitoring.md#low-space-alerts) |
 | [Status fields](status.md) | Installation diagnostics, player counts and performance |
+| [Live backups](backups.md#live-backup) | Deadline, save recovery and [pause duration metrics](monitoring.md#check-a-server) |
 | [Archive jobs](jobs.md) | Upload bounds, [local verification](backups.md#verify-a-local-backup), restore rules and dimension resets |
 
 ## Topic shortcuts

@@ -104,11 +104,16 @@ func run(args []string) int {
 		return agent.CheckJob(ctx, paths, *versions, *volume, *termination, userAgent, *prepare)
 	case "run":
 		fs := flag.NewFlagSet("run", flag.ContinueOnError)
+		liveTimeout := fs.Duration("live-backup-timeout", backup.DefaultLiveTimeout, "total live backup deadline before save-on cleanup")
 		timeout := fs.Duration("unresponsive-timeout", 0, "request stop after continuous status ping failures following readiness (0 disables)")
 		metrics := fs.String("metrics-bind-address", "0", "private Prometheus listener (0 disables)")
 		listen := fs.String("listen-address", listenDefault, "address of the agent API")
 		if err := fs.Parse(args); err != nil {
 			return flagExit(err)
+		}
+		if *liveTimeout <= 0 {
+			fmt.Fprintln(os.Stderr, "--live-backup-timeout must be positive")
+			return 2
 		}
 		if *timeout < 0 {
 			fmt.Fprintln(os.Stderr, "--unresponsive-timeout must be nonnegative")
@@ -117,7 +122,7 @@ func run(args []string) int {
 		stop := make(chan os.Signal, 4)
 		signal.Notify(stop, syscall.SIGTERM, syscall.SIGINT)
 		defer signal.Stop(stop)
-		return agent.Run(context.Background(), agent.Options{Paths: paths, ListenAddr: *listen, MetricsAddr: *metrics, UnresponsiveTimeout: *timeout, UserAgent: userAgent, Log: log, Stop: stop})
+		return agent.Run(context.Background(), agent.Options{Paths: paths, ListenAddr: *listen, MetricsAddr: *metrics, LiveBackupTimeout: *liveTimeout, UnresponsiveTimeout: *timeout, UserAgent: userAgent, Log: log, Stop: stop})
 	case "serve":
 		fs := flag.NewFlagSet("serve", flag.ContinueOnError)
 		listen := fs.String("listen-address", listenDefault, "address of the agent API")

@@ -90,6 +90,10 @@ Check the Job and its Pod events on timeout. These commands read the JSON termin
 
 Use this only on a running Java server that supports `save-off`, `save-all flush` and `save-on`. Schedule a quiet period. These commands control Minecraft saves. Plugins and external databases may need separate backups.
 
+The agent allows **30 minutes** from accepting a live backup through `save-off`, flush, archiving and all upload attempts. Set a positive duration with `qumine-agent run --live-backup-timeout=45m` or use `liveBackupTimeoutSeconds: 2700` in standalone Helm. Choose a window that covers your largest world at the slowest expected upload speed. Longer windows leave more unsaved changes at risk if the server crashes.
+
+At the deadline the agent cancels the work and fails the backup. It waits for archive reads and uploads to stop before attempting `save-on` with a separate one-minute retry window. Blocked filesystem calls can delay cleanup. If the agent warns that `save-on` was unconfirmed, check the console immediately. Abort failed multipart uploads at the store. Offline Jobs and explicit save pauses keep their own limits.
+
 [Enable authentication](operations.md#enable-the-management-api) and merge `backupOrigin: "https://bucket.example.org"` into the same values file using the exact scheme, host and optional port of the signed URLs. Omit the trailing slash, path and query. [Apply the change](customize.md#apply-your-changes) before opening the tunnel. Use the [agent shell helper](operations.md#read-status) in this directory.
 
 ```sh

@@ -49,6 +49,7 @@ type Options struct {
 	Log                 *slog.Logger
 	Stop                <-chan os.Signal
 	UnresponsiveTimeout time.Duration
+	LiveBackupTimeout   time.Duration
 
 	// Overrides for tests.
 	Listener           net.Listener // instead of listening on ListenAddr
@@ -174,7 +175,7 @@ func run(ctx context.Context, opts Options) (int, error) {
 	}
 	logs := console.NewBuffer(10000)
 	con := console.New(logs)
-	backups := &backup.Manager{DataDir: paths.Data, OriginFile: filepath.Join(runtimev1.AgentTokenDir, "backup-origin"), Console: con, UserAgent: opts.UserAgent, Log: log}
+	backups := &backup.Manager{LiveTimeout: opts.LiveBackupTimeout, DataDir: paths.Data, OriginFile: filepath.Join(runtimev1.AgentTokenDir, "backup-origin"), Console: con, UserAgent: opts.UserAgent, Log: log}
 
 	// Liveness must answer while addons download, and the API serves until
 	// the server exited, also after a stop request.
@@ -188,7 +189,8 @@ func run(ctx context.Context, opts Options) (int, error) {
 	if opts.MetricsAddr != "" && opts.MetricsAddr != "0" {
 		bm := newBackupMetrics()
 		backups.OnComplete = bm.observe
-		stopMetrics, err := monitoring.Listen(opts.MetricsAddr, log, serverMetrics{st}, bm.count, bm.duration)
+		backups.OnSavePause = func(d time.Duration) { bm.pause.Observe(d.Seconds()) }
+		stopMetrics, err := monitoring.Listen(opts.MetricsAddr, log, serverMetrics{st}, bm.count, bm.duration, bm.pause)
 		if err != nil {
 			return 1, fail(agentv1.ReasonPrepareFailed, err)
 		}
