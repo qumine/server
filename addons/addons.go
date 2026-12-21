@@ -242,26 +242,10 @@ func (s *Syncer) Sync(ctx context.Context, list []runtimev1.Addon) error {
 		order = append(order, k)
 	}
 
-	var kept []installed
+	var obsolete []installed
 	for _, in := range st.Installed {
-		w, ok := wanted[key(in.Kind, in.Name)]
-		if ok && w.path == in.Path {
-			kept = append(kept, in)
-			continue
-		}
-		if s.owned(in.Path) {
-			s.log().Info("leaving a removed addon's file to the modpack", "addon", in.Name, "path", in.Path)
-			continue
-		}
-		// Ownership is only dropped once removed, so a failure is retried.
-		if err := s.removeIfUnchanged(in); err != nil {
-			return &Error{Reason: agentv1.ReasonAddonDownloadFailed, Addon: in.Name, Err: fmt.Errorf("removing %s: %w", in.Path, err)}
-		}
-	}
-	if len(kept) != len(st.Installed) {
-		st.Installed = kept
-		if err := s.Dir.SaveState(stateFile, st); err != nil {
-			return err
+		if w, ok := wanted[key(in.Kind, in.Name)]; !ok || w.path != in.Path {
+			obsolete = append(obsolete, in)
 		}
 	}
 	recorded := st.byPath()
@@ -306,17 +290,30 @@ admit:
 		}
 	}
 
-	// Mods are checked before any is installed, those already in place
-	// too: they may have been uploaded by hand.
+	// Check loader compatibility and any conflicts that appeared during
+	// downloads before installing anything. Each write is still guarded.
 	for _, w := range inPlace {
+		if len(need) > 0 {
+			if err := s.checkInstalled(w); err != nil {
+				return err
+			}
+		}
 		if err := s.checkMod(w, w.path, nil); err != nil {
 			return err
 		}
 	}
 	for _, w := range need {
+		if s.exists(w.path) {
+			if _, err := s.checkExisting(w, recorded); err != nil {
+				return err
+			}
+		}
 		if err := s.checkMod(w, s.cachePath(w.sum), nil); err != nil {
 			return err
 		}
+	}
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 
 	for _, w := range need {
@@ -344,11 +341,22 @@ admit:
 		next := make([]installed, 0, len(order))
 		for _, k := range order {
 			w := wanted[k]
-			if !s.matches(w.path, w.sum) {
-				return &Error{Reason: agentv1.ReasonAddonConflict, Addon: w.addon.Name,
-					Err: fmt.Errorf("%s changed while addons were installed; remove or rename it", w.path)}
+			if err := s.checkInstalled(w); err != nil {
+				return err
 			}
 			next = append(next, installed{Kind: w.addon.Kind, Name: w.addon.Name, Path: w.path, Checksum: w.sum.String()})
+		}
+		// Keep obsolete entries in every progress save until all replacements
+		// are in place. A failed removal will be retried on the next sync.
+		for _, in := range obsolete {
+			if s.owned(in.Path) {
+				s.log().Info("leaving a removed addon's file to the modpack", "addon", in.Name, "path", in.Path)
+				continue
+			}
+			replacement := wanted[key(in.Kind, in.Name)]
+			if err := s.removeIfUnchanged(in, replacement.path); err != nil {
+				return &Error{Reason: agentv1.ReasonAddonDownloadFailed, Addon: in.Name, Err: fmt.Errorf("removing %s: %w", in.Path, err)}
+			}
 		}
 		if slices.Equal(st.Installed, next) {
 			return nil
@@ -363,6 +371,14 @@ admit:
 		keep[w.sum.FileName()] = true
 	}
 	s.pruneCache(keep)
+	return nil
+}
+
+func (s *Syncer) checkInstalled(w want) error {
+	if !s.matches(w.path, w.sum) {
+		return &Error{Reason: agentv1.ReasonAddonConflict, Addon: w.addon.Name,
+			Err: fmt.Errorf("%s changed while addons were installed; remove or rename it", w.path)}
+	}
 	return nil
 }
 
@@ -586,32 +602,45 @@ func (s *Syncer) unchanged(in installed) bool {
 	return err == nil && s.matches(in.Path, sum)
 }
 
-func (s *Syncer) removeIfUnchanged(in installed) error {
-	return s.Dir.Update(func() error {
-		if !s.exists(in.Path) {
+// The caller holds the volume lock.
+func (s *Syncer) removeIfUnchanged(in installed, replacement string) error {
+	old, err := s.Dir.Root().Lstat(in.Path)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
 			return nil
 		}
-		// A file that cannot be read now was not changed by hand.
-		same := false
-		if sum, err := fetch.ParseChecksum(in.Checksum); err == nil {
-			same, err = s.verify(in.Path, sum)
-			switch {
-			case errors.Is(err, fs.ErrNotExist):
-				return nil
-			case err != nil:
-				return err
-			}
-		}
-		if !same {
-			s.log().Info("keeping removed addon's file, it was changed by hand", "addon", in.Name, "path", in.Path)
-			return nil
-		}
-		if err := s.Dir.Root().Remove(in.Path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	// A case-only rename can still point to the file we just verified.
+	if replacement != "" {
+		current, err := s.Dir.Root().Lstat(replacement)
+		if err != nil {
 			return err
 		}
-		s.log().Info("uninstalled addon", "addon", in.Name, "path", in.Path)
+		if os.SameFile(old, current) {
+			return nil
+		}
+	}
+	// A file that cannot be read now was not changed by hand.
+	same := false
+	if sum, err := fetch.ParseChecksum(in.Checksum); err == nil {
+		same, err = s.verify(in.Path, sum)
+		switch {
+		case errors.Is(err, fs.ErrNotExist):
+			return nil
+		case err != nil:
+			return err
+		}
+	}
+	if !same {
+		s.log().Info("keeping removed addon's file, it was changed by hand", "addon", in.Name, "path", in.Path)
 		return nil
-	})
+	}
+	if err := s.Dir.Root().Remove(in.Path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	s.log().Info("uninstalled addon", "addon", in.Name, "path", in.Path)
+	return nil
 }
 
 // pruneCache removes cached files no listed addon uses, and stale

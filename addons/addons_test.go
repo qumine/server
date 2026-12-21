@@ -143,7 +143,20 @@ func TestSyncInstallsUpdatesAndRemoves(t *testing.T) {
 		t.Error("not restored from the cache")
 	}
 
-	// New checksum: replaced. Datapack dropped: removed.
+	// Dropping a datapack must wait until the replacement plugin verifies.
+	journal := filepath.Join(dir, datadir.StateDir, stateFile)
+	before := read(t, journal)
+	bad := r.addon(runtimev1.AddonPlugin, "EssentialsX", "p1.jar", sha256sum(v2))
+	if ae, ok := errors.AsType[*Error](s.Sync(ctx, []runtimev1.Addon{bad})); !ok || ae.Reason != agentv1.ReasonAddonChecksumMismatch {
+		t.Fatalf("failed update = %v", ae)
+	}
+	if read(t, filepath.Join(dir, "plugins/EssentialsX.jar")) != "plugin v1" ||
+		read(t, filepath.Join(dir, "world/datapacks/terralith.zip")) != "datapack" ||
+		read(t, journal) != before {
+		t.Fatal("failed update changed installed addons or their journal")
+	}
+
+	// Retry with the correct download: replace the plugin and remove the datapack.
 	list = []runtimev1.Addon{r.addon(runtimev1.AddonPlugin, "EssentialsX", "p2.jar", sha256sum(v2))}
 	if err := s.Sync(ctx, list); err != nil {
 		t.Fatal(err)
@@ -173,6 +186,26 @@ func TestSyncInstallsUpdatesAndRemoves(t *testing.T) {
 	write(t, filepath.Join(dir, datadir.StateDir, stateFile), "{")
 	if _, err := InstalledPaths(s.Dir); err == nil {
 		t.Error("accepted a corrupt install record")
+	}
+}
+
+func TestSyncCaseOnlyRename(t *testing.T) {
+	body := []byte("plugin")
+	r := newRepo(t, map[string][]byte{"plugin.jar": body})
+	s, dir := newSyncer(t, r)
+	a := r.addon(runtimev1.AddonPlugin, "EssentialsX", "plugin.jar", sha256sum(body))
+	if err := s.Sync(t.Context(), []runtimev1.Addon{a}); err != nil {
+		t.Fatal(err)
+	}
+	a.Name = "essentialsx"
+	if err := s.Sync(t.Context(), []runtimev1.Addon{a}); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(t, filepath.Join(dir, "plugins/essentialsx.jar")); got != string(body) {
+		t.Fatalf("renamed plugin = %q", got)
+	}
+	if entries, err := os.ReadDir(filepath.Join(dir, "plugins")); err != nil || len(entries) != 1 {
+		t.Errorf("expected one plugin after rename, got %v, %v", entries, err)
 	}
 }
 
@@ -313,6 +346,9 @@ func TestSyncChecksDestinationAtInstall(t *testing.T) {
 			err := <-errc
 			if ae, ok := errors.AsType[*Error](err); !ok || ae.Reason != agentv1.ReasonAddonConflict {
 				t.Fatalf("err = %v", err)
+			}
+			if _, err := os.Stat(filepath.Join(dir, "plugins/Late.jar")); !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("installed Late despite a conflict: %v", err)
 			}
 			if got := read(t, path); got != "uploaded during the download" {
 				t.Errorf("file = %q", got)
