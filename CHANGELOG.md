@@ -4,6 +4,8 @@ Changes are grouped by release, newest first. Upgrade notes call out steps for e
 
 ## Unreleased
 
+- [Verify a local backup](docs/backups.md#verify-a-local-backup) against a trusted digest and inspect the restored world in temporary storage without starting Minecraft.
+
 ## 0.2.0 · 2026-12-21
 
 - [Upgrade checks](docs/runtime.md#check-an-upgrade) report planned modpack changes, preserved edits, download and staging estimates, saved Java data versions and advisory Fabric diagnostics. Existing worlds restart as before.
