@@ -579,12 +579,18 @@ func TestSavePause(t *testing.T) {
 				paused <- err
 			}()
 			<-console.held
+			if m.CloseIfIdleSince(time.Now()) {
+				t.Fatal("shutdown admitted during save pause")
+			}
 			start := time.Now()
 			if res, err := m.Resume(t.Context(), "p"); err != nil || !res.Expired {
 				t.Errorf("resume = %+v %v, want expired", res, err)
 			}
 			if d := time.Since(start); d != 0 {
 				t.Errorf("the resume waited %s for the flush", d)
+			}
+			if m.CloseIfIdleSince(start.Add(-time.Second)) {
+				t.Fatal("shutdown counted a recent save pause as idle")
 			}
 			// The agent answers the pause 500, "context canceled".
 			if err := <-paused; !errors.Is(err, context.Canceled) ||

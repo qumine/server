@@ -6,6 +6,8 @@ startupProbe:
   failureThreshold: 120
 # Leave time for backup cancellation and the final world save.
 terminationGracePeriodSeconds: 120
+# Request a graceful stop after sustained ping failures following readiness.
+unresponsiveTimeoutSeconds: 0
 image:
   repository: ghcr.io/qumine/server
   # Selected from versions.json, e.g. java25-v<appVersion> or native-v<appVersion>.

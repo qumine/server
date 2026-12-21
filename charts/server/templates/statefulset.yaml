@@ -4,6 +4,10 @@
 {{- fail (printf "%s must be an integer from %d to 2147483647" $key $min) }}
 {{- end }}
 {{- end }}
+{{- $timeout := .Values.unresponsiveTimeoutSeconds }}
+{{- if or (not (regexMatch "^(0|[1-9][0-9]{0,9})$" (toString $timeout))) (gt (int $timeout) 2147483647) }}
+{{- fail "unresponsiveTimeoutSeconds must be an integer from 0 to 2147483647" }}
+{{- end }}
 {{- $metrics := int .Values.metrics.port }}
 {{- if or (not (regexMatch "^(0|[1-9][0-9]{0,4})$" (toString .Values.metrics.port))) (gt $metrics 65535) (and (ne $metrics 0) (lt $metrics 1024)) (has $metrics (list 8080 19132 25565)) }}
 {{- fail "metrics.port must be 0 or a free port from 1024 to 65535" }}
@@ -61,7 +65,7 @@ spec:
       - name: server
         image: {{ include "qumine-server.image" . | quote }}
         imagePullPolicy: {{ .Values.image.pullPolicy }}
-        args: ["run", "--metrics-bind-address={{ if $metrics }}:{{ end }}{{ $metrics }}"]
+        args: ["run", "--metrics-bind-address={{ if $metrics }}:{{ end }}{{ $metrics }}"{{ if gt (int $timeout) 0 }}, "--unresponsive-timeout={{ $timeout }}s"{{ end }}]
         env:
         - name: QUMINE_LOG_FORMAT
           value: {{ .Values.logging.format | quote }}

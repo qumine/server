@@ -20,6 +20,8 @@ curl -fsS http://127.0.0.1:19090/metrics | grep '^qumine_server_'
 
 The scraper’s `up` measures reachability. `qumine_server_ready` measures whether the game accepts players. An agent can be reachable throughout a long installation.
 
+`qumine_server_last_successful_ping_timestamp_seconds` appears after the first valid game response and keeps its Unix timestamp during outages. `qumine_server_consecutive_ping_failures` counts failed checks including startup and resets to zero on success. Both gauges work independently of [optional graceful shutdown](runtime.md#supervision).
+
 ## Discovery
 
 Use one discovery mechanism per collector. This job works with Prometheus or VictoriaMetrics vmagent. Grant the collector Pod discovery in the selected namespaces. Keep the default `instance` label. Include running Pods before readiness so startup stays visible.
