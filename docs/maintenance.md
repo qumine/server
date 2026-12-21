@@ -77,6 +77,8 @@ Run the [public verification steps](releases.md#verify-delivery) and test regist
 
 If a step failed after publishing an artifact, inspect the registry and release first. Reuse an already built chart when retrying its upload. For a change to the released contents, use a new version and leave previous tags and digests intact.
 
+For draft 491730508 only, review the recovery commit and run **Recover v0.2.0** manually on `main`. It rechecks the signed tag, original attestations and catalog, then assigns the missing chart tag to the existing manifest. It compares the pulled archive before attesting the manifest, promoting the default runtime and publishing the draft. An unexpected chart tag or stable channel stops recovery. Inspect both channels before retrying. After publication, follow the [v0.2.0 verification steps](releases.md) and check the configured announcement.
+
 ## Discord announcements
 
 [Discord release announcement](../.github/workflows/discord.yml) runs after
