@@ -26,12 +26,15 @@ import (
 // CheckReport also serves the catalog preview. It never carries private
 // launch arguments, request headers or a reference to the data volume.
 type CheckReport struct {
-	Runtime       *config.RuntimeInfo `json:"runtime"`
-	Modpack       *modpack.Plan       `json:"modpack,omitempty"`
-	Bedrock       *bedrock.Plan       `json:"bedrock,omitempty"`
-	WorldChecked  bool                `json:"worldChecked"`
-	Source        string              `json:"source"`
-	InstallSHA256 string              `json:"installSHA256,omitempty"`
+	Runtime          *config.RuntimeInfo `json:"runtime"`
+	Modpack          *modpack.Plan       `json:"modpack,omitempty"`
+	Bedrock          *bedrock.Plan       `json:"bedrock,omitempty"`
+	SavedDataVersion int32               `json:"savedDataVersion,omitempty"`
+	ModpackChanges   *modpack.Changes    `json:"modpackChanges,omitempty"`
+	Fabric           *addons.FabricScan  `json:"fabric,omitempty"`
+	WorldChecked     bool                `json:"worldChecked"`
+	Source           string              `json:"source"`
+	InstallSHA256    string              `json:"installSHA256,omitempty"`
 }
 
 func (r *CheckReport) selection() *agentv1.RuntimeSelection {
@@ -127,20 +130,29 @@ func checkConfig(ctx context.Context, cfg *runtimev1.Config, ri *config.RuntimeI
 		report.InstallSHA256 = r.InstallSHA256
 	}
 	if d != nil {
-		if err := world.CheckUpgrade(volume, ri.Type, ri.DataVersion); err != nil {
+		report.SavedDataVersion, err = world.CheckUpgradeFrom(volume, ri.Type, ri.DataVersion)
+		if err != nil {
 			return nil, fail(agentv1.ReasonInvalidConfig, err)
 		}
 	}
 	s.Dir = d
-	freed, err := s.CheckSourcesForAddons(ctx, plan, addonPath)
+	if ri.Type == runtimev1.SoftwareFabric {
+		report.Fabric = new(addons.FabricScan)
+	}
+	report.ModpackChanges, err = s.Preview(ctx, plan, report.Fabric)
 	if err != nil {
 		return nil, packFailure(err)
 	}
-	if err := addons.CheckWithData(ctx, dl, runtimev1.Software{Type: ri.Type, Version: ri.Version, LoaderVersion: ri.LoaderVersion}, cfg.Server.Addons, d, freed); err != nil {
+	freed := report.ModpackChanges.FreedPaths(addonPath)
+	target := runtimev1.Software{Type: ri.Type, Version: ri.Version, LoaderVersion: ri.LoaderVersion}
+	if err := addons.CheckWithDiagnostics(ctx, dl, target, cfg.Server.Addons, d, freed, report.Fabric); err != nil {
 		if ae, ok := errors.AsType[*addons.Error](err); ok {
 			return nil, fail(ae.Reason, ae)
 		}
 		return nil, fail(agentv1.ReasonAddonDownloadFailed, err)
+	}
+	if report.Fabric != nil {
+		report.Fabric.Finish()
 	}
 	b, err := bedrock.Check(ctx, d, &dl, ri.Version, cfg.Server.BedrockPacks)
 	if err != nil {
