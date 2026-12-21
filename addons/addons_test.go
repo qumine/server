@@ -199,9 +199,17 @@ func TestSyncNeverTouchesUserFiles(t *testing.T) {
 	if err := s.Sync(ctx, []runtimev1.Addon{r.addon(runtimev1.AddonPlugin, "Mine", "a.jar", sha256sum(jar))}); err != nil {
 		t.Fatal(err)
 	}
+	next := []runtimev1.Addon{r.addon(runtimev1.AddonPlugin, "Mine", "b.jar", sha256sum(update))}
+	check := func() error { return CheckWithData(ctx, s.Downloader, runtimev1.Software{}, next, s.Dir, nil) }
+	if err := check(); err != nil {
+		t.Fatalf("preflight of managed update: %v", err)
+	}
 	write(t, filepath.Join(dir, "plugins/Mine.jar"), "patched by hand")
+	if ae, ok := errors.AsType[*Error](check()); !ok || ae.Reason != agentv1.ReasonAddonConflict {
+		t.Fatalf("preflight of modified file: %v", ae)
+	}
 	// An update of the modified addon is refused too.
-	err = s.Sync(ctx, []runtimev1.Addon{r.addon(runtimev1.AddonPlugin, "Mine", "b.jar", sha256sum(update))})
+	err = s.Sync(ctx, next)
 	if ae, ok := errors.AsType[*Error](err); !ok || ae.Reason != agentv1.ReasonAddonConflict {
 		t.Fatalf("update over a modified file: err = %v", err)
 	}

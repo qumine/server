@@ -83,7 +83,7 @@ helm upgrade --install modded oci://ghcr.io/qumine/charts/qumine-server \
 ```
 
 - **Install.** The agent validates the archive and game selection before it starts Minecraft. Exclusions are [path patterns](content.md#the-modpack) relative to `/data`. The config is visible in a ConfigMap. Use URLs without private credentials.
-- **Update.** Back up the world, change the URL and checksum, then repeat the command. For a changed configuration or image using packs, custom builds or unlisted versions, Helm runs a pre-upgrade Job with the candidate config and no world volume. If it fails, inspect `kubectl -n games logs job/modded-check`. The running release keeps its configuration. The check needs Helm hooks and access to the selected image and pack sources. A plain YAML renderer can skip Helm hooks.
+- **Update.** Back up the world, change the URL and checksum, then repeat the command. For a changed configuration or image using individual addons, packs, custom builds or unlisted versions, Helm runs a pre-upgrade Job with the candidate config and no world volume. If it fails, inspect `kubectl -n games logs job/modded-check`. The running release keeps its configuration. The check needs Helm hooks and access to the selected image and pack sources. A plain YAML renderer can skip Helm hooks.
 - **Remove.** Set `modpack: null` and repeat the command. The agent removes unchanged managed files. It keeps edited overrides and refuses to overwrite a conflicting mod. Removing mods can damage an existing world when the game saves it.
 
 The Job checks compatibility and file availability. The server repeats validation at startup and checks the actual world, file conflicts, space and full hashes. A Helm rollback cannot undo changes to a saved world. Restore the matching data backup and values together if necessary. See [check an upgrade](runtime.md#check-an-upgrade) for an optional read-only volume check.
@@ -187,7 +187,7 @@ To keep a fixed share, set `jvm.heapPercentage` to an integer from 25 to 90. For
 
 The default 500m CPU request affects scheduling. Set `resources.limits.cpu` if you need a hard CPU limit. For example, a limit of `1500m` lets Java size its thread pools for two processors if both are available. The kernel still enforces 1.5 CPUs. See [JVM sizing](runtime.md#jvm-sizing) for the collector settings.
 
-- The chart writes the runtime and access JSON files. Use the values file for game settings, JVM settings, properties, addons and access. Changes to the generated config restart the Pod.
+- The chart writes the runtime and access JSON files. Use the values file for game settings, JVM settings, properties, addons and access. On Java, edits limited to `access.allowlist.players` and `access.allowlist.enabled` apply [live](runtime.md#access-changes) once Kubernetes projects the ConfigMap. Changing `access.allowlist.enforce`, operators or runtime settings restarts the Pod.
 - Supply an existing Secret with key `token` via `agentTokenSecret` if management access is needed. Without it the agent refuses authenticated operations. Neither Service publishes the management port.
 - Data lives on a 10 GiB ReadWriteOnce claim by default. Set `storage.existingClaim` for an existing world. The StatefulSet keeps its claim on uninstall. Reinstall with the same release name and namespace to reuse it. Back up the world before changing software.
 - For automatic backups, lifecycle management or wake-on-join, let QuMine Operator create the workload from a MinecraftServer resource. Never mount one world in two running workloads.
