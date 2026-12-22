@@ -85,7 +85,6 @@ type Resolver interface {
 	Resolve(ctx context.Context, name string) (string, error)
 }
 
-// ErrNoAccount means no Minecraft account has the name.
 var ErrNoAccount = errors.New("no Minecraft account has this name")
 
 type Console interface {
@@ -472,8 +471,6 @@ func (m *Manager) ApplyLive(ctx context.Context, a *runtimev1.Access, con Consol
 		return errors.Join(errs...)
 	}
 
-	// complete: every listed entry is as listed once the commands ran.
-	complete := true
 	if !slices.Equal(players, m.st.Allowlist) || m.playersMissing(players) {
 		err := m.Dir.Update(func() error {
 			current, err := readJSONList[player](m.Dir, whitelistFile, m.log())
@@ -493,7 +490,8 @@ func (m *Manager) ApplyLive(ctx context.Context, a *runtimev1.Access, con Consol
 	if m.reload && run("whitelist reload") {
 		m.reload = false
 	}
-	complete = complete && !m.reload
+	// complete: every listed entry is as listed once the commands ran.
+	complete := !m.reload
 	enabled := allowlistEnabled(a)
 	if m.st.AllowlistEnabled == nil || *m.st.AllowlistEnabled != enabled || m.allowlistPropertyDiffers(enabled) {
 		cmd := "whitelist off"

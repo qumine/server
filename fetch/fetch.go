@@ -65,28 +65,23 @@ func (c Checksum) String() string { return c.Algorithm + ":" + hex.EncodeToStrin
 // FileName is "<algorithm>-<hex>".
 func (c Checksum) FileName() string { return c.Algorithm + "-" + hex.EncodeToString(c.Sum) }
 
+// VerifyFile reports whether path is a readable, regular file with the
+// checksum. The open does not block, so a FIFO is refused instead of
+// waiting for a writer.
 func (c Checksum) VerifyFile(path string) bool {
-	ok, err := c.Verify(path)
-	return ok && err == nil
-}
-
-// Verify reports whether the regular file at path has the checksum. An
-// error means it could not be read. The open does not block, so a FIFO is
-// refused instead of waiting for a writer.
-func (c Checksum) Verify(path string) (bool, error) {
 	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
-		return false, err
+		return false
 	}
 	defer f.Close()
 	if fi, err := f.Stat(); err != nil || !fi.Mode().IsRegular() {
-		return false, err
+		return false
 	}
 	h := c.New()
 	if _, err := io.Copy(h, f); err != nil {
-		return false, err
+		return false
 	}
-	return c.Matches(h.Sum(nil)), nil
+	return c.Matches(h.Sum(nil))
 }
 
 var (

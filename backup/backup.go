@@ -2,6 +2,7 @@ package backup
 
 import (
 	"context"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -217,19 +218,11 @@ func (m *Manager) Shutdown(ctx context.Context) error {
 	return m.savingOff
 }
 
-func (m *Manager) update(id string, f func(*agentv1.BackupOperation)) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if op, ok := m.ops[id]; ok {
-		f(op)
-	}
-}
-
 func (m *Manager) run(ctx context.Context, cancel context.CancelFunc, origin string, req agentv1.BackupRequest, archived, done chan struct{}) {
 	defer cancel()
 	log := m.log().With("backup", req.ID)
 	start := time.Now()
-	res, err := m.live(ctx, m.Console, origin, req, archived, log)
+	res, err := m.live(ctx, origin, req, archived, log)
 	elapsed := time.Since(start)
 	if m.OnComplete != nil {
 		m.OnComplete(elapsed, err)
@@ -256,13 +249,13 @@ func (m *Manager) run(ctx context.Context, cancel context.CancelFunc, origin str
 // turned back on whatever happens, unless someone else turned it off
 // before the backup. A save-on the server did not confirm fails the backup.
 // archived is closed before save-on.
-func (m *Manager) live(ctx context.Context, con Console, origin string, req agentv1.BackupRequest, archived chan struct{}, log *slog.Logger) (agentv1.BackupOperation, error) {
+func (m *Manager) live(ctx context.Context, origin string, req agentv1.BackupRequest, archived chan struct{}, log *slog.Logger) (agentv1.BackupOperation, error) {
 	if datadir.Exists(filepath.Join(m.DataDir, datadir.Restoring)) {
 		close(archived)
 		return agentv1.BackupOperation{}, errUnfinishedRestore
 	}
 	start := time.Now()
-	owed, err := m.saveOffAndFlush(ctx, con, log)
+	owed, err := m.saveOffAndFlush(ctx, log)
 	var result agentv1.BackupOperation
 	if err == nil {
 		log.Info("world saved, archiving")
@@ -276,7 +269,7 @@ func (m *Manager) live(ctx context.Context, con Console, origin string, req agen
 		err = fmt.Errorf("live backup timed out: %w", err)
 	}
 	if owed {
-		resumeErr := m.saveOn(ctx, con)
+		resumeErr := m.saveOn(ctx)
 		elapsed := time.Since(start)
 		if resumeErr != nil {
 			log.Warn("save-on was not confirmed, check automatic saving immediately", "pauseSeconds", elapsed.Seconds(), "err", resumeErr)
@@ -292,9 +285,9 @@ func (m *Manager) live(ctx context.Context, con Console, origin string, req agen
 // saveOffAndFlush runs save-off, then save-all flush. owed reports that
 // saving must be turned back on, also after an error: unless the server
 // answered that saving was off before, which was someone's choice.
-func (m *Manager) saveOffAndFlush(ctx context.Context, con Console, log *slog.Logger) (owed bool, err error) {
+func (m *Manager) saveOffAndFlush(ctx context.Context, log *slog.Logger) (owed bool, err error) {
 	ackCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
-	line, sent, err := con.WaitForLine(ackCtx, "save-off", console.Answer(msgSaveOff...))
+	line, sent, err := m.Console.WaitForLine(ackCtx, "save-off", console.Answer(msgSaveOff...))
 	cancel()
 	if err != nil {
 		// The server may have turned saving off without its answer
@@ -309,7 +302,7 @@ func (m *Manager) saveOffAndFlush(ctx context.Context, con Console, log *slog.Lo
 		log.Info("saving was already off; leaving it off after the backup or pause")
 	}
 	saveCtx, cancel := context.WithTimeout(ctx, saveTimeout)
-	line, _, err = con.WaitForLine(saveCtx, "save-all flush", console.Answer(msgSaved, msgSaveFailed, msgUnknownCmd))
+	line, _, err = m.Console.WaitForLine(saveCtx, "save-all flush", console.Answer(msgSaved, msgSaveFailed, msgUnknownCmd))
 	cancel()
 	if err != nil {
 		return owed, fmt.Errorf("save-all flush: %w", err)
@@ -414,7 +407,7 @@ func (m *Manager) startPause(ctx context.Context, req agentv1.PauseRequest) (*pa
 func (m *Manager) runPause(ctx context.Context, cancel context.CancelFunc, p *pause) {
 	defer cancel()
 	log := m.log().With("pause", p.id)
-	owed, err := m.saveOffAndFlush(ctx, m.Console, log)
+	owed, err := m.saveOffAndFlush(ctx, log)
 	p.err, p.alreadyOff = err, !owed
 	if err != nil {
 		// Also when a resume cut the flush short: the pause never held.
@@ -439,7 +432,7 @@ func (m *Manager) runPause(ctx context.Context, cancel context.CancelFunc, p *pa
 		log.Warn("the pause reached its deadline, resuming saves")
 	}
 	for owed {
-		err := m.saveOn(ctx, m.Console)
+		err := m.saveOn(ctx)
 		m.mu.Lock()
 		closed := m.closed
 		m.mu.Unlock()
@@ -483,8 +476,8 @@ func (m *Manager) Resume(ctx context.Context, id string) (agentv1.ResumeResponse
 
 // saveOn records whether saving may still be off because of a backup or a
 // save pause.
-func (m *Manager) saveOn(ctx context.Context, con Console) error {
-	err := confirmSaveOn(ctx, con)
+func (m *Manager) saveOn(ctx context.Context) error {
+	err := confirmSaveOn(ctx, m.Console)
 	m.mu.Lock()
 	m.savingOff = err
 	m.mu.Unlock()
@@ -516,7 +509,10 @@ func confirmSaveOn(ctx context.Context, con Console) error {
 
 func (m *Manager) archive(ctx context.Context, origin string, req agentv1.BackupRequest) (agentv1.BackupOperation, error) {
 	return archiveAndUpload(ctx, m.DataDir, m.Client, m.UserAgent, origin, req, func(size int64, parts int) {
-		m.update(req.ID, func(op *agentv1.BackupOperation) { op.SizeBytes, op.Parts = size, parts })
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		op := m.ops[req.ID]
+		op.SizeBytes, op.Parts = size, parts
 	})
 }
 
@@ -557,14 +553,14 @@ func archiveAndUpload(ctx context.Context, dataDir string, client *http.Client, 
 	up.userAgent = userAgent
 	if err := archive.Create(ctx, dataDir, up); err != nil {
 		up.Abort()
-		op.SizeBytes, op.Parts = up.uploaded, up.Parts()
+		op.SizeBytes, op.Parts = up.uploaded, up.parts
 		return op, err
 	}
 	if err := up.Close(); err != nil {
-		op.SizeBytes, op.Parts = up.uploaded, up.Parts()
+		op.SizeBytes, op.Parts = up.uploaded, up.parts
 		return op, err
 	}
 	op.Phase = agentv1.PhaseSucceeded
-	op.SizeBytes, op.Parts, op.SHA256 = up.Size(), up.Parts(), up.SHA256()
+	op.SizeBytes, op.Parts, op.SHA256 = up.total, up.parts, hex.EncodeToString(up.sha.Sum(nil))
 	return op, nil
 }

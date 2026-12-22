@@ -201,27 +201,24 @@ func (c *Console) WaitForLine(ctx context.Context, command string, match func(li
 	}
 	_, sub := c.logs.Subscribe(0, 4096)
 	defer sub.Close()
-	if command != "" {
-		if err := c.Command(command); err != nil {
-			return "", false, err
-		}
-		sent = true
+	if err := c.Command(command); err != nil {
+		return "", false, err
 	}
 	for {
 		select {
 		case <-ctx.Done():
-			return "", sent, ctx.Err()
+			return "", true, ctx.Err()
 		case <-c.done:
-			return "", sent, ErrNotRunning
+			return "", true, ErrNotRunning
 		case line, ok := <-sub.C:
 			if !ok {
 				if !c.Running() {
-					return "", sent, ErrNotRunning // the agent closes the log after an exit
+					return "", true, ErrNotRunning // the agent closes the log after an exit
 				}
-				return "", sent, errors.New("console output ended")
+				return "", true, errors.New("console output ended")
 			}
 			if match(line) {
-				return line, sent, nil
+				return line, true, nil
 			}
 		}
 	}

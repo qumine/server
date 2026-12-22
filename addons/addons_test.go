@@ -233,7 +233,9 @@ func TestSyncNeverTouchesUserFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	next := []runtimev1.Addon{r.addon(runtimev1.AddonPlugin, "Mine", "b.jar", sha256sum(update))}
-	check := func() error { return CheckWithData(ctx, s.Downloader, runtimev1.Software{}, next, s.Dir, nil) }
+	check := func() error {
+		return CheckWithDiagnostics(ctx, s.Downloader, runtimev1.Software{}, next, s.Dir, nil, nil)
+	}
 	if err := check(); err != nil {
 		t.Fatalf("preflight of managed update: %v", err)
 	}

@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -217,7 +218,7 @@ func writeKnotArgs(a *Artifact, dir, jar, bundle, argFile string) error {
 		}
 		cp = append(cp, p)
 	}
-	lines := append([]string{}, a.JVMArgs...)
+	lines := slices.Clone(a.JVMArgs)
 	property := "-Dfabric.gameJarPath="
 	if a.Software == Quilt {
 		property = "-Dloader.gameJarPath="

@@ -55,7 +55,7 @@ func PathsFromEnv() Paths {
 type RuntimeInfo struct {
 	Type        runtimev1.SoftwareType `json:"type"`
 	Version     string                 `json:"version"`
-	Build       string                 `json:"build,omitempty"` // PaperMC build
+	Build       string                 `json:"build,omitempty"` // of a distribution that is not a mod loader
 	JavaMajor   int                    `json:"javaMajor"`
 	DataVersion int32                  `json:"dataVersion"`
 	ServerJar   string                 `json:"serverJar,omitempty"`

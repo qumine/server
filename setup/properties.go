@@ -1,5 +1,6 @@
 // Package setup prepares the data directory before the server starts:
-// eula.txt, server.properties and the Paper configuration.
+// eula.txt, server.properties, the Paper, Leaf, Pumpkin and Bedrock settings,
+// and the managed configuration files.
 package setup
 
 import (

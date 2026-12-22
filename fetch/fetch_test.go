@@ -48,8 +48,8 @@ func TestVerifyRefusesAFIFO(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ok, err := sum.Verify(path); ok || err != nil {
-		t.Errorf("Verify = %v, %v", ok, err)
+	if sum.VerifyFile(path) {
+		t.Error("accepted a FIFO")
 	}
 }
 

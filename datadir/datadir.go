@@ -147,9 +147,6 @@ func filesystemBytes(dir string) (available, capacity int64, ok bool) {
 }
 
 func availableBytes(blocks, size uint64) int64 {
-	if size == 0 {
-		return 1 << 40
-	}
 	if blocks > math.MaxInt64/size {
 		return math.MaxInt64
 	}

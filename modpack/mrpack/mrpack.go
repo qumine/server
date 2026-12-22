@@ -26,20 +26,15 @@ import (
 // Limits. The volume's free space is the runtime's real ceiling.
 const (
 	// IndexName is the index's name at the root of the zip.
-	IndexName = "modrinth.index.json"
-	// MaxIndexBytes caps the index.
+	IndexName     = "modrinth.index.json"
 	MaxIndexBytes = 8 << 20
-	// MaxFiles caps the index's files.
-	MaxFiles = 5000
-	// MaxFileBytes caps one file of the index.
-	MaxFileBytes = 1 << 30
+	MaxFiles      = 5000
+	MaxFileBytes  = 1 << 30
 	// MaxOverrides caps the zip entries under the override roots.
 	MaxOverrides = 100_000
 	// MaxDownloads caps the download URLs of one file.
-	MaxDownloads = 8
-	// MaxURLLength caps one download URL.
-	MaxURLLength = 2048
-	// MaxPathBytes and MaxPathSegments cap a path.
+	MaxDownloads    = 8
+	MaxURLLength    = 2048
 	MaxPathBytes    = 512
 	MaxPathSegments = 32
 
@@ -369,7 +364,6 @@ func (p *Pack) checkClashes() error {
 	return nil
 }
 
-// Index returns the validated index.
 func (p *Pack) Index() *Index { return p.index }
 
 // Overrides calls fn for every regular file under overrides/, then under

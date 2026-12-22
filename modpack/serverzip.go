@@ -78,6 +78,11 @@ func (s *Syncer) needsArchive(files []fileRec) bool {
 	return false
 }
 
+// skippedEntry reports directories and the metadata macOS adds to archives.
+func skippedEntry(f *zip.File, name string) bool {
+	return f.FileInfo().IsDir() || strings.HasPrefix(name, "__MACOSX/") || path.Base(name) == ".DS_Store"
+}
+
 // A publisher may wrap the entire server in one directory. Never strip a
 // content directory or mistake a client's overrides tree for the server.
 func serverRoot(files []*zip.File) (string, error) {
@@ -91,7 +96,7 @@ func serverRoot(files []*zip.File) (string, error) {
 		if f.Mode().Type() != 0 && f.Mode().Type() != fs.ModeDir {
 			return "", fmt.Errorf("unsafe ZIP entry %q", f.Name)
 		}
-		if f.FileInfo().IsDir() || strings.HasPrefix(name, "__MACOSX/") || path.Base(name) == ".DS_Store" {
+		if skippedEntry(f, name) {
 			continue
 		}
 		first, _, nested := strings.Cut(name, "/")
@@ -135,7 +140,7 @@ func wrappedServer(files []*zip.File, root string) *zip.File {
 	var inner *zip.File
 	for _, f := range files {
 		name := strings.TrimPrefix(f.Name, root)
-		if f.FileInfo().IsDir() || strings.HasPrefix(name, "__MACOSX/") || path.Base(name) == ".DS_Store" {
+		if skippedEntry(f, name) {
 			continue
 		}
 		if strings.Contains(name, "/") {
@@ -234,7 +239,7 @@ func (p *Plan) readServerZip(ctx context.Context, r io.ReaderAt, size int64, own
 			return err
 		}
 		name := strings.TrimPrefix(f.Name, root)
-		if f.FileInfo().IsDir() || strings.HasPrefix(name, "__MACOSX/") || path.Base(name) == ".DS_Store" {
+		if skippedEntry(f, name) {
 			continue
 		}
 		if name == "manifest.json" {

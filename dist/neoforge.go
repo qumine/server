@@ -142,10 +142,10 @@ func splitVersion(v string) ([]uint64, string) {
 // RE2 has no lookahead, so rewriteArgs checks what follows.
 var librariesRE = regexp.MustCompile(`(?m)(?:^|[\s:=])libraries`)
 
-// rewriteArgs makes every relative libraries path in NeoForge's
-// unix_args.txt absolute under libDir. Both its formats (1.21.1's module
-// path and 26.x's class path) only refer to libraries that way. It returns
-// the number of paths rewritten.
+// rewriteArgs makes every relative libraries path in a Forge or NeoForge
+// unix_args.txt absolute under libDir. Both NeoForge formats (1.21.1's
+// module path and 26.x's class path) only refer to libraries that way. It
+// returns the number of paths rewritten.
 func rewriteArgs(args, libDir string) (string, int) {
 	var b strings.Builder
 	n, last := 0, 0
