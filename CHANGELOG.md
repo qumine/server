@@ -4,6 +4,10 @@ Changes are grouped by release, newest first. Upgrade notes call out steps for e
 
 ## Unreleased
 
+## 0.4.0 · 2026-12-22
+
+Existing worlds need no migration. Upgrade for the Vanilla web map in QuMine Operator.
+
 - The Java 25 image can draw a BlueMap of a Vanilla world beside the game. Use it through [`spec.blueMap`](https://operator.qumine.io/docs/bluemap/) in QuMine Operator. The standalone chart has no setting for it. Upgrade the [download mirror](docs/mirror.md) first if you use one.
 
 ## 0.3.2 · 2026-12-22
