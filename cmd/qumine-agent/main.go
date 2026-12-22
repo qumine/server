@@ -82,7 +82,7 @@ func run(args []string) int {
 			usage()
 			return 2
 		}
-		if err := runGeyser(userAgent); err != nil {
+		if err := runGeyser(userAgent, log); err != nil {
 			log.Error("Geyser sidecar stopped", "err", err)
 			return 1
 		}

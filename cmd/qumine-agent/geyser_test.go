@@ -3,9 +3,12 @@ package main
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"testing"
+	"testing/synctest"
+	"time"
 )
 
 func TestWorldFloodgateKey(t *testing.T) {
@@ -42,4 +45,30 @@ func TestWorldFloodgateKey(t *testing.T) {
 	if err := copyFloodgateKey(t.Context(), dir); err == nil {
 		t.Fatal("accepted symlink")
 	}
+}
+
+// The sidecar must outlive Geyser, or a crash takes the Java server's Pod out
+// of service too.
+func TestGeyserRestartsInsideItsContainer(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		start := time.Now()
+		var at []time.Duration
+		superviseGeyser(ctx, slog.New(slog.DiscardHandler), geyserRetry, func(context.Context) error {
+			at = append(at, time.Since(start))
+			switch len(at) {
+			case 7: // a run that lasted resets the pause
+				time.Sleep(time.Hour)
+			case 9:
+				cancel()
+			}
+			return errors.New("crashed")
+		})
+		want := []time.Duration{0, 5, 15, 35, 75, 135, 195, 195 + 3600 + 5, 195 + 3600 + 15}
+		for i := range want {
+			if want[i] *= time.Second; i >= len(at) || at[i] != want[i] {
+				t.Fatalf("starts at %v, want %v", at, want)
+			}
+		}
+	})
 }

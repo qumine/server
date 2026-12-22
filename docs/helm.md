@@ -169,7 +169,7 @@ geyser:
   checksum: sha256:2de725806af53124e9847458dd70ad9d5fea91b6767b365a7da2a89ee891bb13
 ```
 
-Changing the effective pin or authentication restarts the Pod. The new sidecar verifies its download in fresh scratch space. The existing world stays on its claim. A container restart within the same Pod rechecks the cached JAR. Remove any Geyser plugin or mod before enabling the sidecar. For native Bedrock leave the sidecar disabled.
+Changing the effective pin or authentication restarts the Pod. The new sidecar verifies its download in fresh scratch space. The existing world stays on its claim. A container restart within the same Pod rechecks the cached JAR. If Geyser crashes or its download fails, the launcher retries inside the container after 5 seconds, then less often, up to once a minute. Java players stay online. Check `kubectl logs POD -c geyser` when Bedrock players cannot join, because Pod readiness only covers the Java server. Remove any Geyser plugin or mod before enabling the sidecar. For native Bedrock leave the sidecar disabled.
 
 Join from Java first. From a Bedrock client add the public host on port 19132, sign in and check both players can see each other in the same world. If the card appears but the join stalls, check UDP and the advertised address.
 
