@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -64,11 +65,12 @@ func TestGeyserRestartsInsideItsContainer(t *testing.T) {
 			}
 			return errors.New("crashed")
 		})
-		want := []time.Duration{0, 5, 15, 35, 75, 135, 195, 195 + 3600 + 5, 195 + 3600 + 15}
-		for i := range want {
-			if want[i] *= time.Second; i >= len(at) || at[i] != want[i] {
-				t.Fatalf("starts at %v, want %v", at, want)
-			}
+		want := []time.Duration{
+			0, 5 * time.Second, 15 * time.Second, 35 * time.Second, 75 * time.Second, 135 * time.Second, 195 * time.Second,
+			time.Hour + 200*time.Second, time.Hour + 210*time.Second,
+		}
+		if !slices.Equal(at, want) {
+			t.Fatalf("starts at %v, want %v", at, want)
 		}
 	})
 }
