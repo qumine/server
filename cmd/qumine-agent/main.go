@@ -49,6 +49,7 @@ commands:
   run                  prepare the data directory, run the server and serve the API (default)
   check                validate the selected game, pack and optional world without installing
   geyser               run the verified standalone Bedrock translator sidecar
+  bluemap              render the world as a web map beside a Java server
   bedrock-check        read a Bedrock server card and optionally wait for real players
   serve --no-server    serve the API on the data directory without starting the server
   job                  run the one-shot job in $QUMINE_JOB_REQUEST (default /etc/qumine/job/request.json)
@@ -84,6 +85,16 @@ func run(args []string) int {
 		}
 		if err := runGeyser(userAgent, log); err != nil {
 			log.Error("Geyser sidecar stopped", "err", err)
+			return 1
+		}
+		return 0
+	case "bluemap":
+		if len(args) != 0 {
+			usage()
+			return 2
+		}
+		if err := runBlueMap(userAgent, log); err != nil {
+			log.Error("BlueMap sidecar stopped", "err", err)
 			return 1
 		}
 		return 0

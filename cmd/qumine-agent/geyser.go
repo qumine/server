@@ -58,11 +58,12 @@ func copyFloodgateKey(ctx context.Context, dir string) error {
 	}
 }
 
-// geyserRetry is the pause before Geyser starts again. It doubles after each
-// failure, up to geyserRetryMax, and starts over after a run that lasted.
+// sidecarRetry is the pause before a sidecar's process starts again. It
+// doubles after each failure, up to sidecarRetryMax, and starts over after a
+// run that lasted.
 const (
-	geyserRetry    = 5 * time.Second
-	geyserRetryMax = time.Minute
+	sidecarRetry    = 5 * time.Second
+	sidecarRetryMax = time.Minute
 )
 
 // runGeyser keeps Geyser running until the Pod stops. A sidecar that exits
@@ -78,11 +79,11 @@ func runGeyser(userAgent string, log *slog.Logger) error {
 	if err := os.Chdir("/tmp"); err != nil {
 		return err
 	}
-	superviseGeyser(ctx, log, geyserRetry, func(ctx context.Context) error { return startGeyser(ctx, userAgent, auth) })
+	supervise(ctx, log, "Geyser stopped, Bedrock players cannot join", sidecarRetry, func(ctx context.Context) error { return startGeyser(ctx, userAgent, auth) })
 	return nil
 }
 
-func superviseGeyser(ctx context.Context, log *slog.Logger, retry time.Duration, run func(context.Context) error) {
+func supervise(ctx context.Context, log *slog.Logger, stopped string, retry time.Duration, run func(context.Context) error) {
 	wait := retry
 	for {
 		started := time.Now()
@@ -90,16 +91,16 @@ func superviseGeyser(ctx context.Context, log *slog.Logger, retry time.Duration,
 		if ctx.Err() != nil {
 			return
 		}
-		if time.Since(started) > geyserRetryMax {
+		if time.Since(started) > sidecarRetryMax {
 			wait = retry
 		}
-		log.Error("Geyser stopped, Bedrock players cannot join", "err", err, "retryIn", wait.String())
+		log.Error(stopped, "err", err, "retryIn", wait.String())
 		select {
 		case <-ctx.Done():
 			return
 		case <-time.After(wait):
 		}
-		wait = min(2*wait, geyserRetryMax)
+		wait = min(2*wait, sidecarRetryMax)
 	}
 }
 

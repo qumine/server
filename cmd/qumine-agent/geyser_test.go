@@ -55,7 +55,7 @@ func TestGeyserRestartsInsideItsContainer(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		start := time.Now()
 		var at []time.Duration
-		superviseGeyser(ctx, slog.New(slog.DiscardHandler), geyserRetry, func(context.Context) error {
+		supervise(ctx, slog.New(slog.DiscardHandler), "stopped", sidecarRetry, func(context.Context) error {
 			at = append(at, time.Since(start))
 			switch len(at) {
 			case 7: // a run that lasted resets the pause
