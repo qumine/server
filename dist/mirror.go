@@ -77,6 +77,9 @@ func NewMirror(dir string, pins Releases) (*Mirror, error) {
 	if err := add(defaultGeyserURL, "sha256", strings.TrimPrefix(defaultGeyserSum, "sha256:"), maxGeyserSize); err != nil {
 		return nil, err
 	}
+	if err := add(blueMapURL, "sha256", strings.TrimPrefix(blueMapSum, "sha256:"), maxBlueMapSize); err != nil {
+		return nil, err
+	}
 	for key, pin := range pins {
 		r, err := pins.lookup(pin.Software, pin.Version, key)
 		if err != nil {

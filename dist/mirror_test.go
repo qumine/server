@@ -108,6 +108,9 @@ func TestMirrorIndex(t *testing.T) {
 	if f == nil || f.algorithm+":"+f.digest != defaultGeyserSum || f.limit != maxGeyserSize {
 		t.Fatal("missing Geyser pin")
 	}
+	if f := m.files[strings.TrimPrefix(blueMapURL, "https:/")]; f == nil || f.algorithm+":"+f.digest != blueMapSum || f.limit != maxBlueMapSize {
+		t.Fatal("missing BlueMap pin")
+	}
 	for _, r := range pins {
 		a, err := pins.Lookup(r.Software, r.Version)
 		if err != nil {

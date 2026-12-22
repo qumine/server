@@ -10,6 +10,7 @@ QuMine runs one persistent Minecraft server per container. `qumine-agent` instal
 |---|---|
 | `qumine-agent check` | Inspect a target configuration and optionally a read-only world before an upgrade |
 | `qumine-agent geyser` | Run Geyser Standalone for Bedrock cross-play |
+| `qumine-agent bluemap` | Draw a web map of a mounted Vanilla world for Operator, on Java 25 |
 | `qumine-agent bedrock-check` | Read a NetherNet server card and optionally wait for a player count |
 | `qumine-agent run` (image default) | Prepare `/data`, run and supervise the server, serve the API on `:8080`. |
 | `qumine-agent serve --no-server` | The API only, for file management on a stopped server's volume. |
