@@ -97,8 +97,8 @@ func TestUploaderParts(t *testing.T) {
 				t.Error("object differs")
 			}
 			sum := sha256.Sum256(data)
-			if u.SHA256() != hex.EncodeToString(sum[:]) || u.Size() != int64(len(data)) || u.Parts() != len(c.want) {
-				t.Errorf("sha %s size %d parts %d", u.SHA256(), u.Size(), u.Parts())
+			if got := u.sha.Sum(nil); !bytes.Equal(got, sum[:]) || u.total != int64(len(data)) || u.parts != len(c.want) {
+				t.Errorf("sha %x size %d parts %d", got, u.total, u.parts)
 			}
 			if len(progress) != len(c.want) || progress[len(progress)-1] != len(c.want) {
 				t.Errorf("progress = %v", progress)

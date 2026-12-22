@@ -32,7 +32,7 @@ type Changes struct {
 // FreedPaths returns only addon destinations vacated before addon sync.
 // Preserved edits still need the normal addon conflict checks.
 func (c *Changes) FreedPaths(addonPath func(string) bool) map[string]bool {
-	if c == nil || addonPath == nil {
+	if c == nil {
 		return nil
 	}
 	freed := map[string]bool{}
@@ -88,7 +88,6 @@ func (s *Syncer) Preview(ctx context.Context, p *Plan, scan *addons.FabricScan) 
 		}
 	}
 	wanted := map[string]bool{}
-
 	sources := map[string]string{}
 	missing := map[string]bool{}
 	var remote []pending
@@ -106,11 +105,9 @@ func (s *Syncer) Preview(ctx context.Context, p *Plan, scan *addons.FabricScan) 
 		if s.Dir != nil {
 			if ok, _ := verify(s.Dir.Root(), cache, in.sum); ok {
 				sources[in.f.SHA512] = cache
-
 				continue
 			}
 		}
-
 		sources[in.f.SHA512] = ""
 		c.StagingBytes += in.f.Size
 		if p.embedded == nil {

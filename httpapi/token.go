@@ -23,12 +23,12 @@ type TokenSource struct {
 
 func NewTokenSource(path string) *TokenSource {
 	t := &TokenSource{Path: path}
-	t.refresh(true)
+	t.refresh()
 	return t
 }
 
-func (t *TokenSource) refresh(force bool) {
-	if !force && time.Since(t.checked) < 5*time.Second {
+func (t *TokenSource) refresh() {
+	if time.Since(t.checked) < 5*time.Second {
 		return
 	}
 	t.checked = time.Now()
@@ -53,7 +53,7 @@ func (t *TokenSource) Valid(r *http.Request) bool {
 	}
 	tok = strings.TrimSpace(tok)
 	t.mu.Lock()
-	t.refresh(false)
+	t.refresh()
 	digest, valid := t.digest, t.valid
 	t.mu.Unlock()
 	got := sha256.Sum256([]byte(tok))

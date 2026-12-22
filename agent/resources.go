@@ -66,7 +66,6 @@ func newSampler(st *state, log *slog.Logger) *sampler {
 	}
 }
 
-// run samples until ctx ends.
 func (s *sampler) run(ctx context.Context) {
 	defer s.heap.Close()
 	t := time.NewTicker(s.interval)

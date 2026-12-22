@@ -97,13 +97,14 @@ func (s Software) IsLoader() bool { return s == Fabric || s == Quilt || s == For
 type Artifact struct {
 	Software Software `json:"software"`
 	Version  string   `json:"version"`
-	// Build is the PaperMC build number.
+	// Build is the build of a distribution that is not a mod loader.
 	Build string `json:"build,omitempty"`
 	// LoaderVersion pins Fabric, Quilt, Forge or NeoForge.
 	LoaderVersion string `json:"loaderVersion,omitempty"`
 	// URL is the game jar, Paperclip, loader installer or native package.
 	URL string `json:"url,omitempty"`
-	// Algorithm is sha1 for Mojang, sha256 for PaperMC and NeoForge.
+	// Algorithm is sha1 for Mojang, sha256 or sha1 for the Forge and
+	// NeoForge installers (whichever their Maven serves), else sha256.
 	Algorithm string `json:"algorithm,omitempty"`
 	Digest    string `json:"digest,omitempty"`
 	// JavaMajor is the Java version the game requires: Mojang's
@@ -112,7 +113,7 @@ type Artifact struct {
 	// The Mojang input used by Paperclip, Forge and NeoForge.
 	GameSHA1 string `json:"gameSHA1,omitempty"`
 	GameURL  string `json:"gameURL,omitempty"`
-	// Fabric's launch: the server profile's main class, JVM and game
+	// Fabric's or Quilt's launch: the server profile's main class, JVM and game
 	// arguments, and libraries in profile order.
 	MainClass string    `json:"mainClass,omitempty"`
 	JVMArgs   []string  `json:"jvmArgs,omitempty"`
@@ -152,8 +153,8 @@ func upstreamError(url string, status int) error {
 	return fmt.Errorf("%w: %v", ErrMetadata, err)
 }
 
-// Client talks to Mojang's, PaperMC's, Fabric's and NeoForge's APIs. The
-// zero value uses the public endpoints.
+// Client queries the distributors' release APIs. The zero value uses the
+// public endpoints.
 type Client struct {
 	HTTP        *http.Client
 	ManifestURL string
@@ -270,14 +271,14 @@ type fillBuild struct {
 	ID        int    `json:"id"`
 	Channel   string `json:"channel"`
 	Downloads map[string]struct {
-		Name      string            `json:"name"`
 		Checksums map[string]string `json:"checksums"`
 		URL       string            `json:"url"`
 	} `json:"downloads"`
 }
 
-// Resolve finds the artifact. For Paper, Leaf and Folia, build pins a build;
-// otherwise the latest STABLE build is used.
+// Resolve finds the artifact. build pins a mod loader's version, or a build
+// of any other distribution. Without it Paper, Leaf and Folia use the latest
+// STABLE build.
 func (c *Client) Resolve(ctx context.Context, sw Software, version, build string) (*Artifact, error) {
 	if !runtimev1.ValidPin(version) || build != "" && !runtimev1.ValidPin(build) {
 		return nil, fmt.Errorf("invalid game version %q or build %q", version, build)
@@ -393,14 +394,13 @@ func (c *Client) Resolve(ctx context.Context, sw Software, version, build string
 // artifactFile records the downloaded artifact for Prepare.
 const artifactFile = "artifact.json"
 
-// installerJar is the NeoForge installer's file name in the download
-// directory.
+// installerJar is the Forge or NeoForge installer's file name in the
+// download directory.
 const installerJar = "installer.jar"
 
 // libraryDir is where loader libraries go, under the download directory.
 const libraryDir = "loader/libraries"
 
-// maxLibrarySize caps each loader library.
 const maxLibrarySize = 64 << 20
 
 // Download verifies the inputs for a Java installation and records the
@@ -417,7 +417,7 @@ func (c *Client) Download(ctx context.Context, a *Artifact, dir string, out io.W
 		return fmt.Errorf("the native agent installs %s after EULA acceptance", a.Software)
 	}
 	fmt.Fprintf(out, "downloading %s %s from %s\n", a.Software, a.Version, a.URL)
-	if err := c.download(ctx, a, filepath.Join(dir, name)); err != nil {
+	if err := c.fetchVerified(ctx, a.URL, a.Algorithm, a.Digest, filepath.Join(dir, name), 1<<30); err != nil {
 		return err
 	}
 	fmt.Fprintf(out, "verified %s %s\n", a.Algorithm, a.Digest)
@@ -460,10 +460,6 @@ func (c *Client) Download(ctx context.Context, a *Artifact, dir string, out io.W
 	}
 	data, _ := json.MarshalIndent(a, "", "  ")
 	return os.WriteFile(filepath.Join(dir, artifactFile), data, 0o644)
-}
-
-func (c *Client) download(ctx context.Context, a *Artifact, dst string) error {
-	return c.fetchVerified(ctx, a.URL, a.Algorithm, a.Digest, dst, 1<<30)
 }
 
 // fetchVerified downloads url to dst, at most limit bytes, and keeps it

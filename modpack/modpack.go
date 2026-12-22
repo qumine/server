@@ -39,8 +39,7 @@ const (
 	// Server ZIPs bundle the mods that a Modrinth index lists remotely.
 	maxPackBytes      = 1 << 30
 	maxServerZipBytes = 2 << 30
-	// parallel downloads.
-	parallel = 4
+	parallel          = 4
 )
 
 type Software struct {
@@ -456,7 +455,6 @@ func (s *Syncer) Apply(ctx context.Context, p *Plan) error {
 		return errors.New("modpack plan is closed")
 	}
 	files, overrides := p.files, p.overrides
-	exclude, sw := p.exclude, p.sw
 	overrideBytes, err := s.checkSpace(st, files, overrides)
 	if err != nil {
 		return err
@@ -468,10 +466,7 @@ func (s *Syncer) Apply(ctx context.Context, p *Plan) error {
 		sum      []byte
 	}
 	entries := make([]staged, 0, len(overrides))
-	var buf []byte
-	if len(overrides) > 0 {
-		buf = make([]byte, 32<<10)
-	}
+	buf := make([]byte, 32<<10)
 	defer func() {
 		for _, e := range entries {
 			_ = s.Dir.Root().Remove(e.tmp)
@@ -520,8 +515,8 @@ func (s *Syncer) Apply(ctx context.Context, p *Plan) error {
 		return err
 	}
 
-	st.Pack, st.Exclude, st.Software = p.identity, exclude, sw.key()
-	st.Name, st.VersionID, st.LoaderVersion = p.Name, p.VersionID, sw.LoaderVersion
+	st.Pack, st.Exclude, st.Software = p.identity, p.exclude, p.sw.key()
+	st.Name, st.VersionID, st.LoaderVersion = p.Name, p.VersionID, p.sw.LoaderVersion
 	if err := s.Dir.SaveState(stateFile, st); err != nil {
 		return err
 	}
@@ -577,8 +572,7 @@ func (s *Syncer) checkSpace(st *state, files []mrpack.File, overrides []override
 	}
 	var need, overrideBytes int64
 	for _, f := range files {
-		cached := path.Join(cacheDir, sha512Sum(f.SHA512).FileName())
-		if installed[f.Path] == f.SHA512 || exists(s.Dir.Root(), cached) {
+		if installed[f.Path] == f.SHA512 || exists(s.Dir.Root(), s.cachePath(sha512Sum(f.SHA512))) {
 			continue
 		}
 		need += f.Size
@@ -637,21 +631,9 @@ admit:
 	return ctx.Err()
 }
 
-// CheckSources checks server-side file availability without downloading
-// the whole pack twice. Run it in a volume-free upgrade Job. A normal
-// startup uses its local files and only fetches missing content.
-func (s *Syncer) CheckSources(ctx context.Context, p *Plan) error {
-	_, err := s.Preview(ctx, p, nil)
-	return err
-}
-
-// CheckSourcesForAddons also reports unchanged files that Apply will remove
-// before addon installation.
-func (s *Syncer) CheckSourcesForAddons(ctx context.Context, p *Plan, addonPath func(string) bool) (map[string]bool, error) {
-	changes, err := s.Preview(ctx, p, nil)
-	return changes.FreedPaths(addonPath), err
-}
-
+// checkDownloads checks that one of each file's sources serves it, so an
+// upgrade Job does not download the whole pack twice. A normal startup skips
+// it and only fetches missing content.
 func (s *Syncer) checkDownloads(ctx context.Context, need []pending) error {
 	return forDownloads(ctx, need, func(in pending) error {
 		var errs []error
@@ -682,7 +664,7 @@ func (s *Syncer) requiredFiles(st *state, files []mrpack.File) ([]pending, error
 		oldOverrides[rec.Path] = rec
 	}
 	var need []pending
-	var buf []byte
+	buf := make([]byte, 32<<10)
 	for _, f := range files {
 		sum := sha512Sum(f.SHA512)
 		fi, err := root.Lstat(f.Path)
@@ -694,9 +676,6 @@ func (s *Syncer) requiredFiles(st *state, files []mrpack.File) ([]pending, error
 			return nil, &Error{Reason: agentv1.ReasonModpackConflict, Path: f.Path, Err: err}
 		case !fi.Mode().IsRegular():
 			return nil, modpackError(agentv1.ReasonModpackConflict, f.Path, "is not a regular file; remove it or add an exclude")
-		}
-		if buf == nil {
-			buf = make([]byte, 32<<10)
 		}
 		same, err := verifyWithBuffer(root, f.Path, sum, buf)
 		if err != nil {
@@ -906,10 +885,7 @@ func (s *Syncer) install(p string, sum fetch.Checksum, unchanged func() bool) (f
 		if err := s.checkDir(path.Dir(p)); err != nil {
 			return err
 		}
-		if err := s.place(tmp, p, unchanged, func() bool {
-			ok, _ := verify(root, p, sum)
-			return ok
-		}); err != nil {
+		if err := s.place(tmp, p, sum, unchanged); err != nil {
 			return err
 		}
 		var err error
@@ -919,9 +895,9 @@ func (s *Syncer) install(p string, sum fetch.Checksum, unchanged func() bool) (f
 	return fi, err
 }
 
-// place moves tmp to p under the volume's lock. same reports whether p
-// already has the new content.
-func (s *Syncer) place(tmp, p string, unchanged func() bool, same func() bool) error {
+// place moves tmp, whose content has the checksum, to p. The caller holds
+// the volume's lock.
+func (s *Syncer) place(tmp, p string, sum fetch.Checksum, unchanged func() bool) error {
 	root := s.Dir.Root()
 	if unchanged != nil && exists(root, p) {
 		if !unchanged() {
@@ -935,10 +911,13 @@ func (s *Syncer) place(tmp, p string, unchanged func() bool, same func() bool) e
 		// file-manager writes out.
 		err = root.Rename(tmp, p)
 	}
-	switch {
-	case err == nil, same():
+	if err == nil {
 		return nil
-	case exists(root, p):
+	}
+	if same, _ := verify(root, p, sum); same {
+		return nil
+	}
+	if exists(root, p) {
 		return modpackError(agentv1.ReasonModpackConflict, p, "appeared while the modpack was installed and was not installed by the runtime; remove it or add an exclude")
 	}
 	return fmt.Errorf("installing %s: %w", p, err)
@@ -1002,8 +981,7 @@ func (s *Syncer) placeOverride(st *state, rel, tmp string, sum []byte, saveDir s
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		if err := root.Link(tmp, rel); err != nil && !exists(root, rel) {
-			err = root.Rename(tmp, rel)
-			if err != nil {
+			if err := root.Rename(tmp, rel); err != nil {
 				return false, fmt.Errorf("installing %s: %w", rel, err)
 			}
 		}
@@ -1156,16 +1134,13 @@ func (s *Syncer) remove(ctx context.Context, st *state, keep map[string]bool) er
 			return err
 		}
 	}
-	var buf []byte
+	buf := make([]byte, 32<<10)
 	for _, rec := range slices.Clone(st.Overrides) {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		if keep[rec.Path] {
 			continue
-		}
-		if buf == nil {
-			buf = make([]byte, 32<<10)
 		}
 		if err := s.removeIfUnchanged(rec.Path, func() bool { return s.overrideUnchanged(rec, buf) }); err != nil {
 			return err

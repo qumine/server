@@ -51,7 +51,7 @@ func TestServerZipLongFilenames(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer plan.Close()
-	if err := s.CheckSources(ctx, plan); err != nil {
+	if _, err := s.Preview(ctx, plan, nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Apply(ctx, plan); err != nil {
@@ -78,7 +78,7 @@ func TestPackRejectsLinkedParents(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer plan.Close()
-			if err := s.CheckSources(ctx, plan); err != nil {
+			if _, err := s.Preview(ctx, plan, nil); err != nil {
 				t.Fatal(err)
 			}
 			name := filepath.Join(dir, link)
@@ -92,7 +92,7 @@ func TestPackRejectsLinkedParents(t *testing.T) {
 			if err := os.Symlink(target, name); err != nil {
 				t.Fatal(err)
 			}
-			if err := s.CheckSources(ctx, plan); err == nil {
+			if _, err := s.Preview(ctx, plan, nil); err == nil {
 				t.Error("volume check accepted linked destination")
 			}
 			_ = wantReason(t, s.Apply(ctx, plan), agentv1.ReasonModpackConflict)
@@ -153,7 +153,7 @@ func TestServerZip(t *testing.T) {
 	if p.ServerFiles != 1 || p.Overrides != 3 || p.LoaderVersion != fabric.LoaderVersion {
 		t.Fatalf("wrong server ZIP plan: %+v", p)
 	}
-	if err := check.CheckSources(ctx, p); err != nil {
+	if _, err := check.Preview(ctx, p, nil); err != nil {
 		t.Fatal(err)
 	}
 	_, err = check.Check(ctx, spec, fabric, func(p string) bool { return p == "mods/a.jar" })

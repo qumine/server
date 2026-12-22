@@ -30,7 +30,6 @@ const cacheDir = "cache/qumine/addons"
 
 const stateFile = "addons.json"
 
-// maxAddonBytes caps a single download.
 const maxAddonBytes = 1 << 30
 
 // Error is an addon that could not be installed. Reason is an agent/v1
@@ -44,7 +43,6 @@ type Error struct {
 func (e *Error) Error() string { return fmt.Sprintf("addon %s: %v", e.Addon, e.Err) }
 func (e *Error) Unwrap() error { return e.Err }
 
-// installed is a file the runtime installed.
 type installed struct {
 	Kind     runtimev1.AddonKind `json:"kind"`
 	Name     string              `json:"name"`
@@ -56,7 +54,6 @@ type state struct {
 	Installed []installed `json:"installed"`
 }
 
-// Syncer installs addons into a data volume.
 type Syncer struct {
 	Dir        *datadir.Dir
 	Downloader fetch.Downloader
@@ -88,7 +85,7 @@ func (s *Syncer) owned(p string) bool { return s.Owned != nil && s.Owned(p) }
 // addonPath returns where an addon is installed, relative to the data
 // directory.
 func addonPath(a runtimev1.Addon) (string, error) {
-	if a.Name == "" || strings.ContainsAny(a.Name, `/\`) || a.Name == "." || a.Name == ".." || strings.HasPrefix(a.Name, ".") {
+	if a.Name == "" || strings.ContainsAny(a.Name, `/\`) || strings.HasPrefix(a.Name, ".") {
 		return "", fmt.Errorf("invalid addon name %q", a.Name)
 	}
 	switch a.Kind {
@@ -117,16 +114,12 @@ func (s *Syncer) log() *slog.Logger {
 // storage only. Discard each download before checking the next one, so a
 // large collection needs room for just one addon.
 func Check(ctx context.Context, dl fetch.Downloader, target runtimev1.Software, list []runtimev1.Addon) error {
-	return CheckWithData(ctx, dl, target, list, nil, nil)
+	return CheckWithDiagnostics(ctx, dl, target, list, nil, nil, nil)
 }
 
-// CheckWithData also checks destinations against an optional read-only snapshot.
-// freed lists paths the modpack will remove before installation.
-func CheckWithData(ctx context.Context, dl fetch.Downloader, target runtimev1.Software, list []runtimev1.Addon, snapshot *datadir.Dir, freed map[string]bool) error {
-	return CheckWithDiagnostics(ctx, dl, target, list, snapshot, freed, nil)
-}
-
-// CheckWithDiagnostics collects Fabric metadata during the same addon check.
+// CheckWithDiagnostics also checks destinations against an optional read-only
+// snapshot, where freed lists the paths the modpack will remove before
+// installation, and collects Fabric metadata into an optional scan.
 func CheckWithDiagnostics(ctx context.Context, dl fetch.Downloader, target runtimev1.Software, list []runtimev1.Addon, snapshot *datadir.Dir, freed map[string]bool, scan *FabricScan) error {
 	if len(list) == 0 {
 		return nil
@@ -158,9 +151,10 @@ func CheckWithDiagnostics(ctx context.Context, dl fetch.Downloader, target runti
 		if err != nil {
 			return &Error{Reason: agentv1.ReasonAddonDownloadFailed, Addon: a.Name, Err: err}
 		}
+		w := want{addon: a, path: p, sum: sum}
 		if snapshot != nil && !freed[p] {
 			check := Syncer{Dir: snapshot}
-			if err := check.checkDestination(want{addon: a, path: p, sum: sum}, recorded); err != nil {
+			if err := check.checkDestination(w, recorded); err != nil {
 				return err
 			}
 		}
@@ -168,7 +162,7 @@ func CheckWithDiagnostics(ctx context.Context, dl fetch.Downloader, target runti
 			return err
 		}
 		file := syncer.cachePath(sum)
-		if err := syncer.checkMod(want{addon: a, path: p, sum: sum}, file, scan); err != nil {
+		if err := syncer.checkMod(w, file, scan); err != nil {
 			return err
 		}
 		if err := d.Root().Remove(file); err != nil {

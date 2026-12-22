@@ -755,7 +755,8 @@ func TestSyncIncompatible(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer plan.Close()
-	_ = wantReason(t, s.CheckSources(t.Context(), plan), agentv1.ReasonModpackDownloadFailed)
+	_, err = s.Preview(t.Context(), plan, nil)
+	_ = wantReason(t, err, agentv1.ReasonModpackDownloadFailed)
 	_ = wantReason(t, s.Apply(t.Context(), plan), agentv1.ReasonModpackDownloadFailed)
 	if read(t, filepath.Join(dir, datadir.StateDir, stateFile)) != prior || read(t, filepath.Join(dir, "mods/a.jar")) != "a" {
 		t.Fatal("failed preflight displaced the running pack")

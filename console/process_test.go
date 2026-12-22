@@ -14,13 +14,20 @@ import (
 // Once the process exited, the agent closes the log: whichever of the two
 // WaitForLine sees first, the process is not running.
 func TestWaitForLineAfterExit(t *testing.T) {
+	stdinR, stdinW, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stdinR.Close()
+	defer stdinW.Close()
 	logs := NewBuffer(10)
-	p := &Console{logs: logs, startedAt: time.Now(), done: make(chan struct{})}
+	// The command is written before the exit is noticed.
+	p := &Console{logs: logs, stdin: stdinW, startedAt: time.Now(), done: make(chan struct{})}
 	close(p.done)
 	logs.Close()
 	for range 100 {
-		if _, _, err := p.WaitForLine(t.Context(), "", func(string) bool { return true }); !errors.Is(err, ErrNotRunning) {
-			t.Fatalf("err = %v", err)
+		if _, sent, err := p.WaitForLine(t.Context(), "list", func(string) bool { return true }); !sent || !errors.Is(err, ErrNotRunning) {
+			t.Fatalf("sent = %v, err = %v", sent, err)
 		}
 	}
 }

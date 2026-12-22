@@ -50,7 +50,7 @@ func dataVersion(r io.Reader) (int32, error) {
 		src = gz
 	}
 	d := &decoder{r: bufio.NewReader(io.LimitReader(src, maxSize))}
-	typ, err := d.byte()
+	typ, err := d.r.ReadByte()
 	if err != nil {
 		return 0, fmt.Errorf("level.dat: %w", err)
 	}
@@ -100,10 +100,8 @@ type decoder struct {
 	r *bufio.Reader
 }
 
-func (d *decoder) byte() (byte, error) { return d.r.ReadByte() }
-
 func (d *decoder) tagHeader() (byte, string, error) {
-	typ, err := d.byte()
+	typ, err := d.r.ReadByte()
 	if err != nil {
 		return 0, "", fmt.Errorf("level.dat: %w", unexpected(err))
 	}
@@ -170,59 +168,57 @@ func (d *decoder) length() (int64, error) {
 	return int64(n), nil
 }
 
+// skipArray skips a length and that many elements of size bytes.
+func (d *decoder) skipArray(size int64) error {
+	n, err := d.length()
+	if err != nil {
+		return err
+	}
+	return d.discard(n * size)
+}
+
+// scalarSize is the payload size of a fixed-size tag, or 0.
+func scalarSize(typ byte) int64 {
+	switch typ {
+	case tagByte:
+		return 1
+	case tagShort:
+		return 2
+	case tagInt, tagFloat:
+		return 4
+	case tagLong, tagDouble:
+		return 8
+	}
+	return 0
+}
+
 func (d *decoder) skip(typ byte, depth int) error {
 	if depth > maxDepth {
 		return errors.New("level.dat: nesting too deep")
 	}
+	if size := scalarSize(typ); size > 0 {
+		return d.discard(size)
+	}
 	switch typ {
-	case tagByte:
-		return d.discard(1)
-	case tagShort:
-		return d.discard(2)
-	case tagInt, tagFloat:
-		return d.discard(4)
-	case tagLong, tagDouble:
-		return d.discard(8)
 	case tagByteArray:
-		n, err := d.length()
-		if err != nil {
-			return err
-		}
-		return d.discard(n)
+		return d.skipArray(1)
 	case tagIntArray:
-		n, err := d.length()
-		if err != nil {
-			return err
-		}
-		return d.discard(n * 4)
+		return d.skipArray(4)
 	case tagLongArray:
-		n, err := d.length()
-		if err != nil {
-			return err
-		}
-		return d.discard(n * 8)
+		return d.skipArray(8)
 	case tagString:
 		return d.skipString()
 	case tagList:
-		elem, err := d.byte()
+		elem, err := d.r.ReadByte()
 		if err != nil {
 			return fmt.Errorf("level.dat: %w", unexpected(err))
 		}
-		n, err := d.length()
-		if err != nil {
-			return err
+		if size := scalarSize(elem); size > 0 {
+			return d.skipArray(size)
 		}
-		switch elem {
-		case tagEnd:
-			return nil
-		case tagByte:
-			return d.discard(n)
-		case tagShort:
-			return d.discard(n * 2)
-		case tagInt, tagFloat:
-			return d.discard(n * 4)
-		case tagLong, tagDouble:
-			return d.discard(n * 8)
+		n, err := d.length()
+		if err != nil || elem == tagEnd {
+			return err
 		}
 		for range n {
 			if err := d.skip(elem, depth+1); err != nil {

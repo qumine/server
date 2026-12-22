@@ -67,7 +67,7 @@ func vmFlags(in Input, cpus int) []string {
 	// Java 8 requires a decimal point on percentage options.
 	percentage := func(n float64) string {
 		value := strconv.FormatFloat(n, 'f', -1, 64)
-		if in.Runtime != nil && in.Runtime.JavaMajor == 8 && !strings.Contains(value, ".") {
+		if in.Runtime.JavaMajor == 8 && !strings.Contains(value, ".") {
 			return value + ".0"
 		}
 		return value
@@ -90,16 +90,12 @@ func vmFlags(in Input, cpus int) []string {
 	if in.ProcessorLimit > 0 {
 		args = append(args, fmt.Sprintf("-XX:ActiveProcessorCount=%d", min(cpus, in.ProcessorLimit)))
 	}
-	javaMajor := 0
-	if in.Runtime != nil {
-		javaMajor = in.Runtime.JavaMajor
-	}
 	if in.JVM.GarbageCollector == runtimev1.GarbageCollectorZGC {
-		args = append(args, zgcFlags(javaMajor)...)
+		args = append(args, zgcFlags(in.Runtime.JavaMajor)...)
 	} else {
 		args = append(args, "-XX:+UseG1GC")
 	}
-	if javaMajor >= 25 {
+	if in.Runtime.JavaMajor >= 25 {
 		// Compact headers became a product option in JDK 25 (JEP 519).
 		args = append(args, "-XX:+UseCompactObjectHeaders")
 	}
@@ -112,7 +108,7 @@ func Args(in Input) ([]string, []string) {
 	args := vmFlags(in, runtime.NumCPU())
 	// The collections' summaries and the max heap (gc+init), in a log the
 	// JVM rotates. Before the user's flags, so a user's -Xlog still works.
-	if in.Runtime == nil || in.Runtime.JavaMajor != 8 {
+	if in.Runtime.JavaMajor != 8 {
 		args = append(args, "-Xlog:gc,gc+init:file="+GCLog+":uptime:filecount=2,filesize=1m")
 	}
 
@@ -133,25 +129,20 @@ func Args(in Input) ([]string, []string) {
 		"-Dterminal.jline=false",
 		"-Dterminal.ansi=false",
 	)
-	jar, argFile := "", ""
-	if in.Runtime != nil {
-		jar, argFile = in.Runtime.ServerJar, in.Runtime.ArgFile
-		if in.Runtime.Log4jConfig != "" {
-			args = append(args, "-Dlog4j.configurationFile="+in.Runtime.Log4jConfig)
-		} else if strings.HasPrefix(in.Runtime.Version, "1.17.") || in.Runtime.Version == "1.17" || in.Runtime.Version == "1.18" {
-			args = append(args, "-Dlog4j2.formatMsgNoLookups=true")
-		}
-		if in.Runtime.BundlerRepoDir != "" {
-			// The prepared installation already has the bundle libraries.
-			args = append(args, "-DbundlerRepoDir="+in.Runtime.BundlerRepoDir)
-		}
+	if in.Runtime.Log4jConfig != "" {
+		args = append(args, "-Dlog4j.configurationFile="+in.Runtime.Log4jConfig)
+	} else if strings.HasPrefix(in.Runtime.Version, "1.17.") || in.Runtime.Version == "1.17" || in.Runtime.Version == "1.18" {
+		args = append(args, "-Dlog4j2.formatMsgNoLookups=true")
 	}
-	if argFile != "" {
+	if in.Runtime.BundlerRepoDir != "" {
+		// The prepared installation already has the bundle libraries.
+		args = append(args, "-DbundlerRepoDir="+in.Runtime.BundlerRepoDir)
+	}
+	if in.Runtime.ArgFile != "" {
 		// A mod loader's own launch arguments, last, so its -D values win.
-		return append(args, "@"+argFile, "nogui"), refused
+		return append(args, "@"+in.Runtime.ArgFile, "nogui"), refused
 	}
-	args = append(args, "-jar", jar, "nogui")
-	return args, refused
+	return append(args, "-jar", in.Runtime.ServerJar, "nogui"), refused
 }
 
 // Java returns $JAVA_HOME/bin/java, else the eclipse-temurin image's java.

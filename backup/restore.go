@@ -23,7 +23,6 @@ import (
 // lost+found and the agent's state.
 var ignoredInEmpty = []string{"lost+found", datadir.StateDir}
 
-// errNotEmpty means a restore target already has data.
 var errNotEmpty = errors.New("the data directory is not empty")
 
 // CheckEmpty permits lost+found and agent metadata on a fresh volume.

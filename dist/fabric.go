@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -82,7 +83,7 @@ func (c *Client) resolveKnot(ctx context.Context, a *Artifact, pin string) error
 	if !mainClassRE.MatchString(p.MainClass) {
 		return fmt.Errorf("%s %s loader %s: invalid main class %q", a.Software, a.Version, loader, p.MainClass)
 	}
-	for _, arg := range append(append([]string{}, p.Arguments.JVM...), p.Arguments.Game...) {
+	for _, arg := range slices.Concat(p.Arguments.JVM, p.Arguments.Game) {
 		if !argToken(arg) {
 			return fmt.Errorf("%s %s loader %s: unsupported argument %q", a.Software, a.Version, loader, arg)
 		}

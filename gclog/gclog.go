@@ -53,7 +53,7 @@ type Follower struct {
 	// skipping is set while discarding the rest of an overlong line.
 	skipping bool
 	maxBytes int64
-	heap     *Heap
+	heap     *Heap // replaced, never changed
 }
 
 // New returns a follower for the log at path. Create one per server
@@ -87,29 +87,17 @@ func (f *Follower) Poll(now time.Time) *Heap {
 		case f.earlier != nil && os.SameFile(fi, f.earlier):
 		default:
 			// Rotated, or created: what's left of the old file was read above.
-			f.close()
+			_ = f.Close()
 			if f.open() {
 				f.read(&budget, now)
 			}
 		}
 	}
-	if f.heap == nil {
-		return nil
-	}
-	h := *f.heap
-	return &h
+	return f.heap
 }
 
-// Close closes the open log file.
 func (f *Follower) Close() error {
-	err := f.closeFile()
 	f.info = nil
-	return err
-}
-
-func (f *Follower) close() { _ = f.Close() }
-
-func (f *Follower) closeFile() error {
 	if f.file == nil {
 		return nil
 	}
@@ -145,7 +133,7 @@ func (f *Follower) offset() int64 {
 
 func (f *Follower) seekStart() {
 	if _, err := f.file.Seek(0, io.SeekStart); err != nil {
-		f.close()
+		_ = f.Close()
 		return
 	}
 	f.partial, f.skipping = f.partial[:0], false
@@ -160,7 +148,7 @@ func (f *Follower) read(budget *int, now time.Time) {
 		f.consume(buf[:n], now)
 		if err != nil {
 			if !errors.Is(err, io.EOF) {
-				f.close()
+				_ = f.Close()
 			}
 			return
 		}

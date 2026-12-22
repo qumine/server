@@ -141,8 +141,7 @@ func detectSoftware(root *os.Root) runtimev1.SoftwareType {
 		return t
 	}
 	marker := markerType(root)
-	switch marker {
-	case runtimev1.SoftwareFabric, runtimev1.SoftwareQuilt, runtimev1.SoftwareForge, runtimev1.SoftwareNeoForge:
+	if marker.ModLoader() {
 		return marker
 	}
 	if t := modsLoader(root); t != "" {
@@ -184,8 +183,8 @@ func loaderFiles(root *os.Root) runtimev1.SoftwareType {
 	return ""
 }
 
-// openRegular opens name only if it is a regular file, without blocking
-// on a FIFO, and returns its size.
+// openRegular is datadir.OpenRegular, but refuses a file that is itself a
+// symbolic link.
 func openRegular(root *os.Root, name string) (*os.File, int64, error) {
 	f, err := root.OpenFile(name, os.O_RDONLY|syscall.O_NONBLOCK|syscall.O_NOFOLLOW, 0)
 	if err != nil {

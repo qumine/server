@@ -129,16 +129,15 @@ func TestDownloadVerifies(t *testing.T) {
 	defer tls.Close()
 	c := &Client{HTTP: tls.Client()}
 	// Only https is accepted.
-	if err := c.download(t.Context(), &Artifact{URL: srv.URL + "/server.jar", Algorithm: "sha1"}, filepath.Join(dir, "x")); err == nil {
+	if err := c.fetchVerified(t.Context(), srv.URL+"/server.jar", "sha1", "", filepath.Join(dir, "x"), 1<<20); err == nil {
 		t.Error("http accepted")
 	}
 	good := sha1.Sum([]byte("the jar"))
-	a := &Artifact{URL: tls.URL + "/server.jar", Algorithm: "sha1", Digest: hex.EncodeToString(good[:])}
-	if err := c.download(t.Context(), a, filepath.Join(dir, "server.jar")); err != nil {
+	origin := tls.URL + "/server.jar"
+	if err := c.fetchVerified(t.Context(), origin, "sha1", hex.EncodeToString(good[:]), filepath.Join(dir, "server.jar"), 1<<20); err != nil {
 		t.Fatal(err)
 	}
-	a.Digest = strings.Repeat("0", 40)
-	if err := c.download(t.Context(), a, filepath.Join(dir, "bad.jar")); err == nil || !strings.Contains(err.Error(), "mismatch") {
+	if err := c.fetchVerified(t.Context(), origin, "sha1", strings.Repeat("0", 40), filepath.Join(dir, "bad.jar"), 1<<20); err == nil || !strings.Contains(err.Error(), "mismatch") {
 		t.Errorf("mismatch: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "bad.jar")); err == nil {

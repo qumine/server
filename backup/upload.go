@@ -6,7 +6,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"hash"
@@ -20,7 +19,6 @@ import (
 	"github.com/qumine/server/fetch"
 )
 
-// errTooLarge means the archive does not fit the upload.
 var errTooLarge = errors.New("archive exceeds the upload's size limit")
 
 func validateUpload(up agentv1.Upload, approved string) error {
@@ -66,8 +64,8 @@ type uploader struct {
 	limit     int64
 	part      partBuffer
 	parts     int
-	total     int64
-	uploaded  int64
+	total     int64 // bytes accepted by Write
+	uploaded  int64 // bytes of the parts stored so far
 	sha       hash.Hash
 	progress  func(uploaded int64, parts int)
 	closed    bool
@@ -80,10 +78,7 @@ const maxMemoryPart = 16 << 20
 // to spoolDir, if set. client never follows redirects: a 302 would turn
 // the PUT into a GET whose 200 stores nothing, so a 3xx fails the attempt.
 func newUploader(ctx context.Context, client *http.Client, origin string, up agentv1.Upload, spoolDir string, progress func(int64, int)) (*uploader, error) {
-	limit := up.MaxBytes
-	if byParts := int64(len(up.PartURLs)) * up.PartSize; byParts < limit {
-		limit = byParts
-	}
+	limit := min(up.MaxBytes, int64(len(up.PartURLs))*up.PartSize)
 	if client == nil {
 		client = fetch.HTTPClient()
 	}
@@ -103,7 +98,7 @@ func newUploader(ctx context.Context, client *http.Client, origin string, up age
 		}
 		u.part = fb
 	} else {
-		u.part = &memBuffer{buf: make([]byte, 0, min(up.PartSize, maxMemoryPart))}
+		u.part = &memBuffer{buf: make([]byte, 0, up.PartSize)}
 	}
 	return u, nil
 }
@@ -154,13 +149,6 @@ func (u *uploader) Abort() {
 		u.part.Release()
 	}
 }
-
-func (u *uploader) Size() int64 { return u.total }
-
-func (u *uploader) Parts() int { return u.parts }
-
-// SHA256 is the hex digest of everything written.
-func (u *uploader) SHA256() string { return hex.EncodeToString(u.sha.Sum(nil)) }
 
 func (u *uploader) flush() error {
 	if u.parts >= len(u.up.PartURLs) {

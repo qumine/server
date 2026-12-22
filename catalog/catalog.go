@@ -29,9 +29,8 @@ type Target struct {
 	Build    string
 }
 
-// ParseTargets parses <software>:<version>[@build] arguments. The build
-// is a PaperMC build or, for fabric, forge and neoforge, a loader version;
-// without one the resolver picks it.
+// ParseTargets parses <software>:<version>[@build] arguments. For a mod
+// loader the build is the loader version; without one the resolver picks it.
 func ParseTargets(args []string) ([]Target, error) {
 	if len(args) == 0 {
 		return nil, errors.New("no <software>:<version> given")
@@ -172,10 +171,7 @@ func Build(ctx context.Context, opts Options, targets []Target) error {
 		cat.Spec.JavaRuntimes = nil
 	}
 	slices.SortFunc(cat.Spec.Images, func(a, b imageEntry) int {
-		if c := strings.Compare(a.Type, b.Type); c != 0 {
-			return c
-		}
-		return strings.Compare(a.Version, b.Version)
+		return cmp.Or(strings.Compare(a.Type, b.Type), strings.Compare(a.Version, b.Version))
 	})
 	data, err := yaml.Marshal(cat)
 	if err != nil {

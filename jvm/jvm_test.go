@@ -90,7 +90,7 @@ func TestContainerSizing(t *testing.T) {
 }
 
 func TestAdaptiveHeap(t *testing.T) {
-	in := Input{JVM: runtimev1.JVM{GarbageCollector: runtimev1.GarbageCollectorG1, HeapPercentage: 75, AdaptiveHeap: true}}
+	in := Input{JVM: runtimev1.JVM{GarbageCollector: runtimev1.GarbageCollectorG1, HeapPercentage: 75, AdaptiveHeap: true}, Runtime: &config.RuntimeInfo{JavaMajor: 21}}
 	for _, tc := range []struct {
 		gib  float64
 		want string
