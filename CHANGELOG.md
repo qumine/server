@@ -4,6 +4,10 @@ Changes are grouped by release, newest first. Upgrade notes call out steps for e
 
 ## Unreleased
 
+## 0.3.2 · 2026-12-22
+
+Upgrade if you use Geyser. Existing worlds need no migration.
+
 - A [Geyser](docs/helm.md#bedrock-players-on-java) crash or failed download no longer takes Java players offline. The sidecar restarts Geyser itself, and the standalone chart no longer includes Geyser in Pod readiness. Check the `geyser` container’s log if Bedrock players cannot join.
 
 ## 0.3.1 · 2026-12-22

@@ -6,8 +6,8 @@ icon: https://server.qumine.io/images/logo.png
 sources:
   - https://github.com/qumine/server
 type: application
-version: 0.3.1
-appVersion: "0.3.1"
+version: 0.3.2
+appVersion: "0.3.2"
 kubeVersion: ">=1.35.0-0"
 annotations:
   org.opencontainers.image.source: https://github.com/qumine/server
