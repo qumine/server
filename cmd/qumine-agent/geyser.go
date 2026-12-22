@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
+	"os/exec"
 	"os/signal"
 	"syscall"
 	"time"
@@ -56,31 +58,71 @@ func copyFloodgateKey(ctx context.Context, dir string) error {
 	}
 }
 
-func runGeyser(userAgent string) error {
+// geyserRetry is the pause before Geyser starts again. It doubles after each
+// failure, up to geyserRetryMax, and starts over after a run that lasted.
+const (
+	geyserRetry    = 5 * time.Second
+	geyserRetryMax = time.Minute
+)
+
+// runGeyser keeps Geyser running until the Pod stops. A sidecar that exits
+// makes the whole Pod unready, which would also cut off Java players, so a
+// crash or a failed download is retried here instead.
+func runGeyser(userAgent string, log *slog.Logger) error {
 	auth := os.Getenv("GEYSER_JAVA_AUTH_TYPE")
 	if auth != "online" && auth != "floodgate" {
 		return errors.New("Geyser requires online or floodgate authentication")
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer cancel()
-	ctx, stop := context.WithTimeout(ctx, 10*time.Minute)
-	defer stop()
 	if err := os.Chdir("/tmp"); err != nil {
 		return err
 	}
+	superviseGeyser(ctx, log, geyserRetry, func(ctx context.Context) error { return startGeyser(ctx, userAgent, auth) })
+	return nil
+}
+
+func superviseGeyser(ctx context.Context, log *slog.Logger, retry time.Duration, run func(context.Context) error) {
+	wait := retry
+	for {
+		started := time.Now()
+		err := run(ctx)
+		if ctx.Err() != nil {
+			return
+		}
+		if time.Since(started) > geyserRetryMax {
+			wait = retry
+		}
+		log.Error("Geyser stopped, Bedrock players cannot join", "err", err, "retryIn", wait.String())
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(wait):
+		}
+		wait = min(2*wait, geyserRetryMax)
+	}
+}
+
+func startGeyser(ctx context.Context, userAgent, auth string) error {
+	prepare, stop := context.WithTimeout(ctx, 10*time.Minute)
+	defer stop()
 	client := dist.Client{UserAgent: userAgent, DownloadProxy: os.Getenv(runtimev1.EnvDownloadProxy)}
-	jar, err := client.PrepareGeyser(ctx, "/tmp", os.Getenv("QUMINE_GEYSER_URL"), os.Getenv("QUMINE_GEYSER_CHECKSUM"))
+	jar, err := client.PrepareGeyser(prepare, "/tmp", os.Getenv("QUMINE_GEYSER_URL"), os.Getenv("QUMINE_GEYSER_CHECKSUM"))
 	if err != nil {
 		return fmt.Errorf("preparing Geyser: %w", err)
 	}
 	if auth == "floodgate" {
-		if err := copyFloodgateKey(ctx, "/floodgate"); err != nil {
+		if err := copyFloodgateKey(prepare, "/floodgate"); err != nil {
 			return fmt.Errorf("waiting for this server's Floodgate key: %w", err)
 		}
 	}
-	if err := ctx.Err(); err != nil {
+	cmd := exec.CommandContext(ctx, jvm.Java(), "-Xms64m", "-Xmx384m", "-XX:ActiveProcessorCount=2", "-Duser.home=/tmp", "-jar", jar, "nogui")
+	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+	// Let Geyser disconnect its players before the Pod's grace period ends.
+	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
+	cmd.WaitDelay = 20 * time.Second
+	if err := cmd.Run(); err != nil {
 		return err
 	}
-	java := jvm.Java()
-	return syscall.Exec(java, []string{java, "-Xms64m", "-Xmx384m", "-XX:ActiveProcessorCount=2", "-Duser.home=/tmp", "-jar", jar, "nogui"}, os.Environ())
+	return errors.New("Geyser exited")
 }

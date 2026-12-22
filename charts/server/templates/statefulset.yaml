@@ -187,9 +187,7 @@ spec:
         ports:
         - {name: bedrock, containerPort: 19132, protocol: TCP}
         - {name: bedrock-rtc, containerPort: 19132, protocol: UDP}
-        readinessProbe:
-          httpGet: {path: /v1/join, port: bedrock}
-          timeoutSeconds: 3
+        # No readiness probe: it would take Java players offline with Geyser.
         volumeMounts:
         - {name: geyser-tmp, mountPath: /tmp}
         {{- if $key }}
