@@ -4,6 +4,8 @@ Changes are grouped by release, newest first. Upgrade notes call out steps for e
 
 ## Unreleased
 
+- [Bedrock cross-play](docs/helm.md#bedrock-players-on-java) works again. The Java images of v0.2.0 and v0.3.0 lacked the OpenSSL 3 libraries that Geyser needs, so its Bedrock port never opened and the Pod stayed unready. Upgrade the runtime image and restart affected servers.
+
 ## 0.3.0 · 2026-12-21
 
 Existing worlds need no migration. Review the backup deadline and Geyser mirror settings before restarting.

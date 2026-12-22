@@ -66,9 +66,10 @@ RUN --mount=type=cache,id=wolfi-${TARGETARCH},target=/rootfs/var/cache/apk,shari
 
 FROM wolfi AS jre-root
 # Keep the regular and bold Sans, Sans Mono and Serif faces for headless Java.
+# Geyser's WebRTC library needs the OpenSSL 3 ABI to serve Bedrock players.
 RUN --mount=type=cache,id=wolfi-${TARGETARCH},target=/rootfs/var/cache/apk,sharing=locked \
     set -eu; \
-    apk $APK_FLAGS add libfontconfig1 fontconfig-config ttf-dejavu; \
+    apk $APK_FLAGS add libfontconfig1 fontconfig-config ttf-dejavu libssl3; \
     cd /rootfs/usr/share/fonts; \
     mv ttf-dejavu /fonts; \
     mkdir ttf-dejavu; \
