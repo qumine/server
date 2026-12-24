@@ -17,6 +17,7 @@ import (
 
 	"github.com/qumine/server/datadir"
 	"github.com/qumine/server/props"
+	"github.com/qumine/server/pumpkintoml"
 )
 
 const (
@@ -58,9 +59,12 @@ func readLimitedList[T any](d *datadir.Dir, name string, limit int64) ([]T, erro
 	return out, nil
 }
 
-// allowlistProperty returns server.properties' white-list, if set to a
-// boolean.
+// allowlistProperty returns server.properties' white-list, or pumpkin.toml's
+// white_list, if set to a boolean.
 func (m *Manager) allowlistProperty(limit int64) (enabled, ok bool) {
+	if m.Pumpkin {
+		return pumpkinSwitch(m.Dir)
+	}
 	data, err := datadir.ReadRegular(m.Dir.Root(), propertiesFile, limit)
 	if err != nil {
 		return false, false
@@ -97,7 +101,8 @@ type reportCache struct {
 
 // Report compares ops.json, whitelist.json and server.properties'
 // white-list with the lists last asserted in full (agent/v1 AccessReport).
-// It returns nil until lists were asserted in this data directory. It
+// It returns nil until lists were asserted in this data directory, and on
+// Pumpkin until the access file listed something. It
 // reads the state from disk, so any Manager on the directory reports the
 // same, and it does not wait for an ApplyLive under way. The report is
 // cached until one of the files' size or modification time changes.
@@ -106,7 +111,10 @@ func (m *Manager) Report() *agentv1.AccessReport {
 	defer m.reportMu.Unlock()
 	stamps := [4]stamp{
 		m.stamp(filepath.Join(datadir.StateDir, stateFile)),
-		m.stamp(opsFile), m.stamp(whitelistFile), m.stamp(propertiesFile),
+		m.stamp(m.path(opsFile)), m.stamp(m.path(whitelistFile)), m.stamp(propertiesFile),
+	}
+	if m.Pumpkin {
+		stamps[3] = m.stamp(pumpkintoml.File)
 	}
 	if !m.cache.valid || m.cache.stamps != stamps {
 		m.cache = reportCache{valid: true, stamps: stamps, report: m.report()}
@@ -127,15 +135,18 @@ func (m *Manager) report() *agentv1.AccessReport {
 		return &agentv1.AccessReport{Error: fmt.Sprintf("%s/%s: %v", datadir.StateDir, stateFile, err)}
 	}
 	ref := st.Asserted
+	if m.Pumpkin && !st.Managed {
+		return nil // a platform from before Pumpkin had access lists can't take them over
+	}
 	r := &agentv1.AccessReport{Generation: st.AppliedGeneration}
-	ops, err := readLimitedList[operator](m.Dir, opsFile, maxListBytes)
+	ops, err := readLimitedList[operator](m.Dir, m.path(opsFile), maxListBytes)
 	if err != nil {
-		r.Error = listError(opsFile, err)
+		r.Error = listError(m.path(opsFile), err)
 		return r
 	}
-	players, err := readLimitedList[player](m.Dir, whitelistFile, maxListBytes)
+	players, err := readLimitedList[player](m.Dir, m.path(whitelistFile), maxListBytes)
 	if err != nil {
-		r.Error = listError(whitelistFile, err)
+		r.Error = listError(m.path(whitelistFile), err)
 		return r
 	}
 

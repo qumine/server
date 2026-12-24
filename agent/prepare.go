@@ -74,8 +74,16 @@ func prepare(ctx context.Context, opts Options, cfg *runtimev1.Config, acc *runt
 		*ri = *installed
 	}
 	opts.observe(dist.Progress{Phase: "ApplyingContent"})
+	am := &access.Manager{Dir: d, Resolver: opts.Resolver, Log: log, Pumpkin: ri.Type == runtimev1.SoftwarePumpkin}
 	if ri.Type.Native() {
-		return false, applyNative(opts, srv, ri, bedrockPlan, d)
+		if err := applyNative(opts, srv, acc, ri, bedrockPlan, d); err != nil || !am.Pumpkin {
+			return false, err
+		}
+		retry, err := am.Prepare(ctx, acc)
+		if err != nil {
+			return false, fail(agentv1.ReasonPrepareFailed, err)
+		}
+		return retry, nil
 	}
 	// Fetch and verify the pack before writing any game settings.
 	// Removing a pack frees its paths for individual addons.
@@ -86,7 +94,6 @@ func prepare(ctx context.Context, opts Options, cfg *runtimev1.Config, acc *runt
 		return false, err
 	}
 	d.Thaw()
-	am := &access.Manager{Dir: d, Resolver: opts.Resolver, Log: log}
 	retry, err := am.Prepare(ctx, acc)
 	if err != nil {
 		return false, fail(agentv1.ReasonPrepareFailed, err)
@@ -122,7 +129,7 @@ func installRuntime(ctx context.Context, c *dist.Client, opts Options, r dist.Re
 	return installed, nil
 }
 
-func applyNative(opts Options, srv runtimev1.ServerConfig, ri *config.RuntimeInfo, packs *bedrock.Plan, d *datadir.Dir) error {
+func applyNative(opts Options, srv runtimev1.ServerConfig, acc *runtimev1.Access, ri *config.RuntimeInfo, packs *bedrock.Plan, d *datadir.Dir) error {
 	if err := setup.WriteEULA(d); err != nil {
 		return fail(agentv1.ReasonPrepareFailed, err)
 	}
@@ -136,8 +143,14 @@ func applyNative(opts Options, srv runtimev1.ServerConfig, ri *config.RuntimeInf
 		if err := setup.Bedrock(d, opts.gameDir, srv); err != nil {
 			return fail(agentv1.ReasonPrepareFailed, err)
 		}
-	} else if err := setup.Pumpkin(d, srv); err != nil {
-		return fail(agentv1.ReasonPrepareFailed, err)
+	} else {
+		skipped, err := setup.Pumpkin(d, setup.PumpkinInput{Server: srv, Access: acc, BedrockIP: os.Getenv(runtimev1.EnvBedrockPublicIP)})
+		if err != nil {
+			return fail(agentv1.ReasonConfigFailed, err)
+		}
+		if len(skipped) > 0 {
+			opts.Log.Warn("ignoring reserved Pumpkin settings", "keys", skipped)
+		}
 	}
 	if err := writeSoftwareMarker(d, srv, ri); err != nil {
 		return fail(agentv1.ReasonPrepareFailed, err)

@@ -24,6 +24,7 @@ type gameConsole struct {
 	t       *testing.T
 	dir     string
 	opLevel int32
+	pumpkin bool // answers have no prefix, and the switch lasts until the next start
 	cmds    []string
 }
 
@@ -31,6 +32,9 @@ func (c *gameConsole) Command(l string) error {
 	c.cmds = append(c.cmds, l)
 	switch l {
 	case "whitelist on", "whitelist off":
+		if c.pumpkin {
+			return nil
+		}
 		setWhitelist(c.t, c.dir, strconv.FormatBool(l == "whitelist on"))
 	}
 	return nil
@@ -55,6 +59,9 @@ func (c *gameConsole) WaitForLine(_ context.Context, cmd string, match func(stri
 	}
 	writeFile(c.t, c.dir, opsFile, ops)
 	line := "[12:00:00] [Server thread/INFO]: " + msg
+	if c.pumpkin {
+		line = msg
+	}
 	if !match(line) {
 		c.t.Fatalf("%s: answer %q does not match", cmd, line)
 	}

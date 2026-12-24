@@ -150,12 +150,12 @@ func run(ctx context.Context, opts Options) (int, error) {
 	}
 	defer d.Close()
 	d.Freeze()
-	am := &access.Manager{Dir: d, Resolver: opts.Resolver, Log: log}
+	am := &access.Manager{Dir: d, Resolver: opts.Resolver, Log: log, Pumpkin: ri.Type == runtimev1.SoftwarePumpkin}
 	st := &state{dataDir: paths.Data, preparing: true, bedrock: ri.Type == runtimev1.SoftwareBedrock}
-	if !ri.Type.Native() {
+	if ri.Type != runtimev1.SoftwareBedrock {
 		st.access = am
 	} else if len(acc.Operators) > 0 || acc.Allowlist != nil && (acc.Allowlist.Enabled || len(acc.Allowlist.Players) > 0) {
-		return 1, fail(agentv1.ReasonInvalidConfig, errors.New("native servers manage player access in their own files"))
+		return 1, fail(agentv1.ReasonInvalidConfig, errors.New("Bedrock Dedicated Server manages player access in its own files"))
 	}
 	logs := console.NewBuffer(10000)
 	con := console.New(logs)
@@ -252,8 +252,14 @@ func run(ctx context.Context, opts Options) (int, error) {
 	wg.Go(func() {
 		monitor(runCtx, st, opts.GameAddr, cfg.Server.ProxyProtocol == runtimev1.ProxyProtocolV2, opts.PingInterval, opts.ReadyPingInterval, opts.UnresponsiveTimeout, unresponsive, log)
 	})
-	if !ri.Type.Native() {
+	if g := cfg.Server.Game; ri.Type == runtimev1.SoftwarePumpkin && g.Difficulty != nil && (g.Hardcore == nil || !*g.Hardcore) {
+		wg.Go(func() { setDifficulty(runCtx, st, con, *g.Difficulty, opts.PingInterval, log) })
+	}
+	if ri.Type != runtimev1.SoftwareBedrock {
 		opLevel := setup.OpPermissionLevel(d)
+		if ri.Type == runtimev1.SoftwarePumpkin {
+			opLevel = setup.PumpkinOpLevel(d)
+		}
 		var retry *runtimev1.Access
 		if retryAccess {
 			retry = acc

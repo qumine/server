@@ -56,11 +56,12 @@ func (m *Manager) ApplyLive(ctx context.Context, a *runtimev1.Access, con Consol
 		return c.save()
 	}
 
+	m.st.manage(a)
 	if err := c.writeAllowlist(players); err != nil {
 		return errors.Join(append(c.errs, err)...)
 	}
 	// Both always run: a failed allowlist command must not hold back operators.
-	listed := c.applyAllowlist(allowlistEnabled(a))
+	listed := c.applyAllowlist(a)
 	opped := c.applyOperators(ctx, desiredOps(a))
 	if listed && opped && len(m.st.UncertainOperators) == 0 {
 		m.st.AppliedGeneration = a.Generation
@@ -113,11 +114,11 @@ func (c *liveChange) writeAllowlist(players []player) error {
 		return nil
 	}
 	err := m.Dir.Update(func() error {
-		current, err := readJSONList[player](m.Dir, whitelistFile, m.log())
+		current, err := readJSONList[player](m.Dir, m.path(whitelistFile), m.log())
 		if err != nil {
 			return err
 		}
-		if err := writeJSONList(m.Dir, whitelistFile, merge(current, m.st.Allowlist, players)); err != nil {
+		if err := writeJSONList(m.Dir, m.path(whitelistFile), merge(current, m.st.Allowlist, players)); err != nil {
 			return fmt.Errorf("writing whitelist.json: %w", err)
 		}
 		return nil
@@ -130,9 +131,12 @@ func (c *liveChange) writeAllowlist(players []player) error {
 }
 
 // applyAllowlist reports whether the server took the list and its switch.
-func (c *liveChange) applyAllowlist(enabled bool) bool {
-	m := c.m
+func (c *liveChange) applyAllowlist(a *runtimev1.Access) bool {
+	m, enabled := c.m, allowlistEnabled(a)
 	c.reloadAllowlist()
+	if m.Pumpkin {
+		return c.switchPumpkin(a) && !m.reload
+	}
 	if m.st.AllowlistEnabled != nil && *m.st.AllowlistEnabled == enabled && !m.allowlistPropertyDiffers(enabled) {
 		return !m.reload
 	}
@@ -262,7 +266,7 @@ func (c *liveChange) setOps(ctx context.Context, steps []opStep) bool {
 // send runs one step and waits for the server's answer.
 func (c *liveChange) send(ctx context.Context, step opStep) error {
 	m := c.m
-	cmd, match := step.command()
+	cmd, match := step.command(m.Pumpkin)
 	k := step.op.key()
 	before, had := c.uncertain[k]
 	undo := func() {
@@ -314,7 +318,7 @@ func exact(steps []opStep, existed bool, p, d operator, opLevel int32) bool {
 
 // fileOps returns ops.json by UUID key, without moving it aside.
 func (m *Manager) fileOps() (map[string]operator, error) {
-	list, err := readLimitedList[operator](m.Dir, opsFile, maxMergeBytes)
+	list, err := readLimitedList[operator](m.Dir, m.path(opsFile), maxMergeBytes)
 	if errors.Is(err, os.ErrNotExist) {
 		return map[string]operator{}, nil
 	}
@@ -333,7 +337,7 @@ func (m *Manager) fileOps() (map[string]operator, error) {
 // playersMissing reports whether whitelist.json lacks one of players, or
 // cannot be read.
 func (m *Manager) playersMissing(players []player) bool {
-	list, err := readLimitedList[player](m.Dir, whitelistFile, maxMergeBytes)
+	list, err := readLimitedList[player](m.Dir, m.path(whitelistFile), maxMergeBytes)
 	if err != nil {
 		return len(players) > 0 || !errors.Is(err, os.ErrNotExist)
 	}
@@ -361,12 +365,17 @@ type opStep struct {
 }
 
 // command returns the console command and its answers (en_us); "Nothing
-// changed" means the account already is, or is not, an operator.
-func (s opStep) command() (string, func(string) bool) {
-	if s.deop {
-		return "deop " + s.op.Name, console.Answer("Made "+s.op.Name+" no longer a server operator", "Nothing changed. The player is not an operator")
+// changed" means the account already is, or is not, an operator, which
+// Pumpkin words differently.
+func (s opStep) command(pumpkin bool) (string, func(string) bool) {
+	answer := console.Answer
+	if pumpkin {
+		answer = console.PlainAnswer
 	}
-	return "op " + s.op.Name, console.Answer("Made "+s.op.Name+" a server operator", "Nothing changed. The player already is an operator")
+	if s.deop {
+		return "deop " + s.op.Name, answer("Made "+s.op.Name+" no longer a server operator", "Nothing changed. The player is not an operator")
+	}
+	return "op " + s.op.Name, answer("Made "+s.op.Name+" a server operator", "Nothing changed. The player already is an operator", "Nothing changed. The player is already an operator")
 }
 
 // confirm reports whether o's name belongs to o's account now. Only a

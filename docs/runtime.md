@@ -63,7 +63,7 @@ Optional `server.worldPolicy` defaults to `Auto`. Before starting the API or pre
 
 After these checks the API starts (`/healthz` 200, `/readyz` 503, status `Starting`), then the agent prepares the data directory. A failure exits 1 and writes `<Reason>: <message>` to the termination log. Reasons include `InvalidConfig`, `BootstrapFailed`, `AddonDownloadFailed`, `AddonChecksumMismatch`, `AddonConflict`, `AddonIncompatible`, the `Modpack…` reasons ([pack errors](content.md#reasons)), `ConfigFailed` ([managed configuration](#managed-configuration)), `PrepareFailed`, `ServerExited` and `AgentAPIFailed`. The operator can map them onto the `Ready` condition. Use relative links inside `/data`. Absolute symlinks or links that escape the data directory can prevent startup.
 
-The sequence below describes Java. See [native settings](helm.md#bedrock-and-pumpkin) for Bedrock and Pumpkin.
+The sequence below describes Java. See [Pumpkin](#pumpkin) and [native settings](helm.md#bedrock-and-pumpkin) for the others.
 
 1. **Config and game selection.** The agent checks EULA acceptance and reads the [bundled defaults](../charts/server/versions.json). For Java, [upstream resolution](compatibility.md) can supply other versions and exact pack loaders. An invalid pin, incompatible JVM or conflicting operator metadata prevents startup. A custom image can still supply a fixed `runtime.json` through `QUMINE_RUNTIME_INFO`, but only while `QUMINE_RUNTIME` is empty. Clear it in an image built from a QuMine image.
 2. **Bootstrap** runs on an empty volume or resumes after interrupted extraction.
@@ -100,6 +100,17 @@ The sequence below describes Java. See [native settings](helm.md#bedrock-and-pum
     - It adds the spec's `-D` properties and skips blocked prefixes.
     - Agent-owned options set the time zone, plain console mode, logging configuration and the absolute path to any unpacked game bundle.
     - The agent launches the prepared JAR or loader argument file from `/tmp/qumine-runtime` with `/data` as the working directory. The game gets `TZ` and `HOME=/tmp`. The agent strips `QUMINE_*` from the game environment and preserves `GEYSER_*` for a configured translator.
+
+### Pumpkin
+
+The agent merges its settings into `pumpkin.toml` at every start. Pumpkin rewrites that file itself, so comments are lost.
+
+- **Properties** are dotted keys, such as `networking.java.view_distance` or `pvp.enabled`. `true`, `false` and plain numbers are typed, and anything else is text. Separate the entries of `initial_enabled_packs`, `initial_disabled_packs` and the plugin permission lists with commas. A property you remove returns to Pumpkin's default. The agent records them in `.qumine/pumpkin.json`. A value over a whole section fails the start with `ConfigFailed`. Pumpkin itself ignores a key it does not know, and replaces a value of the wrong type with its default and a line in the log. Version 0.3.0 also has settings without effect, such as `allow_flight`.
+- **Always enforced:** the world name, both listeners, sign-in, encryption, player limits and accepted transfers. Query, the management server, telemetry, the update check and every forwarding mode are off. Reserved properties are skipped with a warning. `world.chunk.type` is reserved because Pumpkin would generate an existing world anew in another format.
+- **Difficulty** is set with `/difficulty` once the server accepts players, except in a hardcore world, which is locked to Hard.
+- **Access** works as described under [access changes](#access-changes), with the lists in `data/ops.json` and `data/whitelist.json`. Pumpkin forgets `/whitelist on` and `/whitelist off` at the next start, so the agent writes its own changes to `white_list`, and a switch made in game lasts until the next start or access change. An allowlist turned on in the file stays on while `access` has none. The status leaves `access` out until operators or an allowlist were set once.
+- **PROXY v2** needs 26.4 or later.
+- **Bedrock** (`server.bedrock`) opens Pumpkin's listener on TCP and UDP 19132. Names get a leading `.` and underscores for spaces. A Bedrock player's UUID comes from their Xbox account, so an allowlist entry needs it. A player who tried to join can be added by name in the console, and the agent reports the UUID. Keep `nethernet-key.der` with the world: returning clients check it.
 
 ## Supervision
 

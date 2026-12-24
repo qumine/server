@@ -14,7 +14,7 @@ import (
 )
 
 var (
-	propertyName  = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]*$`)
+	propertyName  = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]*$`)
 	sysPropName   = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_.-]*$`)
 	addonName     = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 	playerName    = regexp.MustCompile(`^\.?[A-Za-z0-9_]+$`)
@@ -119,7 +119,7 @@ func validateProperties(s *runtimev1.ServerConfig) []error {
 		if s.Software.Type == runtimev1.SoftwareBedrock && p.Name == "server-public-ip" && p.Value != "" && !publicIP(p.Value) {
 			errs = append(errs, errors.New("server-public-ip requires an IPv4 or IPv6 address without a port"))
 		}
-		if !propertyName.MatchString(p.Name) {
+		if !propertyName.MatchString(p.Name) || s.Software.Type == runtimev1.SoftwarePumpkin && !runtimev1.PumpkinPropertyName(p.Name) {
 			errs = append(errs, fmt.Errorf("server property name %q is invalid", p.Name))
 		}
 		if hasControl(p.Value) {
@@ -173,9 +173,6 @@ func validateNative(s *runtimev1.ServerConfig) []error {
 	if len(s.JVM.SystemProperties) > 0 || len(s.Addons) > 0 || len(s.Configs) > 0 {
 		errs = append(errs, errors.New("native servers do not support Java properties, addons or managed plugin configs"))
 	}
-	if s.Software.Type == runtimev1.SoftwarePumpkin && len(s.Properties) > 0 {
-		errs = append(errs, errors.New("Pumpkin uses pumpkin.toml instead of server.properties"))
-	}
 	if v := s.Game.GameMode; v != nil && hasControl(*v) {
 		errs = append(errs, errors.New("invalid game mode"))
 	}
@@ -201,6 +198,9 @@ func validateNative(s *runtimev1.ServerConfig) []error {
 
 func validateNetwork(s *runtimev1.ServerConfig) []error {
 	var errs []error
+	if s.Bedrock && s.Software.Type != runtimev1.SoftwarePumpkin {
+		errs = append(errs, fmt.Errorf("server.bedrock is Pumpkin's own listener, which %s does not have", s.Software.Type))
+	}
 	if !tzPattern.MatchString(s.TimeZone) {
 		errs = append(errs, fmt.Errorf("server.timeZone %q is invalid", s.TimeZone))
 	}
@@ -208,7 +208,7 @@ func validateNetwork(s *runtimev1.ServerConfig) []error {
 	case runtimev1.ProxyProtocolNone:
 	case runtimev1.ProxyProtocolV2:
 		if !s.Software.SupportsProxyV2() {
-			errs = append(errs, fmt.Errorf("server.proxyProtocol V2 needs Paper, Purpur, Leaf or Folia with PROXY support, got %s %s", s.Software.Type, s.Software.Version))
+			errs = append(errs, fmt.Errorf("server.proxyProtocol V2 needs Paper, Purpur, Leaf, Folia or Pumpkin with PROXY support, got %s %s", s.Software.Type, s.Software.Version))
 		}
 	default:
 		errs = append(errs, fmt.Errorf("server.proxyProtocol %q is unknown", s.ProxyProtocol))
