@@ -19,8 +19,8 @@ import (
 	runtimev1 "github.com/qumine/server/api/runtime/v1"
 
 	"github.com/qumine/server/datadir"
-	"github.com/qumine/server/internal/zipguard"
 	"github.com/qumine/server/props"
+	"github.com/qumine/server/zipguard"
 )
 
 // Inspect reports the main world's data version and the detected software.

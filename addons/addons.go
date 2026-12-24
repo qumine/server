@@ -22,7 +22,7 @@ import (
 
 	"github.com/qumine/server/datadir"
 	"github.com/qumine/server/fetch"
-	"github.com/qumine/server/internal/zipguard"
+	"github.com/qumine/server/zipguard"
 )
 
 // cacheDir is the addon cache, relative to the data directory.

@@ -18,7 +18,7 @@ import (
 	"github.com/qumine/server/agent"
 	"github.com/qumine/server/backup"
 	"github.com/qumine/server/config"
-	"github.com/qumine/server/internal/monitoring"
+	"github.com/qumine/server/monitoring"
 )
 
 // version is the release, set at build time with -ldflags "-X main.version=...".

@@ -121,7 +121,8 @@ Where this runtime goes beyond or differs from `api/agent/v1` and `api/runtime/v
 | `agent` | Startup checks, supervision and API lifecycle |
 | `cgroup`, `gclog` | Container resource limits and JVM heap readings |
 | `voice`, `jvm/probe` | Voice bridge and in-process game telemetry |
-| `internal/zipguard` | Bound ZIP directory parsing before importing content |
+| `monitoring` | Operational logs and the private metrics listener |
+| `zipguard` | Bound ZIP directory parsing before importing content |
 | `httpapi` | HTTP API (`api/agent/v1`) and token |
 | `backup` | Live and offline backups, multipart upload, restore, `job` |
 | `archive` | tar.zst creation, safe extraction |

@@ -20,7 +20,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/qumine/server/internal/zipguard"
+	"github.com/qumine/server/zipguard"
 )
 
 // Limits. The volume's free space is the runtime's real ceiling.

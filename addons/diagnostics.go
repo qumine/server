@@ -11,7 +11,7 @@ import (
 	"slices"
 
 	"github.com/qumine/server/datadir"
-	"github.com/qumine/server/internal/zipguard"
+	"github.com/qumine/server/zipguard"
 )
 
 // FabricScan covers only top-level metadata in selected server mods.

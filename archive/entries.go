@@ -17,7 +17,7 @@ import (
 
 	"github.com/klauspost/compress/zstd"
 
-	"github.com/qumine/server/internal/zipguard"
+	"github.com/qumine/server/zipguard"
 )
 
 type entry struct {

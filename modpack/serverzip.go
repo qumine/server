@@ -21,8 +21,8 @@ import (
 
 	"github.com/qumine/server/datadir"
 	"github.com/qumine/server/fetch"
-	"github.com/qumine/server/internal/zipguard"
 	"github.com/qumine/server/modpack/mrpack"
+	"github.com/qumine/server/zipguard"
 )
 
 func openImport(name string) (*os.File, error) {

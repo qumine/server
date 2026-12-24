@@ -14,7 +14,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/qumine/server/dist"
-	"github.com/qumine/server/internal/monitoring"
+	"github.com/qumine/server/monitoring"
 )
 
 func main() {
