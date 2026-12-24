@@ -213,7 +213,6 @@ const world = "worlds/" + datadir.LevelName
 // only activations it wrote, and may never claim an existing manual pack.
 func activationEdit(d *datadir.Dir, folder string, old, next []Pack) (edit, error) {
 	rel := world + "/world_" + folder + ".json"
-	e := edit{path: rel}
 	owned := map[string]version{}
 	desired := map[string]version{}
 	for _, pack := range old {
@@ -237,20 +236,8 @@ func activationEdit(d *datadir.Dir, folder string, old, next []Pack) (edit, erro
 			return edit{}, err
 		}
 	}
-	var existing []json.RawMessage
-	info, err := d.Root().Lstat(rel)
-	if err == nil {
-		if !info.Mode().IsRegular() || info.Size() > maxJSON {
-			return edit{}, fmt.Errorf("invalid activation file %s", rel)
-		}
-		e.before, err = d.Root().ReadFile(rel)
-		if err != nil {
-			return edit{}, err
-		}
-		if err = json.Unmarshal(bytes.TrimPrefix(e.before, []byte("\xef\xbb\xbf")), &existing); err != nil {
-			return edit{}, fmt.Errorf("%s: %w", rel, err)
-		}
-	} else if !errors.Is(err, fs.ErrNotExist) {
+	before, existing, err := readActivations(d.Root(), rel)
+	if err != nil {
 		return edit{}, err
 	}
 	entries := []json.RawMessage{}
@@ -284,18 +271,41 @@ func activationEdit(d *datadir.Dir, folder string, old, next []Pack) (edit, erro
 		a, _ := json.Marshal(activation{ID: pack.ID, Version: pack.Version})
 		entries = append(entries, a)
 	}
-	e.after, err = json.MarshalIndent(entries, "", "  ")
+	after, err := json.MarshalIndent(entries, "", "  ")
 	if err != nil {
 		return edit{}, err
 	}
-	e.after = append(e.after, '\n')
-	if len(e.after) > maxJSON {
+	after = append(after, '\n')
+	if len(after) > maxJSON {
 		return edit{}, fmt.Errorf("pack list in %s would exceed %d bytes", rel, maxJSON)
 	}
-	if bytes.Equal(e.before, e.after) {
+	if bytes.Equal(before, after) {
 		return edit{}, nil
 	}
-	return e, nil
+	return edit{path: rel, before: before, after: after}, nil
+}
+
+// readActivations returns the file's bytes and its entries, none without a file.
+func readActivations(root *os.Root, rel string) ([]byte, []json.RawMessage, error) {
+	info, err := root.Lstat(rel)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil, nil
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	if !info.Mode().IsRegular() || info.Size() > maxJSON {
+		return nil, nil, fmt.Errorf("invalid activation file %s", rel)
+	}
+	data, err := root.ReadFile(rel)
+	if err != nil {
+		return nil, nil, err
+	}
+	var entries []json.RawMessage
+	if err := json.Unmarshal(bytes.TrimPrefix(data, []byte("\xef\xbb\xbf")), &entries); err != nil {
+		return nil, nil, fmt.Errorf("%s: %w", rel, err)
+	}
+	return data, entries, nil
 }
 
 func checkLocal(root *os.Root, folder string, desired map[string]version) error {

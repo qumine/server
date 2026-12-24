@@ -47,52 +47,66 @@ const maxZstdWindow = 32 << 20
 // for their data; zip entries get nil and use e.open.
 func iterate(ctx context.Context, f *os.File, size, maxBytes int64, format Format, content bool, fn func(*entry, io.Reader) error) error {
 	if format == FormatZip {
-		if err := zipguard.Check(f, size, maxEntries, maxMetadataBytes); err != nil {
-			return fmt.Errorf("%w: %w", errTooLarge, err)
-		}
-		zr, err := zip.NewReader(f, size)
-		if err != nil {
-			return fmt.Errorf("reading zip: %w", err)
-		}
-		for _, zf := range zr.File {
-			if err := ctx.Err(); err != nil {
-				return err
-			}
-			e, err := zipEntry(zf)
-			if err != nil {
-				return err
-			}
-			if e == nil {
-				continue
-			}
-			if err := fn(e, nil); err != nil {
-				return err
-			}
-		}
-		return nil
+		return iterateZip(ctx, f, size, fn)
 	}
-
 	if _, err := f.Seek(0, io.SeekStart); err != nil {
 		return err
 	}
-	var r io.Reader = bufio.NewReaderSize(f, 1<<20)
+	r, err := decompress(bufio.NewReaderSize(f, 1<<20), format)
+	if err != nil {
+		return err
+	}
+	defer r.Close()
+	return iterateTar(ctx, r, maxBytes, content, fn)
+}
+
+func iterateZip(ctx context.Context, f *os.File, size int64, fn func(*entry, io.Reader) error) error {
+	if err := zipguard.Check(f, size, maxEntries, maxMetadataBytes); err != nil {
+		return fmt.Errorf("%w: %w", errTooLarge, err)
+	}
+	zr, err := zip.NewReader(f, size)
+	if err != nil {
+		return fmt.Errorf("reading zip: %w", err)
+	}
+	for _, zf := range zr.File {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		e, err := zipEntry(zf)
+		if err != nil {
+			return err
+		}
+		if e == nil {
+			continue
+		}
+		if err := fn(e, nil); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// decompress returns the tar stream in r.
+func decompress(r io.Reader, format Format) (io.ReadCloser, error) {
 	switch format {
 	case FormatTarGz:
 		gz, err := gzip.NewReader(r)
 		if err != nil {
-			return fmt.Errorf("reading gzip: %w", err)
+			return nil, fmt.Errorf("reading gzip: %w", err)
 		}
-		defer gz.Close()
-		r = gz
+		return gz, nil
 	case FormatTarZst:
 		zr, err := zstd.NewReader(r, zstd.WithDecoderConcurrency(1), zstd.WithDecoderLowmem(true),
 			zstd.WithDecoderMaxWindow(maxZstdWindow), zstd.WithDecoderMaxMemory(maxZstdWindow))
 		if err != nil {
-			return fmt.Errorf("reading zstd: %w", err)
+			return nil, fmt.Errorf("reading zstd: %w", err)
 		}
-		defer zr.Close()
-		r = zr
+		return zr.IOReadCloser(), nil
 	}
+	return io.NopCloser(r), nil
+}
+
+func iterateTar(ctx context.Context, r io.Reader, maxBytes int64, content bool, fn func(*entry, io.Reader) error) error {
 	remaining := maxBytes
 	tr := tar.NewReader(ctxReader{ctx, r}) // also while it skips an entry's data
 	for {
