@@ -18,7 +18,7 @@ Register new guides in [guides.mjs](guides.mjs) under both the source map and th
 
 ## Publish
 
-The [Pages workflow](../.github/workflows/pages.yml) checks internal links and heading anchors. Only the public repository’s main branch can deploy. Configure GitHub Pages to use GitHub Actions, set the custom domain to `server.qumine.io`, then enforce HTTPS after certificate issuance. The workflow can also be dispatched manually on main.
+The `Docs` check in [Pull Request](../.github/workflows/pull-request.yml) verifies internal links and heading anchors. [Dev Release](../.github/workflows/dev-release.yml) deploys the site, only from the public repository’s main branch. Configure GitHub Pages to use GitHub Actions, set the custom domain to `server.qumine.io`, then enforce HTTPS after certificate issuance. The workflow can also be dispatched manually on main.
 
 ## Artwork
 

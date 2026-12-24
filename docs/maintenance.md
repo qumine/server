@@ -6,7 +6,7 @@ The [release workflow](../.github/workflows/release.yml) checks signed stable ta
 
 ## Development image
 
-The [main image workflow](../.github/workflows/main-image.yml) is opt-in. Set `SERVER_MAIN_IMAGE=true` only after confirming the public repository has write access to its GHCR package. Runtime changes on main or a manual run there build one development image, `ghcr.io/qumine/server:main`, using the Dockerfile default runtime (Java 25). It is for testing, has no matching stable chart and never updates `latest`. Stable releases cover all six runtimes.
+Publishing from [Dev Release](../.github/workflows/dev-release.yml) is opt-in. Set `SERVER_MAIN_IMAGE=true` only after confirming the public repository has write access to its GHCR package. Every push to main whose checks pass, or a manual run there, builds one development image, `ghcr.io/qumine/server:main`, using the Dockerfile default runtime (Java 25). It is for testing, has no matching stable chart and never updates `latest`. Stable releases cover all six runtimes.
 
 ## Prepare a version
 
@@ -67,7 +67,7 @@ gh workflow run release.yml -R qumine/server --ref "v$version" \
   -f approved_commit="$(git rev-parse HEAD)"
 ```
 
-The workflow reruns [both CI checks](ci.md) on the tag, verifies the signature and approved commit, checks that the tag is on the history of `main` and compares it with both chart versions. The stable publish job runs only on the public repository. It requests write access to contents and packages and uses GitHub OIDC to create provenance attestations. The dispatch is an explicit approval by a maintainer with write access. It does not enforce a second approver. GitHub Actions needs permission to publish both GHCR packages. Check the repository link and package access if those names already exist.
+The workflow reruns the [pull request checks](ci.md#required-checks) on the tag, verifies the signature and approved commit, checks that the tag is on the history of `main` and compares it with both chart versions. The stable publish job runs only on the public repository. It requests write access to contents and packages and uses GitHub OIDC to create provenance attestations. The dispatch is an explicit approval by a maintainer with write access. It does not enforce a second approver. GitHub Actions needs permission to publish both GHCR packages. Check the repository link and package access if those names already exist.
 
 The workflow runs the catalog builder for Linux amd64 and arm64 with BuildKit SBOMs enabled for each platform. Each image tag includes the QuMine version. The six tags use `<runtime>-v<appVersion>` for `java8`, `java11`, `java17`, `java21`, `java25` and `native`. Entries using the same runtime share an image digest. The GitHub release contains `catalog.yaml`, the chart, `images.txt` and `checksums.txt`. The image list pairs each versioned tag with its verified multi-platform registry digest. The operator consumes the digest references in the catalog. The release stays in draft until the workflow pushes the Helm package to GitHub Container Registry, pulls it back and verifies that the downloaded archive matches the original byte for byte.
 
@@ -83,7 +83,7 @@ Stop and investigate incomplete drafts, digest conflicts or a release that is al
 
 ## Discord announcements
 
-[Discord release announcement](../.github/workflows/discord.yml) runs after
+The **Announce** job in **Release** runs after
 the approved publication succeeds. It checks that GitHub lists the exact
 tag as published and stable, then sends the first three changelog bullets and
 a link to all notes. Rehearsals and drafts never announce a release.
@@ -93,12 +93,12 @@ Discord webhook URL without a query string or a `/github` suffix. The optional
 Actions variable `DISCORD_RELEASES_ROLE_ID` is the numeric ID of the opt-in
 role. Only that role can be mentioned, subject to Discord permissions.
 
-For one silent test, run **Discord release announcement** from **Actions**
-on `main`. The card is labeled as a test and never mentions the role. It
+For one silent test, run **Release** from **Actions**
+on `main` with `test_announcement`, which skips every other job. The card is labeled as a test and never mentions the role. It
 does not create a tag or release. Check the delivery step for confirmation.
 A failed announcement does not invalidate a published release. Check Discord
 before retrying a failed delivery to avoid duplicates.
 
 ## Repository checks
 
-Keep the [DCO App](https://github.com/apps/dco) active on pull requests. Require both [CI checks](ci.md) on merge groups. Before enabling SERVER_MERGE_QUEUE, verify that direct pushes are blocked and failed groups cannot merge. Leave it unset when permitting direct pushes. Use the [cache refresh workflow](../.github/workflows/refresh.yml) for protected main. Restrict release tag changes, keep private vulnerability reporting enabled and review package permissions before publication.
+Keep the [DCO App](https://github.com/apps/dco) active on pull requests. Require all four [checks](ci.md#required-checks) on merge groups, and verify that direct pushes are blocked and failed groups cannot merge. Restrict release tag changes, keep private vulnerability reporting enabled and review package permissions before publication.

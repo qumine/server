@@ -1,0 +1,141 @@
+name: Dev Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      accept_eula:
+        description: Run only the server tests. I accept the Minecraft EULA (https://aka.ms/MinecraftEULA) for their disposable servers
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# Pushes take turns, so the main image and the site only move forwards.
+concurrency:
+  group: dev-release-${{ github.event_name == 'push' && github.ref || github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  checks:
+    name: Checks
+    if: ${{ !inputs.accept_eula }}
+    uses: ./.github/workflows/pull-request.yml
+
+  publish:
+    name: Publish
+    concurrency: publish-main
+    needs: checks
+    if: >-
+      github.repository == 'qumine/server' && github.ref == 'refs/heads/main' &&
+      github.event.repository.private == false && vars.SERVER_MAIN_IMAGE == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        with:
+          image: tonistiigi/binfmt:latest@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0
+          platforms: arm64
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver-opts: image=moby/buildkit:buildx-stable-1@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish the current main image
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # A rerun of an older push must never roll the development tag back.
+          head=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          if [[ "$head" != "$GITHUB_SHA" ]]; then
+            echo "A newer push superseded this build."
+            exit 0
+          fi
+          docker buildx build --platform linux/amd64,linux/arm64 --push --sbom=true \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --build-arg AGENT_VERSION="main-$GITHUB_SHA" --tag ghcr.io/qumine/server:main .
+
+  publish-docs:
+    name: Publish Docs
+    concurrency: publish-docs
+    needs: checks
+    if: >-
+      github.repository == 'qumine/server' && github.ref == 'refs/heads/main' &&
+      github.event.repository.has_pages && github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+
+  test-servers:
+    name: Test Servers
+    if: inputs.accept_eula
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - server: paper:26.3
+            runtime: java25
+          - server: fabric:26.4
+            runtime: java25
+          - server: neoforge:26.3
+            runtime: java25
+          - server: pumpkin:26.4
+            runtime: native
+          - server: bedrock:1.26.71.1
+            runtime: native
+    env:
+      GOWORK: 'off'
+      RUNTIME: ${{ matrix.runtime }}
+      SERVER_IMAGE: qumine/server:${{ matrix.runtime }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Build local image and report size
+        run: |
+          make server-image
+          bytes=$(docker image inspect --format '{{.Size}}' "$SERVER_IMAGE")
+          echo "$SERVER_IMAGE (linux/amd64) — $bytes bytes locally" >> "$GITHUB_STEP_SUMMARY"
+      - name: Compile smoke suite
+        run: |
+          go test -tags smoke -c -o /tmp/smoke.test ./test/smoke
+          # Match the image UID for private files on Linux bind mounts.
+          sudo useradd --uid 10001 --groups docker --create-home smoke
+      - name: Java console, access, backup and restore
+        if: matrix.runtime == 'java25'
+        env:
+          ACCEPT_MINECRAFT_EULA: ${{ inputs.accept_eula }}
+          SMOKE_IMAGES: ${{ matrix.server }}=${{ env.SERVER_IMAGE }}
+        run: sudo -Hu smoke --preserve-env=ACCEPT_MINECRAFT_EULA,SMOKE_IMAGES /tmp/smoke.test -test.v -test.timeout=25m
+      - name: Fresh install, cached restart and damaged cache recovery
+        env:
+          ACCEPT_MINECRAFT_EULA: ${{ inputs.accept_eula }}
+          SMOKE_IMAGES: ${{ matrix.server }}=${{ env.SERVER_IMAGE }}
+          SMOKE_START_ONLY: 'true'
+          SMOKE_DAMAGE_CACHE: 'true'
+        run: sudo -Hu smoke --preserve-env=ACCEPT_MINECRAFT_EULA,SMOKE_IMAGES,SMOKE_START_ONLY,SMOKE_DAMAGE_CACHE /tmp/smoke.test -test.v -test.timeout=25m
