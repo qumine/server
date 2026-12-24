@@ -65,16 +65,9 @@ func Preview(ctx context.Context, cfg *runtimev1.Config, rs dist.Releases, dl fe
 
 func checkConfig(ctx context.Context, cfg *runtimev1.Config, ri *config.RuntimeInfo, rs dist.Releases, volume string, dl fetch.Downloader, prepare bool) (*CheckReport, error) {
 	var d *datadir.Dir
-	var err error
 	if volume != "" {
-		if err := datadir.CheckStateDir(volume); err != nil {
-			return nil, fail(agentv1.ReasonInvalidConfig, err)
-		}
-		if err := world.CheckPolicy(volume, cfg.Server.Software.Type, cfg.Server.WorldPolicy); err != nil {
-			return nil, fail(agentv1.ReasonInvalidConfig, err)
-		}
-		d, err = datadir.Open(volume)
-		if err != nil {
+		var err error
+		if d, err = openSnapshot(volume, cfg.Server); err != nil {
 			return nil, fail(agentv1.ReasonInvalidConfig, err)
 		}
 		defer d.Close()
@@ -88,52 +81,9 @@ func checkConfig(ctx context.Context, cfg *runtimev1.Config, ri *config.RuntimeI
 	defer plan.Close()
 	report := &CheckReport{Runtime: ri, Modpack: plan, WorldChecked: d != nil, Source: "prepared"}
 	if rs != nil {
-		c := dist.Client{HTTP: dl.Client, UserAgent: dl.UserAgent, DownloadProxy: os.Getenv(runtimev1.EnvDownloadProxy)}
-		r, err := resolveRelease(ctx, &c, rs, cfg, plan, d)
-		if err != nil {
-			return nil, fail(agentv1.ReasonInvalidConfig, err)
-		}
-		if err := checkJava(cfg, r.JavaMajor); err != nil {
+		if err := report.resolve(ctx, cfg, rs, d, dl, prepare); err != nil {
 			return nil, err
 		}
-		report.Source = "bundled"
-		if cfg.Runtime.InstallSHA256 != "" {
-			report.Source = "locked"
-		}
-		if r.ReleaseSHA256 != "" {
-			report.Source = "upstream"
-		}
-		if r.Runtime() != "native" && r.InstallSHA256 == "" {
-			report.Source = "upstream"
-			if prepare {
-				if !cfg.Server.EULAAccepted || os.Getenv("QUMINE_RUNTIME") == "" {
-					return nil, fail(agentv1.ReasonInvalidConfig, errors.New("preparing a runtime requires EULA acceptance inside a shared runtime image"))
-				}
-				if err := os.Mkdir(dist.RuntimeDir, 0700); err != nil {
-					return nil, err
-				}
-				defer os.RemoveAll(dist.RuntimeDir)
-				installed, sha, err := c.InstallJava(ctx, &r.Artifact, dist.RuntimeDir, io.Discard, os.Stderr)
-				if err != nil {
-					return nil, fail(agentv1.ReasonPrepareFailed, err)
-				}
-				r.DataVersion = installed.DataVersion
-				if err := r.CheckInfo(installed); err != nil {
-					return nil, fail(agentv1.ReasonInvalidConfig, err)
-				}
-				r.InstallSHA256 = sha
-			} else {
-				r.DataVersion, err = c.WorldVersion(ctx, rs, &r.Artifact)
-				if err != nil {
-					return nil, fail(agentv1.ReasonInvalidConfig, err)
-				}
-			}
-			if cfg.Runtime.DataVersion != 0 && cfg.Runtime.DataVersion != r.DataVersion {
-				return nil, fail(agentv1.ReasonInvalidConfig, fmt.Errorf("expected world data version %d, resolved %d", cfg.Runtime.DataVersion, r.DataVersion))
-			}
-		}
-		*ri = *r.RuntimeInfo()
-		report.InstallSHA256 = r.InstallSHA256
 	}
 	if d != nil {
 		report.SavedDataVersion, err = world.CheckUpgradeFrom(volume, ri.Type, ri.DataVersion)
@@ -152,10 +102,7 @@ func checkConfig(ctx context.Context, cfg *runtimev1.Config, ri *config.RuntimeI
 	freed := report.ModpackChanges.FreedPaths(addonPath)
 	target := runtimev1.Software{Type: ri.Type, Version: ri.Version, LoaderVersion: ri.LoaderVersion}
 	if err := addons.CheckWithDiagnostics(ctx, dl, target, cfg.Server.Addons, d, freed, report.Fabric); err != nil {
-		if ae, ok := errors.AsType[*addons.Error](err); ok {
-			return nil, fail(ae.Reason, ae)
-		}
-		return nil, fail(agentv1.ReasonAddonDownloadFailed, err)
+		return nil, addonFailure(err)
 	}
 	if report.Fabric != nil {
 		report.Fabric.Finish()
@@ -172,6 +119,77 @@ func checkConfig(ctx context.Context, cfg *runtimev1.Config, ri *config.RuntimeI
 	}
 	report.Bedrock = b
 	return report, nil
+}
+
+func openSnapshot(volume string, srv runtimev1.ServerConfig) (*datadir.Dir, error) {
+	if err := datadir.CheckStateDir(volume); err != nil {
+		return nil, err
+	}
+	if err := world.CheckPolicy(volume, srv.Software.Type, srv.WorldPolicy); err != nil {
+		return nil, err
+	}
+	return datadir.Open(volume)
+}
+
+// resolve selects the release and records its runtime and where it comes from.
+// An unpinned Java release has no data version yet: with prepare it is
+// installed in this image to pin it, else only the game's version is read.
+func (r *CheckReport) resolve(ctx context.Context, cfg *runtimev1.Config, rs dist.Releases, d *datadir.Dir, dl fetch.Downloader, prepare bool) error {
+	c := dist.Client{HTTP: dl.Client, UserAgent: dl.UserAgent, DownloadProxy: os.Getenv(runtimev1.EnvDownloadProxy)}
+	rel, err := resolveRelease(ctx, &c, rs, cfg, r.Modpack, d)
+	if err != nil {
+		return fail(agentv1.ReasonInvalidConfig, err)
+	}
+	if err := checkJava(cfg, rel.JavaMajor); err != nil {
+		return err
+	}
+	unpinned := rel.Runtime() != "native" && rel.InstallSHA256 == ""
+	switch {
+	case unpinned, rel.ReleaseSHA256 != "":
+		r.Source = "upstream"
+	case cfg.Runtime.InstallSHA256 != "":
+		r.Source = "locked"
+	default:
+		r.Source = "bundled"
+	}
+	if unpinned {
+		if prepare {
+			err = pinInstallation(ctx, &c, cfg, &rel)
+		} else if rel.DataVersion, err = c.WorldVersion(ctx, rs, &rel.Artifact); err != nil {
+			err = fail(agentv1.ReasonInvalidConfig, err)
+		}
+		if err != nil {
+			return err
+		}
+		if want := cfg.Runtime.DataVersion; want != 0 && want != rel.DataVersion {
+			return fail(agentv1.ReasonInvalidConfig, fmt.Errorf("expected world data version %d, resolved %d", want, rel.DataVersion))
+		}
+	}
+	*r.Runtime = *rel.RuntimeInfo()
+	r.InstallSHA256 = rel.InstallSHA256
+	return nil
+}
+
+// pinInstallation installs r in this disposable image to learn its digest
+// and data version.
+func pinInstallation(ctx context.Context, c *dist.Client, cfg *runtimev1.Config, r *dist.Release) error {
+	if !cfg.Server.EULAAccepted || os.Getenv("QUMINE_RUNTIME") == "" {
+		return fail(agentv1.ReasonInvalidConfig, errors.New("preparing a runtime requires EULA acceptance inside a shared runtime image"))
+	}
+	if err := os.Mkdir(dist.RuntimeDir, 0700); err != nil {
+		return err
+	}
+	defer os.RemoveAll(dist.RuntimeDir)
+	installed, sha, err := c.InstallJava(ctx, &r.Artifact, dist.RuntimeDir, io.Discard, os.Stderr)
+	if err != nil {
+		return fail(agentv1.ReasonPrepareFailed, err)
+	}
+	r.DataVersion = installed.DataVersion
+	if err := r.CheckInfo(installed); err != nil {
+		return fail(agentv1.ReasonInvalidConfig, err)
+	}
+	r.InstallSHA256 = sha
+	return nil
 }
 
 // CheckJob gives the operator a bounded termination message. No game is launched.
