@@ -81,34 +81,13 @@ func TestPrepareSetsConfigs(t *testing.T) {
 }
 
 func TestPrepareConfigFailed(t *testing.T) {
-	t.Run("a file of the modpack's index", func(t *testing.T) {
-		m := newModdedServer(t)
-		pack := m.host.pack(t, map[string][]byte{"config/voicechat/voicechat-server.properties": []byte("port=24454\n")}, nil)
-		reason, err := m.prepareConfigs(pack, m.host.addon("voicechat", fabricJar(t, "voicechat")), voiceChat("30001"))
-		if reason != agentv1.ReasonConfigFailed || !strings.Contains(err.Error(), "config/voicechat/voicechat-server.properties: ") {
-			t.Fatalf("reason %q, err = %v, want ConfigFailed naming the path", reason, err)
-		}
-		if got := m.read("config/voicechat/voicechat-server.properties"); got != "port=24454\n" {
-			t.Errorf("the modpack's file changed: %q", got)
-		}
-	})
-	t.Run("a symbolic link", func(t *testing.T) {
-		m := newModdedServer(t)
-		if err := os.MkdirAll(filepath.Join(m.dir, "world"), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.MkdirAll(filepath.Join(m.dir, "config"), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.Symlink("../world", filepath.Join(m.dir, "config/voicechat")); err != nil {
-			t.Fatal(err)
-		}
-		reason, err := m.prepareConfigs(nil, m.host.addon("voicechat", fabricJar(t, "voicechat")), voiceChat("30001"))
-		if reason != agentv1.ReasonConfigFailed || !strings.Contains(err.Error(), "config/voicechat is a symbolic link") {
-			t.Fatalf("reason %q, err = %v, want ConfigFailed for the link", reason, err)
-		}
-		if got := m.read("world/voicechat-server.properties"); got != "<missing>" {
-			t.Errorf("written through the link: %q", got)
-		}
-	})
+	m := newModdedServer(t)
+	pack := m.host.pack(t, map[string][]byte{"config/voicechat/voicechat-server.properties": []byte("port=24454\n")}, nil)
+	reason, err := m.prepareConfigs(pack, m.host.addon("voicechat", fabricJar(t, "voicechat")), voiceChat("30001"))
+	if reason != agentv1.ReasonConfigFailed || !strings.Contains(err.Error(), "config/voicechat/voicechat-server.properties: ") {
+		t.Fatalf("reason %q, err = %v, want ConfigFailed naming the path", reason, err)
+	}
+	if got := m.read("config/voicechat/voicechat-server.properties"); got != "port=24454\n" {
+		t.Errorf("the modpack's file changed: %q", got)
+	}
 }

@@ -86,7 +86,9 @@ var vanillaReleases = map[string]struct {
 }
 
 func TestPrepareVanilla(t *testing.T) {
-	for game, want := range vanillaReleases {
+	// One release per Java version, and both releases that raised it.
+	for _, game := range []string{"1.18.2", "1.20.5", "26.1", "26.4"} {
+		want := vanillaReleases[game]
 		t.Run(game, func(t *testing.T) {
 			jar := bundlerJar(t, filepath.Join(t.TempDir(), "game.jar"), game)
 			_, c := newLoaderFake(t, jar, game)

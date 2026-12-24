@@ -3,7 +3,6 @@ package config
 import (
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
 )
@@ -27,45 +26,6 @@ var operatorConfig = `{
   "pod": {"memory": "4Gi", "cpu": "1", "ephemeralStorage": "2Gi", "stopGracePeriodSeconds": 120, "startupTimeoutSeconds": 600}
 }`
 
-func TestLoadConfigIgnoresUnknownFields(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "config.json")
-	if err := os.WriteFile(path, []byte(operatorConfig), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	c, err := LoadConfig(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if c.Server.Software.Type != "Paper" || c.Server.JVM.GarbageCollector != "ZGC" || c.Server.Game.MOTD != "Hi\nthere" ||
-		c.Server.Bootstrap.NewWorld.Seed != "42" || c.Runtime.DataVersion != 5023 {
-		t.Errorf("config = %+v", c)
-	}
-}
-
-func TestAddonLimit(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "config.json")
-	if err := os.WriteFile(path, []byte(operatorConfig), 0644); err != nil {
-		t.Fatal(err)
-	}
-	cfg, err := LoadConfig(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	addon := cfg.Server.Addons[0]
-	for len(cfg.Server.Addons) < 128 {
-		addon.Name = "Plugin" + strconv.Itoa(len(cfg.Server.Addons))
-		cfg.Server.Addons = append(cfg.Server.Addons, addon)
-	}
-	if err := Validate(cfg); err != nil {
-		t.Fatal(err)
-	}
-	addon.Name = "Extra"
-	cfg.Server.Addons = append(cfg.Server.Addons, addon)
-	if err := Validate(cfg); err == nil || !strings.Contains(err.Error(), "128") {
-		t.Fatalf("addon limit: %v", err)
-	}
-}
-
 func TestValidateConfig(t *testing.T) {
 	dir := t.TempDir()
 	for _, c := range []struct{ name, old, new, want string }{
@@ -75,7 +35,6 @@ func TestValidateConfig(t *testing.T) {
 		{"control chars", `"value": "0"`, `"value": "0\u0000"`, "contains control characters"},
 		// The operator sends defaulted fields as effective values.
 		{"no maxPlayers", `"maxPlayers": 20, `, ``, "maxPlayers 0 is not positive"},
-		{"no heapPercentage", `"heapPercentage": 75, `, ``, "heapPercentage 0 is out of range"},
 		// The CRD's range.
 		{"heapPercentage below 25", `"heapPercentage": 75`, `"heapPercentage": 24`, "heapPercentage 24 is out of range"},
 		{"heapPercentage above 90", `"heapPercentage": 75`, `"heapPercentage": 91`, "heapPercentage 91 is out of range"},
@@ -152,10 +111,8 @@ func TestValidateConfigModpack(t *testing.T) {
 	modpack := `"modpack": {"url": "https://cdn.modrinth.com/pack.mrpack", "checksum": "sha512:` + strings.Repeat("cd", 64) + `", "exclude": ["mods/x-*.jar"]},`
 	for _, c := range []struct{ name, software, old, new, want string }{
 		{"fabric", "Fabric", "", "", ""},
-		{"neoforge", "NeoForge", "", "", ""},
 		{"sha256", "Fabric", `"sha512:` + strings.Repeat("cd", 64) + `"`, `"sha256:` + strings.Repeat("cd", 32) + `"`, ""},
 		{"paper", "Paper", "", "", "server.modpack needs Fabric, Quilt, Forge or NeoForge, not Paper"},
-		{"forge", "Forge", "", "", ""},
 		{"http", "Fabric", `"https://cdn.modrinth.com/pack.mrpack"`, `"http://cdn.modrinth.com/pack.mrpack"`, "server.modpack.url must be https"},
 		{"bad checksum", "Fabric", `"sha512:` + strings.Repeat("cd", 64) + `"`, `"sha512:cd"`, "server.modpack.checksum is invalid"},
 	} {

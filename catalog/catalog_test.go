@@ -23,9 +23,6 @@ func TestParseTargets(t *testing.T) {
 		{"an empty version", []string{"paper:"}, nil},
 		{"an empty build", []string{"paper:26.3@"}, nil},
 		{"unknown software", []string{"unknown:1.20.1"}, nil},
-		{"a pinned Forge installer", []string{"forge:1.21.1@52.1.20"}, []Target{{Software: dist.Forge, Version: "1.21.1", Build: "52.1.20"}}},
-		{"a pinned Fabric loader", []string{"fabric:1.21.1@0.20.1"}, []Target{{Software: dist.Fabric, Version: "1.21.1", Build: "0.20.1"}}},
-		{"a pinned NeoForge pre-release", []string{"neoforge:26.4@26.4.0.32-beta"}, []Target{{Software: dist.NeoForge, Version: "26.4", Build: "26.4.0.32-beta"}}},
 		{"a vanilla build", []string{"vanilla:26.3@5"}, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

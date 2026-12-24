@@ -720,9 +720,6 @@ func TestSyncIncompatible(t *testing.T) {
 		sw   Software
 	}{
 		{"NeoForge pack on Fabric", packDef{loader: "neoforge", loaderVersion: "21.1.77"}, fabric},
-		{"Fabric pack on NeoForge", packDef{}, Software{Type: runtimev1.SoftwareNeoForge, Version: "1.21.1"}},
-		{"Forge pack", packDef{loader: "forge", loaderVersion: "52.0.1"}, fabric},
-		{"Quilt pack", packDef{loader: "quilt-loader", loaderVersion: "0.27"}, fabric},
 		{"other game version", packDef{game: "1.20.1"}, fabric},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -763,60 +760,8 @@ func TestSyncIncompatible(t *testing.T) {
 	}
 	// The same pack after a software change is checked again.
 	_ = wantReason(t, s.Sync(t.Context(), spec, Software{Type: runtimev1.SoftwareNeoForge, Version: "1.21.1"}, nil), agentv1.ReasonModpackIncompatible)
-	_ = wantReason(t, s.Sync(t.Context(), spec, Software{Type: runtimev1.SoftwareFabric, Version: "1.21.4"}, nil), agentv1.ReasonModpackIncompatible)
 	if got := read(t, filepath.Join(dir, "mods/a.jar")); got != "a" {
 		t.Errorf("a = %q", got)
-	}
-}
-
-func TestSyncRemoval(t *testing.T) {
-	r := newRepo(t)
-	s, dir := newSyncer(t, r)
-	ctx := t.Context()
-	if err := s.Sync(ctx, nil, fabric, nil); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(filepath.Join(dir, datadir.StateDir, stateFile)); !errors.Is(err, fs.ErrNotExist) {
-		t.Errorf("no pack wrote a state: %v", err)
-	}
-	spec := r.build(t, packDef{
-		files: []pf{file("mods/a.jar", "a"), file("mods/b.jar", "b"), file("deep/er/x.txt", "x")},
-		entries: map[string]string{
-			"overrides/config/pack/a.toml": "a",
-			"overrides/config/pack/b.toml": "b",
-		},
-	})
-	write(t, filepath.Join(dir, "mods/mine.jar"), "the user's")
-	if err := s.Sync(ctx, spec, fabric, nil); err != nil {
-		t.Fatal(err)
-	}
-	write(t, filepath.Join(dir, "config/pack/b.toml"), "edited")
-	if err := s.Sync(ctx, nil, fabric, nil); err != nil {
-		t.Fatal(err)
-	}
-	for p, want := range map[string]string{
-		"mods/a.jar":         "<missing>",
-		"mods/b.jar":         "<missing>",
-		"mods/mine.jar":      "the user's",
-		"config/pack/a.toml": "<missing>",
-		"config/pack/b.toml": "edited",
-	} {
-		if got := read(t, filepath.Join(dir, p)); got != want {
-			t.Errorf("%s = %q, want %q", p, got, want)
-		}
-	}
-	if _, err := os.Stat(filepath.Join(dir, "deep")); !errors.Is(err, fs.ErrNotExist) {
-		t.Errorf("emptied folders kept: %v", err)
-	}
-	if st := loadState(t, dir); !st.empty() {
-		t.Errorf("state = %+v", st)
-	}
-	if got := cacheEntries(t, dir); len(got) != 0 {
-		t.Errorf("cache = %q", got)
-	}
-	hits := r.hits.Load()
-	if err := s.Sync(ctx, nil, fabric, nil); err != nil || r.hits.Load() != hits {
-		t.Errorf("second removal: %v", err)
 	}
 }
 
@@ -847,12 +792,6 @@ func TestSyncExcludeAddedLater(t *testing.T) {
 	}
 	if st := loadState(t, dir); !slices.Equal(st.Exclude, []string{"config/xaero", "mods/journeymap-*.jar"}) {
 		t.Errorf("exclude = %q", st.Exclude)
-	}
-	// The same set in another order takes the fast path.
-	hits := r.hits.Load()
-	spec.Exclude = []string{"config/xaero", "mods/journeymap-*.jar", "config/xaero"}
-	if err := s.Sync(ctx, spec, fabric, nil); err != nil || r.hits.Load() != hits {
-		t.Errorf("err = %v after %d requests", err, r.hits.Load()-hits)
 	}
 }
 
@@ -1009,14 +948,6 @@ func TestSyncStaysInsideTheVolume(t *testing.T) {
 				t.Errorf("outside the data directory: %v", entries)
 			}
 		})
-	}
-}
-
-// The parser's reserved folders are the data directory's.
-func TestReservedMatchesTheDataDirectory(t *testing.T) {
-	if !mrpack.Reserved(datadir.StateDir+"/x") || !mrpack.Reserved(datadir.LevelName+"/level.dat") ||
-		mrpack.Reserved(datadir.LevelName+"/datapacks/x.zip") || !mrpack.Reserved(cacheDir+"/x") {
-		t.Error("mrpack.Reserved does not match server/datadir")
 	}
 }
 

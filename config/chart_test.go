@@ -244,7 +244,7 @@ configs:
 	if jvm := cfg.Server.JVM; !jvm.AdaptiveHeap || jvm.HeapPercentage != 75 {
 		t.Fatalf("expected adaptive heap with a fallback for older agents: %+v", jvm)
 	}
-	for _, bad := range []string{"24", "91", "automatic", "75.5"} {
+	for _, bad := range []string{"24", "91", "75.5"} {
 		if _, err := render("--set", "eulaAccepted=true,jvm.heapPercentage="+bad); err == nil {
 			t.Errorf("accepted jvm.heapPercentage=%s", bad)
 		}

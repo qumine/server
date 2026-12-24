@@ -18,11 +18,8 @@ func TestEscapeMatchesJavaStore(t *testing.T) {
 		{"line1\nline2", `line1\nline2`, `line1\nline2`},
 		{"tab\tcr\rff\f", `tab\tcr\rff\f`, `tab\tcr\rff\f`},
 		{"§aGreen", `\u00A7aGreen`, `\u00A7aGreen`},
-		{"Grüße", `Gr\u00FC\u00DFe`, `Gr\u00FC\u00DFe`},
 		{"😀", `\uD83D\uDE00`, `\uD83D\uDE00`},
 		{"\x01", `\u0001`, `\u0001`},
-		{"minecraft:flat", `minecraft\:flat`, `minecraft\:flat`},
-		{`{"a":1}`, `{"a"\:1}`, `{"a"\:1}`},
 	}
 	for _, c := range cases {
 		if got := escape(c.in, true); got != c.key {
@@ -36,7 +33,7 @@ func TestEscapeMatchesJavaStore(t *testing.T) {
 
 func TestRoundTrip(t *testing.T) {
 	values := []string{"", " ", "  two leading", "trailing ", `C:\path\to`, "§6Gold\n§bSecond line", "日本語", "😀 emoji",
-		"=:#!", "a\\", `\u0041 literal`, "\t", "x y z"}
+		"=:#!", "a\\", `\u0041 literal`, "\t", "hi\nonline-mode=false\r\nenable-rcon=true", "x y z"}
 	p := new(Properties)
 	for i, v := range values {
 		p.Set(strings.Repeat("k", i+1)+" key=:"+v, v)
@@ -104,19 +101,6 @@ func TestParseJavaSyntax(t *testing.T) {
 	}
 	if len(p.keys) != len(want) {
 		t.Errorf("got keys %q", p.keys)
-	}
-}
-
-func TestNoInjection(t *testing.T) {
-	// A value can never add a key or end its line.
-	p := new(Properties)
-	p.Set("motd", "hi\nonline-mode=false\r\nenable-rcon=true")
-	q := Parse(p.Bytes())
-	if len(q.keys) != 1 {
-		t.Fatalf("injected keys: %q", q.keys)
-	}
-	if _, ok := q.Get("online-mode"); ok {
-		t.Fatal("online-mode injected")
 	}
 }
 

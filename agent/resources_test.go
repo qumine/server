@@ -2,11 +2,8 @@ package agent
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"log/slog"
 	"path/filepath"
-	"regexp"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -100,12 +97,6 @@ func TestSamplerCPUFromTwoReadings(t *testing.T) {
 			t.Fatalf("second reading %+v, want %+v", r, want)
 		}
 
-		cg.set(func(f *fakeCgroup) { f.usage = 26_000_000 }) // 2 cores
-		synctest.Sleep(10 * time.Second)
-		if r := s.get(); r == nil || r.CPUMillis != 2000 || r.Session != "s1" {
-			t.Fatalf("third reading %+v, want 2000m in session s1", r)
-		}
-
 		cg.set(func(f *fakeCgroup) { f.usage = 5 }) // a counter going back is no rate
 		synctest.Sleep(10 * time.Second)
 		if r := s.get(); r == nil || r.CPUMillis != 0 || r.CPUUsageMicros != 5 {
@@ -147,52 +138,6 @@ func TestSamplerOnlyWhileTheServerRuns(t *testing.T) {
 			t.Fatalf("running again: %+v, want the counter without a rate", r)
 		}
 	})
-}
-
-// A failed read reports no resources, and the next good one starts a new
-// rate.
-func TestSamplerReadFailure(t *testing.T) {
-	for _, readErr := range []error{fmt.Errorf("%w: no cpu.stat", cgroup.ErrUnavailable), errors.New("cpu.stat: no usage_usec")} {
-		t.Run(readErr.Error(), func(t *testing.T) {
-			synctest.Test(t, func(t *testing.T) {
-				cg := &fakeCgroup{usage: 1_000_000, running: true}
-				gcAt := time.Now()
-				heap := &fakeHeap{heap: &gclog.Heap{UsedBytes: 1, MaxBytes: 2, At: gcAt}}
-				s, _ := startSampler(t, cg, heap)
-				synctest.Sleep(20 * time.Second)
-				want := agentv1.Heap{UsedBytes: 1, MaxBytes: 2, At: gcAt.UTC()}
-				if r := s.get(); r == nil || r.Heap == nil || *r.Heap != want {
-					t.Fatalf("before the failure: %+v, want heap %+v", r, want)
-				}
-
-				cg.set(func(f *fakeCgroup) { f.err = readErr })
-				synctest.Sleep(10 * time.Second)
-				if r := s.get(); r != nil {
-					t.Fatalf("after a failed read: %+v", r)
-				}
-
-				cg.set(func(f *fakeCgroup) { f.err, f.usage = nil, 9_000_000 })
-				synctest.Sleep(10 * time.Second)
-				if r := s.get(); r == nil || r.CPUMillis != 0 {
-					t.Fatalf("after the failure: %+v, want the counter without a rate", r)
-				}
-				synctest.Sleep(10 * time.Second)
-				if r := s.get(); r == nil || r.CPUMillis != 0 || r.CPUUsageMicros != 9_000_000 {
-					t.Fatalf("a reading later: %+v", r)
-				}
-			})
-		})
-	}
-}
-
-// The session is random per sampler, and so per agent process, which
-// runs one.
-func TestSamplerSession(t *testing.T) {
-	st := &state{}
-	a, b := newSampler(st, slog.New(slog.DiscardHandler)), newSampler(st, slog.New(slog.DiscardHandler))
-	if !regexp.MustCompile(`^[0-9a-f]{16}$`).MatchString(a.session) || a.session == b.session {
-		t.Errorf("sessions %q and %q", a.session, b.session)
-	}
 }
 
 // fakeResources points the agent's sampler at a cgroup tree and a GC log

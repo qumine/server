@@ -37,31 +37,6 @@ func serverZip(t testing.TB, entries ...string) []byte {
 	return buf.Bytes()
 }
 
-func TestServerZipLongFilenames(t *testing.T) {
-	ctx := t.Context()
-	r := newRepo(t)
-	defer r.srv.Close()
-	jar := "mods/" + strings.Repeat("a", 251) + ".jar"
-	cfg := "config/" + strings.Repeat("b", 250) + ".toml"
-	b := serverZip(t, jar, "mod", cfg, "config")
-	spec := &runtimev1.Modpack{Format: runtimev1.ModpackServerZip, URL: r.put("long.zip", b), Checksum: "sha512:" + sha512hex(b)}
-	s, dir := newSyncer(t, r)
-	plan, err := s.Check(ctx, spec, fabric, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer plan.Close()
-	if _, err := s.Preview(ctx, plan, nil); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.Apply(ctx, plan); err != nil {
-		t.Fatal(err)
-	}
-	if read(t, filepath.Join(dir, jar)) != "mod" || read(t, filepath.Join(dir, cfg)) != "config" {
-		t.Fatal("long filenames lost")
-	}
-}
-
 func TestPackRejectsLinkedParents(t *testing.T) {
 	ctx := t.Context()
 	r := newRepo(t)

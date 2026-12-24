@@ -185,7 +185,7 @@ func (s *state) recordPing(at time.Time, success bool, timeout time.Duration) bo
 }
 
 // monitor pings the server and tracks readiness and player counts.
-func monitor(ctx context.Context, st *state, addr string, proxy bool, interval, timeout time.Duration, unresponsive chan<- time.Time, log *slog.Logger) {
+func monitor(ctx context.Context, st *state, addr string, proxy bool, interval, readyInterval, timeout time.Duration, unresponsive chan<- time.Time, log *slog.Logger) {
 	t := time.NewTimer(interval)
 	defer t.Stop()
 	for {
@@ -240,7 +240,7 @@ func monitor(ctx context.Context, st *state, addr string, proxy bool, interval, 
 		}
 		next := interval
 		if now {
-			next = max(interval, 5*time.Second)
+			next = max(interval, readyInterval)
 		}
 		t.Reset(next)
 	}
