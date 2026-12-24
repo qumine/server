@@ -1,4 +1,4 @@
-package main
+package sidecar
 
 import (
 	"context"
@@ -55,7 +55,7 @@ func TestGeyserRestartsInsideItsContainer(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		start := time.Now()
 		var at []time.Duration
-		supervise(ctx, slog.New(slog.DiscardHandler), "stopped", sidecarRetry, func(context.Context) error {
+		supervise(ctx, slog.New(slog.DiscardHandler), "stopped", func(context.Context) error {
 			at = append(at, time.Since(start))
 			switch len(at) {
 			case 7: // a run that lasted resets the pause

@@ -26,7 +26,8 @@ import (
 	"github.com/qumine/server/world"
 )
 
-// retryAccess reports a failed player lookup, which ApplyLive retries.
+// prepare fills the data directory and installs the runtime. retryAccess
+// reports a failed player lookup, which ApplyLive retries.
 func prepare(ctx context.Context, opts Options, cfg *runtimev1.Config, acc *runtimev1.Access, ri *config.RuntimeInfo, d *datadir.Dir) (retryAccess bool, err error) {
 	log := opts.Log
 	srv := cfg.Server
@@ -40,9 +41,7 @@ func prepare(ctx context.Context, opts Options, cfg *runtimev1.Config, acc *runt
 	c := dist.Client{Observe: opts.observe, HTTP: opts.Downloader.Client, UserAgent: opts.UserAgent, DownloadProxy: os.Getenv(runtimev1.EnvDownloadProxy)}
 	var r dist.Release
 	if opts.releases != nil {
-		if opts.observe != nil {
-			opts.observe(dist.Progress{Phase: "Resolving"})
-		}
+		opts.observe(dist.Progress{Phase: "Resolving"})
 		r, err = resolveRelease(ctx, &c, opts.releases, cfg, packPlan, d)
 		if err != nil {
 			return false, fail(agentv1.ReasonInvalidConfig, err)
@@ -69,98 +68,23 @@ func prepare(ctx context.Context, opts Options, cfg *runtimev1.Config, acc *runt
 		return false, fail(agentv1.ReasonInvalidConfig, err)
 	}
 	if opts.releases != nil {
-		var installed *config.RuntimeInfo
-		if !ri.Type.Native() && r.InstallSHA256 == "" {
-			installed, err = c.InstallUpstream(ctx, d, r.Artifact, dist.RuntimeDir, opts.Output)
-		} else {
-			installed, err = c.Install(ctx, d, r, dist.RuntimeDir, opts.Output)
-		}
+		installed, err := installRuntime(ctx, &c, opts, r, d, srv.Software.Type)
 		if err != nil {
-			return false, fail(agentv1.ReasonPrepareFailed, err)
-		}
-		if r.DataVersion != 0 && installed.DataVersion != r.DataVersion {
-			return false, fail(agentv1.ReasonInvalidConfig, fmt.Errorf("installed data version %d differs from requested %d", installed.DataVersion, r.DataVersion))
-		}
-		if ri.DataVersion == 0 && !ri.Type.Native() {
-			if err := world.CheckUpgrade(d.Path, srv.Software.Type, installed.DataVersion); err != nil {
-				return false, fail(agentv1.ReasonInvalidConfig, err)
-			}
+			return false, err
 		}
 		*ri = *installed
 	}
-	if opts.observe != nil {
-		opts.observe(dist.Progress{Phase: "ApplyingContent"})
+	opts.observe(dist.Progress{Phase: "ApplyingContent"})
+	if ri.Type.Native() {
+		return false, applyNative(opts, srv, ri, bedrockPlan, d)
 	}
 	// Fetch and verify the pack before writing any game settings.
 	// Removing a pack frees its paths for individual addons.
-	if !ri.Type.Native() {
-		if err := packs.Apply(ctx, packPlan); err != nil {
-			return false, packFailure(err)
-		}
+	if err := packs.Apply(ctx, packPlan); err != nil {
+		return false, packFailure(err)
 	}
-	if err := setup.WriteEULA(d); err != nil {
-		return false, fail(agentv1.ReasonPrepareFailed, err)
-	}
-	if ri.Type.Native() {
-		var err error
-		if ri.Type == runtimev1.SoftwareBedrock {
-			if err := bedrockPlan.Apply(d, opts.gameDir); err != nil {
-				return false, fail(agentv1.ReasonBedrockPackFailed, err)
-			}
-			if bedrockPlan != nil {
-				log.Info("Bedrock packs activated", "packs", len(bedrockPlan.Packs), "archiveCacheHits", bedrockPlan.CacheHits)
-			}
-			err = setup.Bedrock(d, opts.gameDir, srv)
-		} else {
-			err = setup.Pumpkin(d, srv)
-		}
-		if err != nil {
-			return false, fail(agentv1.ReasonPrepareFailed, err)
-		}
-		if err := writeSoftwareMarker(d, srv, ri); err != nil {
-			return false, fail(agentv1.ReasonPrepareFailed, err)
-		}
-		d.Thaw()
-		return false, nil
-	}
-	res, err := setup.WriteServerProperties(d, setup.PropertiesInput{
-		Server: srv, Access: acc, Version: cmp.Or(srv.Software.Version, ri.Version), WorldExists: setup.WorldExists(d.Path),
-	})
-	if err != nil {
-		return false, fail(agentv1.ReasonPrepareFailed, err)
-	}
-	if len(res.Skipped) > 0 {
-		log.Warn("ignoring reserved server properties", "keys", res.Skipped)
-	}
-	if srv.Software.Type.PaperLike() {
-		if err := setup.ConfigurePaper(d, srv.ProxyProtocol == runtimev1.ProxyProtocolV2); err != nil {
-			return false, fail(agentv1.ReasonPrepareFailed, err)
-		}
-	}
-	packOwned, err := modpack.Owns(d)
-	if err != nil {
-		return false, fail(agentv1.ReasonPrepareFailed, err)
-	}
-	syncer := &addons.Syncer{Dir: d, Downloader: opts.Downloader, Log: log, Software: srv.Software.Type, GameVersion: ri.Version, LoaderVersion: ri.LoaderVersion, Owned: packOwned}
-	if err := syncer.Sync(ctx, srv.Addons); err != nil {
-		if ae, ok := errors.AsType[*addons.Error](err); ok {
-			return false, fail(ae.Reason, err)
-		}
-		return false, fail(agentv1.ReasonAddonDownloadFailed, err)
-	}
-	if len(srv.Configs) > 0 {
-		installed, err := installedPaths(d)
-		if err != nil {
-			return false, fail(agentv1.ReasonPrepareFailed, err)
-		}
-		if err := setup.ApplyConfigs(d, srv.Configs, installed); err != nil {
-			return false, fail(agentv1.ReasonConfigFailed, err)
-		}
-	}
-	if ri.Type == runtimev1.SoftwareLeaf {
-		if err := setup.ConfigureLeaf(d); err != nil {
-			return false, fail(agentv1.ReasonConfigFailed, err)
-		}
+	if err := applyJava(ctx, opts, srv, acc, ri, d); err != nil {
+		return false, err
 	}
 	d.Thaw()
 	am := &access.Manager{Dir: d, Resolver: opts.Resolver, Log: log}
@@ -172,6 +96,101 @@ func prepare(ctx context.Context, opts Options, cfg *runtimev1.Config, acc *runt
 		return false, fail(agentv1.ReasonPrepareFailed, err)
 	}
 	return retry, nil
+}
+
+// installRuntime installs r. Without a data version in its pin, the world is
+// checked against the installed game's.
+func installRuntime(ctx context.Context, c *dist.Client, opts Options, r dist.Release, d *datadir.Dir, configured runtimev1.SoftwareType) (*config.RuntimeInfo, error) {
+	native := r.Runtime() == "native"
+	var installed *config.RuntimeInfo
+	var err error
+	if !native && r.InstallSHA256 == "" {
+		installed, err = c.InstallUpstream(ctx, d, r.Artifact, dist.RuntimeDir, opts.Output)
+	} else {
+		installed, err = c.Install(ctx, d, r, dist.RuntimeDir, opts.Output)
+	}
+	if err != nil {
+		return nil, fail(agentv1.ReasonPrepareFailed, err)
+	}
+	if r.DataVersion != 0 && installed.DataVersion != r.DataVersion {
+		return nil, fail(agentv1.ReasonInvalidConfig, fmt.Errorf("installed data version %d differs from requested %d", installed.DataVersion, r.DataVersion))
+	}
+	if r.DataVersion == 0 && !native {
+		if err := world.CheckUpgrade(d.Path, configured, installed.DataVersion); err != nil {
+			return nil, fail(agentv1.ReasonInvalidConfig, err)
+		}
+	}
+	return installed, nil
+}
+
+func applyNative(opts Options, srv runtimev1.ServerConfig, ri *config.RuntimeInfo, packs *bedrock.Plan, d *datadir.Dir) error {
+	if err := setup.WriteEULA(d); err != nil {
+		return fail(agentv1.ReasonPrepareFailed, err)
+	}
+	if ri.Type == runtimev1.SoftwareBedrock {
+		if err := packs.Apply(d, opts.gameDir); err != nil {
+			return fail(agentv1.ReasonBedrockPackFailed, err)
+		}
+		if packs != nil {
+			opts.Log.Info("Bedrock packs activated", "packs", len(packs.Packs), "archiveCacheHits", packs.CacheHits)
+		}
+		if err := setup.Bedrock(d, opts.gameDir, srv); err != nil {
+			return fail(agentv1.ReasonPrepareFailed, err)
+		}
+	} else if err := setup.Pumpkin(d, srv); err != nil {
+		return fail(agentv1.ReasonPrepareFailed, err)
+	}
+	if err := writeSoftwareMarker(d, srv, ri); err != nil {
+		return fail(agentv1.ReasonPrepareFailed, err)
+	}
+	d.Thaw()
+	return nil
+}
+
+// applyJava writes the settings, addons and managed configs, in this order:
+// a config can set a file an addon ships.
+func applyJava(ctx context.Context, opts Options, srv runtimev1.ServerConfig, acc *runtimev1.Access, ri *config.RuntimeInfo, d *datadir.Dir) error {
+	log := opts.Log
+	if err := setup.WriteEULA(d); err != nil {
+		return fail(agentv1.ReasonPrepareFailed, err)
+	}
+	res, err := setup.WriteServerProperties(d, setup.PropertiesInput{
+		Server: srv, Access: acc, Version: cmp.Or(srv.Software.Version, ri.Version), WorldExists: setup.WorldExists(d.Path),
+	})
+	if err != nil {
+		return fail(agentv1.ReasonPrepareFailed, err)
+	}
+	if len(res.Skipped) > 0 {
+		log.Warn("ignoring reserved server properties", "keys", res.Skipped)
+	}
+	if srv.Software.Type.PaperLike() {
+		if err := setup.ConfigurePaper(d, srv.ProxyProtocol == runtimev1.ProxyProtocolV2); err != nil {
+			return fail(agentv1.ReasonPrepareFailed, err)
+		}
+	}
+	packOwned, err := modpack.Owns(d)
+	if err != nil {
+		return fail(agentv1.ReasonPrepareFailed, err)
+	}
+	syncer := &addons.Syncer{Dir: d, Downloader: opts.Downloader, Log: log, Software: srv.Software.Type, GameVersion: ri.Version, LoaderVersion: ri.LoaderVersion, Owned: packOwned}
+	if err := syncer.Sync(ctx, srv.Addons); err != nil {
+		return addonFailure(err)
+	}
+	if len(srv.Configs) > 0 {
+		installed, err := installedPaths(d)
+		if err != nil {
+			return fail(agentv1.ReasonPrepareFailed, err)
+		}
+		if err := setup.ApplyConfigs(d, srv.Configs, installed); err != nil {
+			return fail(agentv1.ReasonConfigFailed, err)
+		}
+	}
+	if ri.Type == runtimev1.SoftwareLeaf {
+		if err := setup.ConfigureLeaf(d); err != nil {
+			return fail(agentv1.ReasonConfigFailed, err)
+		}
+	}
+	return nil
 }
 
 // Config edits would invalidate checksums on the next startup. Pack
@@ -279,4 +298,11 @@ func packFailure(err error) error {
 		return fail(me.Reason, err)
 	}
 	return fail(agentv1.ReasonPrepareFailed, err)
+}
+
+func addonFailure(err error) error {
+	if ae, ok := errors.AsType[*addons.Error](err); ok {
+		return fail(ae.Reason, err)
+	}
+	return fail(agentv1.ReasonAddonDownloadFailed, err)
 }

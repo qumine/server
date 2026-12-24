@@ -19,7 +19,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/qumine/server/internal/zipguard"
+	"github.com/qumine/server/zipguard"
 )
 
 const (
@@ -179,60 +179,15 @@ func (p *Plan) extractFile(ctx context.Context, f *os.File, nested bool) error {
 	}
 	defer root.Close()
 	before := len(p.Packs)
-	buf := make([]byte, 32<<10)
-	seen := map[string]bool{}
-	var roots, embedded []string
-	for _, entry := range z.File {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		p.entries++
-		if p.entries > maxEntries || entry.UncompressedSize64 > uint64(maxExpanded-p.expanded) {
-			return errors.New("Bedrock pack exceeds the extracted size or file limit")
-		}
-		p.expanded += int64(entry.UncompressedSize64)
-		name := strings.TrimSuffix(entry.Name, "/")
-		key := strings.ToLower(name)
-		if !fs.ValidPath(name) || name == "." || !utf8.ValidString(name) || strings.ContainsAny(name, "\\:\x00\r\n") || len(name) > 512 || seen[key] {
-			return fmt.Errorf("invalid or duplicate pack path %.128q", name)
-		}
-		seen[key] = true
-		if entry.Mode().IsDir() {
-			continue
-		}
-		if !entry.Mode().IsRegular() {
-			return fmt.Errorf("non-regular pack file %q", name)
-		}
-		dst, err := filepath.Localize(name)
-		if err != nil || !filepath.IsLocal(dst) {
-			return fmt.Errorf("non-local pack path %.128q", name)
-		}
-		if path.Base(name) == "manifest.json" {
-			if entry.UncompressedSize64 > maxJSON {
-				return errors.New("oversized manifest.json")
-			}
-			roots = append(roots, filepath.Dir(dst))
-			if len(roots) > maxPacks {
-				return errors.New("too many pack manifests")
-			}
-		} else if strings.HasSuffix(key, ".mcpack") {
-			if nested {
-				return errors.New("nested .mcpack files are not supported inside a pack")
-			}
-			embedded = append(embedded, dst)
-			if len(embedded) > maxPacks {
-				return errors.New("too many embedded packs")
-			}
-		}
-		if err := unzipFile(root, entry, dst, buf); err != nil {
-			return fmt.Errorf("extracting %q: %w", name, err)
-		}
+	packDirs, embedded, err := p.unzip(ctx, z, root, nested)
+	if err != nil {
+		return err
 	}
-	if len(roots) > 0 && len(embedded) > 0 {
+	if len(packDirs) > 0 && len(embedded) > 0 {
 		return errors.New("archive mixes embedded .mcpack files and unpacked manifests")
 	}
-	for _, packDir := range roots {
-		for _, other := range roots {
+	for _, packDir := range packDirs {
+		for _, other := range packDirs {
 			if packDir != other && (other == "." || strings.HasPrefix(packDir, other+string(os.PathSeparator))) {
 				return errors.New("one pack contains another manifest")
 			}
@@ -256,6 +211,65 @@ func (p *Plan) extractFile(ctx context.Context, f *os.File, nested bool) error {
 		return errors.New("no Bedrock manifest.json in archive")
 	}
 	return nil
+}
+
+// unzip extracts z into root. It returns the directories that hold a
+// manifest and the .mcpack files found.
+func (p *Plan) unzip(ctx context.Context, z *zip.Reader, root *os.Root, nested bool) (packDirs, embedded []string, err error) {
+	buf := make([]byte, 32<<10)
+	seen := map[string]bool{}
+	for _, entry := range z.File {
+		if err := ctx.Err(); err != nil {
+			return nil, nil, err
+		}
+		p.entries++
+		if p.entries > maxEntries || entry.UncompressedSize64 > uint64(maxExpanded-p.expanded) {
+			return nil, nil, errors.New("Bedrock pack exceeds the extracted size or file limit")
+		}
+		p.expanded += int64(entry.UncompressedSize64)
+		name := strings.TrimSuffix(entry.Name, "/")
+		key := strings.ToLower(name)
+		if !validEntryName(name) || seen[key] {
+			return nil, nil, fmt.Errorf("invalid or duplicate pack path %.128q", name)
+		}
+		seen[key] = true
+		if entry.Mode().IsDir() {
+			continue
+		}
+		if !entry.Mode().IsRegular() {
+			return nil, nil, fmt.Errorf("non-regular pack file %q", name)
+		}
+		dst, err := filepath.Localize(name)
+		if err != nil || !filepath.IsLocal(dst) {
+			return nil, nil, fmt.Errorf("non-local pack path %.128q", name)
+		}
+		switch {
+		case path.Base(name) == "manifest.json":
+			if entry.UncompressedSize64 > maxJSON {
+				return nil, nil, errors.New("oversized manifest.json")
+			}
+			packDirs = append(packDirs, filepath.Dir(dst))
+			if len(packDirs) > maxPacks {
+				return nil, nil, errors.New("too many pack manifests")
+			}
+		case strings.HasSuffix(key, ".mcpack"):
+			if nested {
+				return nil, nil, errors.New("nested .mcpack files are not supported inside a pack")
+			}
+			embedded = append(embedded, dst)
+			if len(embedded) > maxPacks {
+				return nil, nil, errors.New("too many embedded packs")
+			}
+		}
+		if err := unzipFile(root, entry, dst, buf); err != nil {
+			return nil, nil, fmt.Errorf("extracting %q: %w", name, err)
+		}
+	}
+	return packDirs, embedded, nil
+}
+
+func validEntryName(name string) bool {
+	return fs.ValidPath(name) && name != "." && utf8.ValidString(name) && len(name) <= 512 && !strings.ContainsAny(name, "\\:\x00\r\n")
 }
 
 func unzipFile(root *os.Root, entry *zip.File, dst string, buf []byte) error {

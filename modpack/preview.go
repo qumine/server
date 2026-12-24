@@ -87,47 +87,12 @@ func (s *Syncer) Preview(ctx context.Context, p *Plan, scan *addons.FabricScan) 
 			return nil, err
 		}
 	}
-	wanted := map[string]bool{}
-	sources := map[string]string{}
-	missing := map[string]bool{}
-	var remote []pending
-	for _, in := range need {
-		missing[in.f.Path] = true
-		if in.replace != nil {
-			c.Replace = append(c.Replace, in.f.Path)
-		} else {
-			c.Add = append(c.Add, in.f.Path)
-		}
-		if _, ok := sources[in.f.SHA512]; ok {
-			continue
-		}
-		cache := s.cachePath(in.sum)
-		if s.Dir != nil {
-			if ok, _ := verify(s.Dir.Root(), cache, in.sum); ok {
-				sources[in.f.SHA512] = cache
-				continue
-			}
-		}
-		sources[in.f.SHA512] = ""
-		c.StagingBytes += in.f.Size
-		if p.embedded == nil {
-			c.DownloadBytes += in.f.Size
-			remote = append(remote, in)
-		}
-	}
-	if err := s.checkDownloads(ctx, remote); err != nil {
+	if err := s.previewFiles(ctx, c, p, need, scan); err != nil {
 		return nil, err
 	}
+	wanted := map[string]bool{}
 	for _, f := range p.files {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
 		wanted[f.Path] = true
-		file := f.Path
-		if missing[f.Path] {
-			file = sources[f.SHA512]
-		}
-		s.scanJar(ctx, scan, f.Path, file, p.embedded[f.Path])
 	}
 	indexed := map[string]fileRec{}
 	for _, r := range st.Files {
@@ -163,6 +128,52 @@ func (s *Syncer) Preview(ctx context.Context, p *Plan, scan *addons.FabricScan) 
 		}
 	}
 	return c, ctx.Err()
+}
+
+// previewFiles records what installing the needed index files takes and checks
+// that those neither cached nor bundled can be downloaded.
+func (s *Syncer) previewFiles(ctx context.Context, c *Changes, p *Plan, need []pending, scan *addons.FabricScan) error {
+	missing := map[string]bool{}
+	cached := map[string]string{} // by content, empty for one still to be staged
+	var remote []pending
+	for _, in := range need {
+		missing[in.f.Path] = true
+		if in.replace != nil {
+			c.Replace = append(c.Replace, in.f.Path)
+		} else {
+			c.Add = append(c.Add, in.f.Path)
+		}
+		if _, ok := cached[in.f.SHA512]; ok {
+			continue
+		}
+		cached[in.f.SHA512] = ""
+		if s.Dir != nil {
+			cache := s.cachePath(in.sum)
+			if ok, _ := verify(s.Dir.Root(), cache, in.sum); ok {
+				cached[in.f.SHA512] = cache
+				continue
+			}
+		}
+		c.StagingBytes += in.f.Size
+		if p.embedded == nil {
+			c.DownloadBytes += in.f.Size
+			remote = append(remote, in)
+		}
+	}
+	if err := s.checkDownloads(ctx, remote); err != nil {
+		return err
+	}
+	for _, f := range p.files {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		file := f.Path
+		if missing[f.Path] {
+			file = cached[f.SHA512]
+		}
+		s.scanJar(ctx, scan, f.Path, file, p.embedded[f.Path])
+	}
+	return nil
 }
 
 func (c *Changes) drop(name string, unchanged bool) {

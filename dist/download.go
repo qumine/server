@@ -1,0 +1,177 @@
+package dist
+
+import (
+	"context"
+	"crypto/sha1"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"hash"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+// artifactFile records the downloaded artifact for Prepare.
+const artifactFile = "artifact.json"
+
+// installerJar is the Forge or NeoForge installer's file name in the
+// download directory.
+const installerJar = "installer.jar"
+
+// libraryDir is where loader libraries go, under the download directory.
+const libraryDir = "loader/libraries"
+
+const maxLibrarySize = 64 << 20
+
+// Download verifies the inputs for a Java installation and records the
+// artifact for Prepare. Native binaries are only needed at server startup.
+func (c *Client) Download(ctx context.Context, a *Artifact, dir string, out io.Writer) error {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	name := "server.jar"
+	if a.Software == NeoForge || a.Software == Forge {
+		name = installerJar
+	}
+	if a.Runtime() == "native" {
+		return fmt.Errorf("the native agent installs %s after EULA acceptance", a.Software)
+	}
+	fmt.Fprintf(out, "downloading %s %s from %s\n", a.Software, a.Version, a.URL)
+	if err := c.fetchVerified(ctx, a.URL, a.Algorithm, a.Digest, filepath.Join(dir, name), 1<<30); err != nil {
+		return err
+	}
+	fmt.Fprintf(out, "verified %s %s\n", a.Algorithm, a.Digest)
+	if a.GameURL != "" {
+		var dest string
+		switch {
+		case a.classicForge():
+			dest = filepath.Join(dir, "loader", "minecraft_server."+a.Version+".jar")
+		case a.Software == Forge || a.Software == NeoForge:
+			jar := "server-" + a.Version + ".jar"
+			if a.Software == Forge {
+				jar = "server-" + a.Version + "-bundled.jar"
+			}
+			dest = filepath.Join(dir, libraryDir, "net/minecraft/server", a.Version, jar)
+		default:
+			dest = filepath.Join(dir, "bundle", "cache", "mojang_"+a.Version+".jar")
+		}
+		if err := os.MkdirAll(filepath.Dir(dest), 0755); err != nil {
+			return err
+		}
+		if err := c.fetchVerified(ctx, a.GameURL, "sha1", a.GameSHA1, dest, 1<<30); err != nil {
+			return err
+		}
+	}
+	if err := c.downloadLogging(ctx, a.Version, dir); err != nil {
+		return err
+	}
+	for _, l := range a.Libraries {
+		if !isLocal(l.Path) {
+			return fmt.Errorf("unsafe library path %q", l.Path)
+		}
+		dst := filepath.Join(dir, filepath.FromSlash(libraryDir), filepath.FromSlash(l.Path))
+		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+			return err
+		}
+		if err := c.fetchVerified(ctx, l.URL, l.Algorithm, l.Digest, dst, maxLibrarySize); err != nil {
+			return fmt.Errorf("library %s: %w", l.Name, err)
+		}
+		fmt.Fprintf(out, "verified %s (%s)\n", l.Name, l.Algorithm)
+	}
+	data, _ := json.MarshalIndent(a, "", "  ")
+	return os.WriteFile(filepath.Join(dir, artifactFile), data, 0o644)
+}
+
+// fetchVerified downloads url to dst, at most limit bytes, and keeps it
+// only if its digest matches.
+func (c *Client) fetchVerified(ctx context.Context, url, algorithm, digest, dst string, limit int64) (err error) {
+	source := "direct"
+	if c.DownloadProxy != "" {
+		source = "mirror"
+	}
+	id := algorithm + ":" + digest
+	if c.sources != nil {
+		hit, err := c.sources.restore(ctx, algorithm, digest, dst, limit)
+		if err != nil {
+			return err
+		}
+		if hit {
+			return nil
+		}
+	}
+	c.report(Progress{Phase: "Downloading", Source: source, Artifact: id})
+	defer func() {
+		if err != nil {
+			err = fmt.Errorf("%s download of %s: %w", source, id, err)
+		}
+	}()
+	if !strings.HasPrefix(url, "https://") {
+		return fmt.Errorf("refusing non-https download %s", url)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("User-Agent", c.userAgent())
+	client := c.httpClient()
+	if c.DownloadProxy != "" {
+		client, err = proxiedRequest(req, client, c.DownloadProxy)
+		if err != nil {
+			return err
+		}
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return upstreamError(url, resp.StatusCode)
+	}
+	var h hash.Hash
+	switch algorithm {
+	case "sha1":
+		h = sha1.New()
+	case "sha256":
+		h = sha256.New()
+	default:
+		return fmt.Errorf("unknown digest algorithm %q", algorithm)
+	}
+	f, err := os.Create(dst + ".part")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(dst + ".part")
+	n, err := io.Copy(io.MultiWriter(f, h), io.LimitReader(resp.Body, limit+1))
+	if err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	if n > limit {
+		return fmt.Errorf("%s: larger than %d bytes", url, limit)
+	}
+	if got := hex.EncodeToString(h.Sum(nil)); got != strings.ToLower(digest) {
+		return fmt.Errorf("%s: %s mismatch: want %s, got %s", url, algorithm, digest, got)
+	}
+	if err := os.Rename(dst+".part", dst); err != nil {
+		return err
+	}
+	if c.sources != nil {
+		if err := c.sources.save(algorithm, digest, dst); err != nil {
+			return err
+		}
+	}
+	done := Progress{Phase: "Downloading", Verified: true, Bytes: n}
+	if c.DownloadProxy != "" {
+		done.Mirror = mirrorResult(resp.Header)
+	}
+	c.report(done)
+	return nil
+}

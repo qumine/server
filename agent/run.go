@@ -2,13 +2,11 @@
 package agent
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"log/slog"
 	"net"
 	"net/netip"
@@ -16,7 +14,6 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	agentv1 "github.com/qumine/server/api/agent/v1"
@@ -30,8 +27,8 @@ import (
 	"github.com/qumine/server/datadir"
 	"github.com/qumine/server/dist"
 	"github.com/qumine/server/fetch"
-	"github.com/qumine/server/internal/monitoring"
 	"github.com/qumine/server/jvm"
+	"github.com/qumine/server/monitoring"
 	"github.com/qumine/server/setup"
 	"github.com/qumine/server/voice"
 	"github.com/qumine/server/world"
@@ -84,6 +81,7 @@ type failure struct {
 }
 
 func (f *failure) Error() string { return f.reason + ": " + f.err.Error() }
+
 func (f *failure) Unwrap() error { return f.err }
 
 func fail(reason string, err error) error { return &failure{reason: reason, err: err} }
@@ -116,55 +114,37 @@ func Run(ctx context.Context, opts Options) int {
 	return code
 }
 
+// writeTerminationMessage cuts msg to the 4096 bytes Kubernetes reads.
+func writeTerminationMessage(path, msg string) error {
+	if path == "" {
+		return nil
+	}
+	if len(msg) > 4096 {
+		msg = strings.ToValidUTF8(msg[:4096], "")
+	}
+	return os.WriteFile(path, []byte(msg), 0o644)
+}
+
 func run(ctx context.Context, opts Options) (int, error) {
-	log := opts.Log
-	paths := opts.Paths
-	cfg, err := config.LoadConfig(paths.Config)
-	if err != nil {
-		return 1, fail(agentv1.ReasonInvalidConfig, err)
-	}
-	if !cfg.Server.EULAAccepted {
-		// Guards against a configuration the operator did not write.
-		return 1, fail(agentv1.ReasonInvalidConfig, errors.New(
-			"the Minecraft EULA (https://aka.ms/MinecraftEULA) is not accepted: set spec.eula.accepted on the MinecraftServer"))
-	}
-	sw := cfg.Server.Software
-	ri, releases, err := loadImage(cfg, "", paths.RuntimeInfo, log)
+	log, paths := opts.Log, opts.Paths
+	cfg, ri, err := loadServer(&opts)
 	if err != nil {
 		return 1, err
 	}
-	if err := world.CheckPolicy(paths.Data, sw.Type, cfg.Server.WorldPolicy); err != nil {
-		return 1, fail(agentv1.ReasonInvalidConfig, err)
-	}
-	opts.releases = releases
-	if releases != nil {
+	if opts.releases != nil {
 		// A container may have been killed in the middle of an install.
 		if err := os.RemoveAll(dist.RuntimeDir); err != nil {
 			return 1, fail(agentv1.ReasonPrepareFailed, err)
 		}
 		defer os.RemoveAll(dist.RuntimeDir)
 	}
-	opts.gameDir = paths.Data
-	port := runtimev1.GamePort
-	if ri.Type == runtimev1.SoftwareBedrock {
-		port = runtimev1.BedrockPort
-		opts.gameDir = dist.RuntimeDir
-	}
-	opts.GameAddr = cmp.Or(opts.GameAddr, fmt.Sprintf("127.0.0.1:%d", port))
 	acc, accData, err := config.LoadAccess(paths.Access)
 	if err != nil {
 		return 1, fail(agentv1.ReasonInvalidConfig, err)
 	}
-	if err := datadir.CheckStateDir(paths.Data); err != nil {
-		return 1, fail(agentv1.ReasonPrepareFailed, fmt.Errorf("data directory: %w", err))
-	}
-	if err := os.MkdirAll(filepath.Join(paths.Data, datadir.StateDir), 0o755); err != nil {
-		return 1, fail(agentv1.ReasonPrepareFailed, fmt.Errorf("data directory: %w", err))
-	}
-
-	d, err := datadir.Open(paths.Data)
+	d, err := openData(paths.Data)
 	if err != nil {
-		return 1, fail(agentv1.ReasonPrepareFailed, fmt.Errorf("opening data directory: %w", err))
+		return 1, fail(agentv1.ReasonPrepareFailed, err)
 	}
 	defer d.Close()
 	d.Freeze()
@@ -185,10 +165,6 @@ func run(ctx context.Context, opts Options) (int, error) {
 	// the server exited, also after a stop request.
 	apiCtx, stopAPI := context.WithCancel(context.WithoutCancel(ctx))
 	defer stopAPI()
-	liveBackups := backups
-	if ri.Type.Native() {
-		liveBackups = nil
-	}
 	defer st.usage.stop()
 	if opts.MetricsAddr != "" && opts.MetricsAddr != "0" {
 		bm := newBackupMetrics()
@@ -199,6 +175,10 @@ func run(ctx context.Context, opts Options) (int, error) {
 			return 1, fail(agentv1.ReasonPrepareFailed, err)
 		}
 		defer stopMetrics()
+	}
+	liveBackups := backups
+	if ri.Type.Native() {
+		liveBackups = nil
 	}
 	apiDone, err := startAPI(apiCtx, opts, d, st, con, logs, liveBackups)
 	if err != nil {
@@ -212,54 +192,15 @@ func run(ctx context.Context, opts Options) (int, error) {
 
 	opts.observe = st.observe
 	st.observe(dist.Progress{Phase: "CheckingContent"})
-	// A stop signal during preparation ends the agent without a server.
-	prepCtx, cancelPrep := context.WithCancelCause(ctx)
-	defer cancelPrep(nil)
-	prepared := make(chan error, 1)
-	var retryAccess bool
-	go func() {
-		var err error
-		retryAccess, err = prepare(prepCtx, opts, cfg, acc, ri, d)
-		prepared <- err
-	}()
-	var apiErr error
-	select {
-	case err = <-prepared:
-	case <-opts.Stop:
-		log.Info("stop signal during preparation")
-		cancelPrep(errStopRequested)
-		err = <-prepared
-	case apiErr = <-apiDone:
-		cancelPrep(apiErr)
-		err = <-prepared
-	}
-	if errors.Is(context.Cause(prepCtx), errStopRequested) || ctx.Err() != nil {
+	retryAccess, err := prepareUntilStopped(ctx, opts, cfg, acc, ri, d, apiDone)
+	if errors.Is(err, errStopRequested) {
 		return 0, nil
-	}
-	if apiErr != nil {
-		return 1, apiErr
 	}
 	if err != nil {
 		return 1, err
 	}
 
-	spec := console.Spec{Dir: opts.gameDir, Env: serverEnv(cfg), Output: opts.Output}
-	switch ri.Type {
-	case runtimev1.SoftwarePumpkin:
-		spec.Path = filepath.Join(dist.RuntimeDir, "pumpkin")
-	case runtimev1.SoftwareBedrock:
-		spec.Path = filepath.Join(opts.gameDir, "bedrock_server")
-	default:
-		spec.Path = cmp.Or(opts.Java, jvm.Java())
-		var refused []string
-		spec.Args, refused = jvm.Args(jvm.Input{
-			JVM: cfg.Server.JVM, TimeZone: cfg.Server.TimeZone, Runtime: ri,
-			MemoryLimit: cgroup.MemoryLimit(cgroupRoot), ProcessorLimit: cgroup.ProcessorLimit(cgroupRoot),
-		})
-		if len(refused) > 0 {
-			log.Warn("ignoring system properties the runtime manages", "properties", refused)
-		}
-	}
+	spec := launchSpec(opts, cfg, ri)
 	var measurements *os.File
 	var native *nativeMetrics
 	if ri.Type.Native() {
@@ -274,6 +215,7 @@ func run(ctx context.Context, opts Options) (int, error) {
 			defer spec.Telemetry.Close()
 		}
 	}
+	sw := cfg.Server.Software
 	log.Info("starting server", "software", sw.Type, "version", sw.Version, "executable", spec.Path)
 	st.observe(dist.Progress{Phase: "Starting"})
 	if err := con.Start(spec); err != nil {
@@ -322,110 +264,103 @@ func run(ctx context.Context, opts Options) (int, error) {
 			})
 		})
 	}
-
-	// The first stop can wait up to a minute for a backup, so it runs on
-	// its own and later signals still escalate. Without its API the
-	// server cannot be managed, so it is stopped like at a signal.
-	signals := 0
-	stopping := false
-	done, api := ctx.Done(), apiDone
-	for {
-		select {
-		case <-con.Done():
-			code := con.ExitCode()
-			logs.Close()
-			log.Info("server exited", "code", code, "requested", stopping)
-			// A backup ends with its server, spool file included.
-			sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
-			_ = backups.Shutdown(sctx) // an exited server has nothing left to save
-			cancel()
-			if apiErr != nil {
-				return code, apiErr
-			}
-			if code != 0 && !stopping {
-				return code, fail(agentv1.ReasonServerExited, fmt.Errorf("exit code %d\n%s", code, lastLines(logs, 20, 3000)))
-			}
-			return code, nil
-		case since := <-unresponsive:
-			if stopping || !backups.CloseIfIdleSince(since) {
-				continue
-			}
-			log.Warn("server unresponsive, requesting graceful shutdown", "timeout", opts.UnresponsiveTimeout)
-		case <-done:
-			done = nil
-			signals++
-		case <-opts.Stop:
-			signals++
-		case apiErr = <-api:
-			api = nil
-			log.Error("stopping the server", "err", apiErr)
-			if stopping {
-				continue
-			}
-			signals++
-		}
-		// An automatic stop doesn't count as an external signal.
-		if !stopping {
-			stopping = true
-			// Before stopping shows, so no backup or pause starts once it does.
-			backups.Close()
-			st.mu.Lock()
-			st.stopping = true
-			st.mu.Unlock()
-			log.Info("stopping the server")
-			wg.Go(func() { stop(ctx, con, backups, log) })
-			continue
-		}
-		switch signals {
-		case 1:
-			continue
-		case 2:
-			log.Warn("second stop signal: sending SIGTERM to the server")
-			_ = con.Signal(syscall.SIGTERM)
-		default:
-			log.Warn("killing the server")
-			_ = con.Signal(syscall.SIGKILL)
-		}
-	}
+	s := &supervisor{opts: opts, state: st, console: con, logs: logs, backups: backups, apiDone: apiDone, unresponsive: unresponsive}
+	return s.wait(ctx, &wg)
 }
 
-// stop cancels a running backup or save pause before sending "stop", so
-// saving is back on should the server not stop. A stop with saving off
-// loses nothing: vanilla turns saving on for its final save
-// (MinecraftServer.stopServer).
-func stop(ctx context.Context, con *console.Console, backups *backup.Manager, log *slog.Logger) {
-	if backups.Running() {
-		log.Info("aborting the running backup or save pause first")
-	}
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
-	err := backups.Shutdown(ctx)
-	cancel()
+// loadServer reads the configuration and the image's metadata, and checks
+// them before anything is written. It sets what opts derives from them.
+func loadServer(opts *Options) (*runtimev1.Config, *config.RuntimeInfo, error) {
+	cfg, err := config.LoadConfig(opts.Paths.Config)
 	if err != nil {
-		log.Warn("save-on was not confirmed before stopping the server", "err", err)
+		return nil, nil, fail(agentv1.ReasonInvalidConfig, err)
 	}
-	if err := con.Command("stop"); err != nil && !errors.Is(err, console.ErrNotRunning) {
-		log.Warn("sending stop", "err", err)
-		_ = con.Signal(syscall.SIGTERM)
+	if !cfg.Server.EULAAccepted {
+		// Guards against a configuration the operator did not write.
+		return nil, nil, fail(agentv1.ReasonInvalidConfig, errors.New(
+			"the Minecraft EULA (https://aka.ms/MinecraftEULA) is not accepted: set spec.eula.accepted on the MinecraftServer"))
 	}
+	ri, releases, err := loadImage(cfg, "", opts.Paths.RuntimeInfo, opts.Log)
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := world.CheckPolicy(opts.Paths.Data, cfg.Server.Software.Type, cfg.Server.WorldPolicy); err != nil {
+		return nil, nil, fail(agentv1.ReasonInvalidConfig, err)
+	}
+	opts.releases = releases
+	opts.gameDir = opts.Paths.Data
+	port := runtimev1.GamePort
+	if ri.Type == runtimev1.SoftwareBedrock {
+		port = runtimev1.BedrockPort
+		opts.gameDir = dist.RuntimeDir
+	}
+	opts.GameAddr = cmp.Or(opts.GameAddr, fmt.Sprintf("127.0.0.1:%d", port))
+	return cfg, ri, nil
 }
 
-// writeTerminationMessage cuts msg to the 4096 bytes Kubernetes reads.
-func writeTerminationMessage(path, msg string) error {
-	if path == "" {
-		return nil
+func openData(dir string) (*datadir.Dir, error) {
+	if err := datadir.CheckStateDir(dir); err != nil {
+		return nil, fmt.Errorf("data directory: %w", err)
 	}
-	if len(msg) > 4096 {
-		msg = strings.ToValidUTF8(msg[:4096], "")
+	if err := os.MkdirAll(filepath.Join(dir, datadir.StateDir), 0o755); err != nil {
+		return nil, fmt.Errorf("data directory: %w", err)
 	}
-	return os.WriteFile(path, []byte(msg), 0o644)
+	d, err := datadir.Open(dir)
+	if err != nil {
+		return nil, fmt.Errorf("opening data directory: %w", err)
+	}
+	return d, nil
 }
 
-func lastLines(logs *console.Buffer, n, maxBytes int) string {
-	out := strings.Join(logs.Tail(n), "\n")
-	if len(out) > maxBytes {
-		out = strings.ToValidUTF8(out[len(out)-maxBytes:], "")
+// prepareUntilStopped cancels preparation at a stop signal or when the API
+// fails, and always waits for it. A stop ends the agent without a server,
+// whatever preparation returned: the error is then errStopRequested.
+func prepareUntilStopped(ctx context.Context, opts Options, cfg *runtimev1.Config, acc *runtimev1.Access, ri *config.RuntimeInfo, d *datadir.Dir, apiDone <-chan error) (retryAccess bool, err error) {
+	prepCtx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	prepared := make(chan error, 1)
+	go func() {
+		var err error
+		retryAccess, err = prepare(prepCtx, opts, cfg, acc, ri, d)
+		prepared <- err
+	}()
+	var apiErr error
+	select {
+	case err = <-prepared:
+	case <-opts.Stop:
+		opts.Log.Info("stop signal during preparation")
+		cancel(errStopRequested)
+		err = <-prepared
+	case apiErr = <-apiDone:
+		cancel(apiErr)
+		err = <-prepared
 	}
-	return out
+	if errors.Is(context.Cause(prepCtx), errStopRequested) || ctx.Err() != nil {
+		return false, errStopRequested
+	}
+	return retryAccess, cmp.Or(apiErr, err)
+}
+
+// launchSpec is the server's command line.
+func launchSpec(opts Options, cfg *runtimev1.Config, ri *config.RuntimeInfo) console.Spec {
+	spec := console.Spec{Dir: opts.gameDir, Env: serverEnv(cfg), Output: opts.Output}
+	switch ri.Type {
+	case runtimev1.SoftwarePumpkin:
+		spec.Path = filepath.Join(dist.RuntimeDir, "pumpkin")
+	case runtimev1.SoftwareBedrock:
+		spec.Path = filepath.Join(opts.gameDir, "bedrock_server")
+	default:
+		spec.Path = cmp.Or(opts.Java, jvm.Java())
+		var refused []string
+		spec.Args, refused = jvm.Args(jvm.Input{
+			JVM: cfg.Server.JVM, TimeZone: cfg.Server.TimeZone, Runtime: ri,
+			MemoryLimit: cgroup.MemoryLimit(cgroupRoot), ProcessorLimit: cgroup.ProcessorLimit(cgroupRoot),
+		})
+		if len(refused) > 0 {
+			opts.Log.Warn("ignoring system properties the runtime manages", "properties", refused)
+		}
+	}
+	return spec
 }
 
 func serverEnv(cfg *runtimev1.Config) []string {
@@ -439,61 +374,4 @@ func serverEnv(cfg *runtimev1.Config) []string {
 		env = append(env, e)
 	}
 	return append(env, "TZ="+cfg.Server.TimeZone, "HOME=/tmp")
-}
-
-// maxAccessBackoff bounds the wait before retrying a failed access change.
-const maxAccessBackoff = 5 * time.Minute
-
-// watchAccess polls the access file, since kubelet replaces it through a
-// symlink swap, and applies the latest valid content until apply fully
-// succeeds. A failed apply can leave part of a change in place, so even a
-// return to the previously applied bytes is applied again. Retries back
-// off, so a rate-limited player lookup is not hammered; a change is
-// applied at the next poll. want, the content to apply, is nil while
-// applied is fully applied.
-func watchAccess(ctx context.Context, path string, applied []byte, want *runtimev1.Access, interval time.Duration, log *slog.Logger, apply func(*runtimev1.Access) error) {
-	t := time.NewTicker(interval)
-	defer t.Stop()
-	latest, invalid := applied, []byte(nil)
-	var backoff time.Duration
-	var retryAt time.Time
-	var readFailed bool
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-t.C:
-		}
-		data, err := os.ReadFile(path)
-		if errors.Is(err, fs.ErrNotExist) {
-			data, err = nil, nil
-		}
-		if err != nil && !readFailed {
-			log.Warn("reading access file", "err", err)
-		}
-		readFailed = err != nil
-		switch {
-		case readFailed, bytes.Equal(data, latest), invalid != nil && bytes.Equal(data, invalid):
-		default:
-			a, err := config.ParseAccess(data)
-			if err != nil {
-				log.Error("ignoring invalid access file", "err", err)
-				invalid = data
-				break
-			}
-			log.Info("access file changed")
-			latest, want, backoff, retryAt = data, a, 0, time.Time{}
-		}
-		if want == nil || time.Now().Before(retryAt) {
-			continue
-		}
-		if err := apply(want); err != nil {
-			backoff = min(max(2*backoff, interval), maxAccessBackoff)
-			retryAt = time.Now().Add(backoff)
-			t.Reset(interval) // polls restart here, so one lands on retryAt
-			log.Error("applying access change, retrying", "err", err, "in", backoff)
-			continue
-		}
-		want = nil
-	}
 }

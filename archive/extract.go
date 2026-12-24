@@ -117,9 +117,28 @@ func Extract(ctx context.Context, f *os.File, dst string, opts Options) (Result,
 	}
 	m := decideLayout(names)
 	res.Layout = m.String()
+	targets, err := checkLinks(names, m)
+	if err != nil {
+		return res, err
+	}
+
+	root, err := os.OpenRoot(dst)
+	if err != nil {
+		return res, err
+	}
+	defer root.Close()
+	x := &extractor{root: root, layout: m, targets: targets, maxBytes: opts.MaxBytes, buf: make([]byte, 32<<10)}
+	err = iterate(ctx, f, st.Size(), opts.MaxBytes, format, true, func(e *entry, content io.Reader) error {
+		return x.extract(ctx, e, content)
+	})
+	res.Files, res.Bytes = x.files, x.bytes
+	return res, err
+}
+
+// checkLinks checks where symlinks point once the layout is applied, and
+// returns the names hard links point to.
+func checkLinks(names []entryInfo, m mapping) (map[string]bool, error) {
 	links := map[string]bool{}
-	// Only track names used as hard-link targets. The restore directory
-	// can already contain agent files that did not come from this archive.
 	targets := map[string]bool{}
 	for _, e := range names {
 		switch e.kind {
@@ -136,76 +155,100 @@ func Extract(ctx context.Context, f *os.File, dst string, opts Options) (Result,
 	for _, e := range names {
 		if n, ok := m.apply(e.name); ok && e.kind == kindSymlink {
 			if err := checkSymlink(n, e.linkname, links); err != nil {
-				return res, err
+				return nil, err
 			}
 		}
 	}
+	return targets, nil
+}
 
-	root, err := os.OpenRoot(dst)
-	if err != nil {
-		return res, err
-	}
-	defer root.Close()
+// extractor writes entries that passed the first pass.
+type extractor struct {
+	root   *os.Root
+	layout mapping
+	// targets are the names hard links point to, true once extracted. The
+	// restore directory can already contain agent files that did not come
+	// from this archive.
+	targets  map[string]bool
+	maxBytes int64
+	buf      []byte
+	files    int
+	bytes    int64
+}
 
-	var total int64
-	buf := make([]byte, 32<<10)
-	err = iterate(ctx, f, st.Size(), opts.MaxBytes, format, true, func(e *entry, content io.Reader) error {
-		name, ok := m.apply(e.name)
-		if !ok {
-			return nil
-		}
-		switch e.kind {
-		case kindDir:
-			return mkdirNoFollow(root, name)
-		case kindFile:
-			if err := mkdirNoFollow(root, path.Dir(name)); err != nil {
-				return err
-			}
-			limit := int64(math.MaxInt64)
-			if opts.MaxBytes > 0 && opts.MaxBytes-total < math.MaxInt64 {
-				limit = opts.MaxBytes - total + 1 // one byte over shows an oversized file
-			}
-			n, err := writeFile(ctx, root, name, e, content, limit, buf)
-			total += n
-			if err != nil {
-				return err
-			}
-			if opts.MaxBytes > 0 && total > opts.MaxBytes {
-				return fmt.Errorf("%w of %d bytes", errTooLarge, opts.MaxBytes)
-			}
-		case kindSymlink:
-			if err := mkdirNoFollow(root, path.Dir(name)); err != nil {
-				return err
-			}
-			if err := removeExisting(root, name); err != nil {
-				return err
-			}
-			return root.Symlink(e.linkname, name)
-		case kindHardlink:
-			target, ok := m.apply(e.linkname)
-			if !ok {
-				return fmt.Errorf("%w: hard link %s points to a skipped entry", errUnsafe, e.name)
-			}
-			fi, err := root.Lstat(target)
-			if err != nil || !fi.Mode().IsRegular() || !targets[target] {
-				return fmt.Errorf("%w: hard link %s must point to a regular file in the archive", errUnsafe, e.name)
-			}
-			if err := mkdirNoFollow(root, path.Dir(name)); err != nil {
-				return err
-			}
-			if err := removeExisting(root, name); err != nil {
-				return err
-			}
-			if err := root.Link(target, name); err != nil {
-				return err
-			}
-		}
-		if _, wanted := targets[name]; wanted {
-			targets[name] = true
-		}
-		res.Files++
+// extract writes one entry. Directories and symlinks are not counted as files.
+func (x *extractor) extract(ctx context.Context, e *entry, content io.Reader) error {
+	name, ok := x.layout.apply(e.name)
+	if !ok {
 		return nil
-	})
-	res.Bytes = total
-	return res, err
+	}
+	switch e.kind {
+	case kindDir:
+		return mkdirNoFollow(x.root, name)
+	case kindFile:
+		if err := x.writeFile(ctx, name, e, content); err != nil {
+			return err
+		}
+	case kindSymlink:
+		if err := x.makeRoom(name); err != nil {
+			return err
+		}
+		return x.root.Symlink(e.linkname, name)
+	case kindHardlink:
+		target, err := x.linkTarget(e)
+		if err != nil {
+			return err
+		}
+		if err := x.makeRoom(name); err != nil {
+			return err
+		}
+		if err := x.root.Link(target, name); err != nil {
+			return err
+		}
+	}
+	if _, wanted := x.targets[name]; wanted {
+		x.targets[name] = true
+	}
+	x.files++
+	return nil
+}
+
+func (x *extractor) writeFile(ctx context.Context, name string, e *entry, content io.Reader) error {
+	if err := mkdirNoFollow(x.root, path.Dir(name)); err != nil {
+		return err
+	}
+	limit := int64(math.MaxInt64)
+	if x.maxBytes > 0 && x.maxBytes-x.bytes < math.MaxInt64 {
+		limit = x.maxBytes - x.bytes + 1 // one byte over shows an oversized file
+	}
+	n, err := writeFile(ctx, x.root, name, e, content, limit, x.buf)
+	x.bytes += n
+	if err != nil {
+		return err
+	}
+	if x.maxBytes > 0 && x.bytes > x.maxBytes {
+		return fmt.Errorf("%w of %d bytes", errTooLarge, x.maxBytes)
+	}
+	return nil
+}
+
+// makeRoom prepares name for a link, which cannot replace an existing file.
+func (x *extractor) makeRoom(name string) error {
+	if err := mkdirNoFollow(x.root, path.Dir(name)); err != nil {
+		return err
+	}
+	return removeExisting(x.root, name)
+}
+
+// linkTarget returns the extracted file a hard link points to.
+func (x *extractor) linkTarget(e *entry) (string, error) {
+	target, ok := x.layout.apply(e.linkname)
+	if !ok {
+		return "", fmt.Errorf("%w: hard link %s points to a skipped entry", errUnsafe, e.name)
+	}
+	fi, err := x.root.Lstat(target)
+	if err != nil || !fi.Mode().IsRegular() || !x.targets[target] {
+		return "", fmt.Errorf("%w: hard link %s must point to a regular file in the archive", errUnsafe, e.name)
+	}
+	return target, nil
 }

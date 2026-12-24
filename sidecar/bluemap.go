@@ -1,4 +1,4 @@
-package main
+package sidecar
 
 import (
 	"context"
@@ -6,33 +6,27 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
-	"os/exec"
-	"os/signal"
 	"path/filepath"
-	"syscall"
 	"time"
 
 	runtimev1 "github.com/qumine/server/api/runtime/v1"
 	"github.com/qumine/server/dist"
-	"github.com/qumine/server/jvm"
 )
 
 // blueMapDir holds the world, mounted read-only, and the rendered map.
 const blueMapDir = "/bluemap"
 
-// runBlueMap keeps the map renderer and its web server running beside the
-// game, under the same rule as runGeyser: it never exits on a failure.
-func runBlueMap(userAgent string, log *slog.Logger) error {
+// RunBlueMap keeps the map renderer and its web server running beside the
+// game until ctx ends. It only fails on an invalid setup.
+func RunBlueMap(ctx context.Context, userAgent string, log *slog.Logger) error {
 	if os.Getenv("QUMINE_BLUEMAP_ACCEPT_DOWNLOAD") != "true" {
 		return errors.New("BlueMap downloads the Minecraft client, which needs QUMINE_BLUEMAP_ACCEPT_DOWNLOAD=true")
 	}
 	version := os.Getenv("QUMINE_BLUEMAP_MINECRAFT_VERSION")
-	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
-	defer cancel()
 	if err := os.Chdir(blueMapDir); err != nil {
 		return err
 	}
-	supervise(ctx, log, "BlueMap stopped, the map is offline", sidecarRetry, func(ctx context.Context) error {
+	supervise(ctx, log, "BlueMap stopped, the map is offline", func(ctx context.Context) error {
 		return startBlueMap(ctx, userAgent, version)
 	})
 	return nil
@@ -91,12 +85,7 @@ func startBlueMap(ctx context.Context, userAgent, version string) error {
 	if version != "" {
 		args = append(args, "-v", version)
 	}
-	cmd := exec.CommandContext(ctx, jvm.Java(), args...)
-	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
-	// Let BlueMap save its progress before the Pod's grace period ends.
-	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
-	cmd.WaitDelay = 20 * time.Second
-	if err := cmd.Run(); err != nil {
+	if err := runJava(ctx, args...); err != nil {
 		return err
 	}
 	return errors.New("BlueMap exited")

@@ -21,9 +21,9 @@ import (
 	runtimev1 "github.com/qumine/server/api/runtime/v1"
 	"github.com/qumine/server/config"
 	"github.com/qumine/server/fetch"
-	"github.com/qumine/server/internal/zipguard"
 	"github.com/qumine/server/modpack"
 	"github.com/qumine/server/modpack/mrpack"
+	"github.com/qumine/server/zipguard"
 )
 
 type Pin struct {

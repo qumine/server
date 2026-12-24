@@ -269,6 +269,38 @@ func (d *Downloader) FetchTo(ctx context.Context, rawURL string, f *os.File, sum
 	return n, err
 }
 
+// Parallel is how many files an addon or modpack sync downloads at once.
+const Parallel = 4
+
+// Each calls fn for every item, Parallel at a time. A failure does not stop
+// the other items: Each waits for all it started and returns the error of the
+// first item in order that failed. An item ctx kept from starting has failed.
+func Each[T any](ctx context.Context, items []T, fn func(T) error) error {
+	errs := make([]error, len(items))
+	slots := make(chan struct{}, Parallel)
+	var wg sync.WaitGroup
+	for i, item := range items {
+		select {
+		case slots <- struct{}{}:
+		case <-ctx.Done():
+		}
+		if errs[i] = ctx.Err(); errs[i] != nil {
+			break
+		}
+		wg.Go(func() {
+			defer func() { <-slots }()
+			errs[i] = fn(item)
+		})
+	}
+	wg.Wait()
+	for _, err := range errs {
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // Retry runs fn up to attempts times while it fails with a temporary error.
 func Retry(ctx context.Context, attempts int, fn func() error) error {
 	var err error

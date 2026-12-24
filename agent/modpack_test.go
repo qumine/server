@@ -18,6 +18,7 @@ import (
 
 	agentv1 "github.com/qumine/server/api/agent/v1"
 	runtimev1 "github.com/qumine/server/api/runtime/v1"
+	"github.com/qumine/server/dist"
 
 	"github.com/qumine/server/config"
 	"github.com/qumine/server/datadir"
@@ -140,6 +141,7 @@ func (m *moddedServer) prepare(pack *runtimev1.Modpack, list ...runtimev1.Addon)
 		TimeZone:     "UTC", ProxyProtocol: runtimev1.ProxyProtocolNone,
 	}}
 	ri := &config.RuntimeInfo{Type: runtimev1.SoftwareFabric, Version: "1.21.1", LoaderVersion: "0.16.10", ServerJar: "/opt/qumine/server.jar"}
+	opts.observe = func(dist.Progress) {}
 	_, err := prepare(m.t.Context(), opts, cfg, &runtimev1.Access{}, ri, m.d)
 	if err == nil {
 		return "", nil

@@ -51,33 +51,11 @@ func NewMirror(dir string, pins Releases) (*Mirror, error) {
 		}
 		return nil
 	}}
-	objects := make(map[string]*mirrorFile)
-	add := func(origin, alg, digest string, limit int64) error {
-		u, err := url.Parse(origin)
-		if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.Fragment != "" || u.RawQuery != "" || u.ForceQuery {
-			return errors.New("invalid public artifact URL")
-		}
-		valid := alg == "sha1" && hex40.MatchString(digest) || alg == "sha256" && hex64.MatchString(digest)
-		if !valid {
-			return errors.New("invalid artifact digest")
-		}
-		key := "/" + u.Host + u.EscapedPath()
-		id := alg + "-" + digest
-		f := objects[id]
-		if f == nil {
-			f = &mirrorFile{url: origin, algorithm: alg, digest: digest, limit: limit}
-			objects[id] = f
-		}
-		if other := m.files[key]; other != nil && other != f {
-			return fmt.Errorf("conflicting pins for %s", key)
-		}
-		m.files[key] = f
-		return nil
-	}
-	if err := add(defaultGeyserURL, "sha256", strings.TrimPrefix(defaultGeyserSum, "sha256:"), maxGeyserSize); err != nil {
+	index := mirrorIndex{paths: m.files, digests: map[string]*mirrorFile{}}
+	if err := index.add(defaultGeyserURL, "sha256", strings.TrimPrefix(defaultGeyserSum, "sha256:"), maxGeyserSize); err != nil {
 		return nil, err
 	}
-	if err := add(blueMapURL, "sha256", strings.TrimPrefix(blueMapSum, "sha256:"), maxBlueMapSize); err != nil {
+	if err := index.add(blueMapURL, "sha256", strings.TrimPrefix(blueMapSum, "sha256:"), maxBlueMapSize); err != nil {
 		return nil, err
 	}
 	for key, pin := range pins {
@@ -85,44 +63,80 @@ func NewMirror(dir string, pins Releases) (*Mirror, error) {
 		if err != nil {
 			return nil, err
 		}
-		limit := int64(1 << 30)
-		if r.Runtime() == "native" {
-			limit = maxPackage
-		}
-		if err := add(r.URL, r.Algorithm, r.Digest, limit); err != nil {
+		if err := index.addRelease(r); err != nil {
 			return nil, fmt.Errorf("%s: %w", key, err)
-		}
-		if r.Software == Pumpkin {
-			for _, arch := range []string{"amd64", "arm64"} {
-				a, err := pinnedFor(Pumpkin, r.Version, r.Build, arch)
-				if err != nil {
-					return nil, err
-				}
-				if err := add(a.URL, a.Algorithm, a.Digest, limit); err != nil {
-					return nil, err
-				}
-			}
-		}
-		if r.GameURL != "" {
-			if err := add(r.GameURL, "sha1", r.GameSHA1, 1<<30); err != nil {
-				return nil, err
-			}
-		}
-		for _, lib := range r.Libraries {
-			if err := add(lib.URL, lib.Algorithm, lib.Digest, maxLibrarySize); err != nil {
-				return nil, err
-			}
-		}
-		if origin, digest := legacyLogging(r.Version); origin != "" && r.Runtime() != "native" {
-			if err := add(origin, "sha256", digest, 1<<20); err != nil {
-				return nil, err
-			}
 		}
 	}
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return nil, err
 	}
 	return m, nil
+}
+
+// mirrorIndex collects pinned files by request path. Files with the same
+// digest share one entry, and so one download.
+type mirrorIndex struct {
+	paths, digests map[string]*mirrorFile
+}
+
+func (ix mirrorIndex) add(origin, alg, digest string, limit int64) error {
+	u, err := url.Parse(origin)
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.Fragment != "" || u.RawQuery != "" || u.ForceQuery {
+		return errors.New("invalid public artifact URL")
+	}
+	valid := alg == "sha1" && hex40.MatchString(digest) || alg == "sha256" && hex64.MatchString(digest)
+	if !valid {
+		return errors.New("invalid artifact digest")
+	}
+	id := alg + "-" + digest
+	f := ix.digests[id]
+	if f == nil {
+		f = &mirrorFile{url: origin, algorithm: alg, digest: digest, limit: limit}
+		ix.digests[id] = f
+	}
+	key := "/" + u.Host + u.EscapedPath()
+	if other := ix.paths[key]; other != nil && other != f {
+		return fmt.Errorf("conflicting pins for %s", key)
+	}
+	ix.paths[key] = f
+	return nil
+}
+
+// addRelease adds every file an installation of r downloads.
+func (ix mirrorIndex) addRelease(r Release) error {
+	native := r.Runtime() == "native"
+	limit := int64(1 << 30)
+	if native {
+		limit = maxPackage
+	}
+	if err := ix.add(r.URL, r.Algorithm, r.Digest, limit); err != nil {
+		return err
+	}
+	if r.Software == Pumpkin {
+		for _, arch := range []string{"amd64", "arm64"} {
+			a, err := pinnedFor(Pumpkin, r.Version, r.Build, arch)
+			if err != nil {
+				return err
+			}
+			if err := ix.add(a.URL, a.Algorithm, a.Digest, limit); err != nil {
+				return err
+			}
+		}
+	}
+	if r.GameURL != "" {
+		if err := ix.add(r.GameURL, "sha1", r.GameSHA1, 1<<30); err != nil {
+			return err
+		}
+	}
+	for _, lib := range r.Libraries {
+		if err := ix.add(lib.URL, lib.Algorithm, lib.Digest, maxLibrarySize); err != nil {
+			return err
+		}
+	}
+	if origin, digest := legacyLogging(r.Version); origin != "" && !native {
+		return ix.add(origin, "sha256", digest, 1<<20)
+	}
+	return nil
 }
 
 func (m *Mirror) ServeHTTP(w http.ResponseWriter, r *http.Request) {
