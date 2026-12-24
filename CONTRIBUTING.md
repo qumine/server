@@ -28,7 +28,7 @@ See [runtime configuration](docs/runtime.md#run), [loader compatibility](docs/co
 
 ## Test your changes
 
-[Server CI](docs/ci.md) runs the same quality and race checks for pull requests and merge groups. GitHub Actions also checks both Linux architectures against the Go advisory database.
+[Server CI](docs/ci.md) runs the same checks for pull requests and merge groups. `Lint` also checks both Linux architectures against the Go advisory database.
 
 ### Which tests should stay?
 
