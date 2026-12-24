@@ -1,23 +1,34 @@
-name: Code quality
+name: Pull Request
 
 on:
+  pull_request:
+  merge_group:
+    types: [checks_requested]
+  # Dev Release and Release repeat these checks.
   workflow_call:
 
 permissions:
   contents: read
 
+concurrency:
+  group: pull-request-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  GOWORK: 'off'
+
 jobs:
-  quality:
-    name: Quality and integrity
+  lint:
+    name: Lint
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    env:
-      GOWORK: 'off'
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      - &go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         id: go
         with:
           go-version-file: go.mod
@@ -64,15 +75,12 @@ jobs:
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: cache
         with:
-          path: &cache-paths |
+          path: &lint-paths |
             ~/go/pkg/mod
             ~/.cache/go-build
             ~/.cache/golangci-lint
-          key: quality-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.mod', 'go.sum', '.golangci.yml', 'Makefile', '.github/workflows/quality.yml') }}
-          restore-keys: quality-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-
-      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
-        with:
-          version: v4.3.3
+          key: lint-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.mod', 'go.sum', '.golangci.yml', 'Makefile', '.github/workflows/pull-request.yml') }}
+          restore-keys: lint-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-
       - name: Check workflow syntax and shell steps
         run: |
           cd "$RUNNER_TEMP"
@@ -93,8 +101,8 @@ jobs:
             tar xzf "$archive.tar.gz" "$archive/golangci-lint"
           )
           PATH="$RUNNER_TEMP/$archive:$PATH" make lint
-      - name: Check module metadata, vet, build and test Helm packaging
-        run: make verify vet server-build chart
+      - name: Check module metadata and vet
+        run: make verify vet
       - name: Check Linux builds against published Go advisories
         run: |
           # The tool has its own module graph. Keep it out of verified-modules.
@@ -102,13 +110,36 @@ jobs:
           for arch in amd64 arm64; do
             CGO_ENABLED=0 GOOS=linux GOARCH="$arch" "$RUNNER_TEMP/govulncheck" ./...
           done
+      - name: Save the default-branch cache
+        if: >-
+          github.ref == 'refs/heads/main' &&
+          (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+          steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: *lint-paths
+          key: ${{ steps.cache.outputs.cache-primary-key }}
 
-      - name: Test release checks with disposable signing keys
-        run: bash hack/check-release-test.sh
-
-      - name: Test image and chart publication with a fake registry
-        run: bash hack/release-registry-test.sh
-
+  test:
+    name: Test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      # Each test binary otherwise sleeps one second at exit.
+      GORACE: atexit_sleep_ms=0
+    steps:
+      - *checkout
+      - *go
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: cache
+        with:
+          path: &cache-paths |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: race-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.mod', 'go.sum', 'Makefile', '.github/workflows/pull-request.yml') }}
+          restore-keys: race-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-
+      - name: Run race-enabled tests
+        run: make test
       - name: Save the default-branch cache
         if: >-
           github.ref == 'refs/heads/main' &&
@@ -118,3 +149,63 @@ jobs:
         with:
           path: *cache-paths
           key: ${{ steps.cache.outputs.cache-primary-key }}
+
+  build:
+    name: Build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - *checkout
+      - *go
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: cache
+        with:
+          path: &build-paths |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: build-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.mod', 'go.sum', 'Makefile', '.github/workflows/pull-request.yml') }}
+          restore-keys: build-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: v4.3.3
+      - name: Build and test Helm packaging
+        run: make server-build chart
+      - name: Test release checks with disposable signing keys
+        run: bash hack/check-release-test.sh
+      - name: Test image and chart publication with a fake registry
+        run: bash hack/release-registry-test.sh
+      - name: Save the default-branch cache
+        if: >-
+          github.ref == 'refs/heads/main' &&
+          (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+          steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: *build-paths
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+
+  # Dev Release publishes the site this job uploads on main.
+  docs:
+    name: Docs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      ASTRO_TELEMETRY_DISABLED: '1'
+    steps:
+      - *checkout
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: site/package-lock.json
+      - name: Build documentation and check local links
+        working-directory: site
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run build
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        if: >-
+          github.repository == 'qumine/server' && github.ref == 'refs/heads/main' &&
+          github.event.repository.has_pages && github.event.repository.private == false
+        with:
+          path: site/dist
