@@ -50,36 +50,12 @@ func (c *Client) resolveNeoForge(ctx context.Context, a *Artifact, pin string) e
 		return err
 	}
 	v := pin
-	if v != "" {
-		if !strings.HasPrefix(v, prefix) {
-			return fmt.Errorf("NeoForge %s is not for Minecraft %s (its versions start with %s)", v, a.Version, prefix)
-		}
-	} else {
-		var list neoForgeVersions
-		if _, err := c.getJSON(ctx, fmt.Sprintf("%s/api/maven/versions/%s", maven, neoForgeArtifact), &list); err != nil {
+	if v == "" {
+		if v, err = c.newestNeoForge(ctx, maven, a.Version, prefix); err != nil {
 			return err
 		}
-		newestPre := ""
-		for _, cand := range list.Versions {
-			if !strings.HasPrefix(cand, prefix) {
-				continue
-			}
-			if preRelease(cand) {
-				if newestPre == "" || CompareVersions(cand, newestPre) > 0 {
-					newestPre = cand
-				}
-				continue
-			}
-			if v == "" || CompareVersions(cand, v) > 0 {
-				v = cand
-			}
-		}
-		if v == "" {
-			if newestPre != "" {
-				return fmt.Errorf("NeoForge for Minecraft %s has only pre-releases (newest %s); pin one explicitly", a.Version, newestPre)
-			}
-			return fmt.Errorf("NeoForge has no version for Minecraft %s", a.Version)
-		}
+	} else if !strings.HasPrefix(v, prefix) {
+		return fmt.Errorf("NeoForge %s is not for Minecraft %s (its versions start with %s)", v, a.Version, prefix)
 	}
 	if !loaderVersionRE.MatchString(v) {
 		return fmt.Errorf("invalid NeoForge version %q", v)
@@ -92,6 +68,35 @@ func (c *Client) resolveNeoForge(ctx context.Context, a *Artifact, pin string) e
 	a.LoaderVersion = v
 	a.URL, a.Algorithm, a.Digest = installer, alg, digest
 	return nil
+}
+
+// newestNeoForge returns the newest version with the prefix that is not a
+// pre-release.
+func (c *Client) newestNeoForge(ctx context.Context, maven, game, prefix string) (string, error) {
+	var list neoForgeVersions
+	if _, err := c.getJSON(ctx, fmt.Sprintf("%s/api/maven/versions/%s", maven, neoForgeArtifact), &list); err != nil {
+		return "", err
+	}
+	var newest, newestPre string
+	for _, v := range list.Versions {
+		if !strings.HasPrefix(v, prefix) {
+			continue
+		}
+		best := &newest
+		if preRelease(v) {
+			best = &newestPre
+		}
+		if *best == "" || CompareVersions(v, *best) > 0 {
+			*best = v
+		}
+	}
+	switch {
+	case newest != "":
+		return newest, nil
+	case newestPre != "":
+		return "", fmt.Errorf("NeoForge for Minecraft %s has only pre-releases (newest %s); pin one explicitly", game, newestPre)
+	}
+	return "", fmt.Errorf("NeoForge has no version for Minecraft %s", game)
 }
 
 // CompareVersions compares dotted numeric versions part by part, ignoring

@@ -135,35 +135,45 @@ func (c Client) Install(ctx context.Context, d *datadir.Dir, r Release, work str
 			return nil, err
 		}
 	default:
-		// A portable lock contains no URLs. On a miss, resolve the same
-		// concrete selector and authenticate the whole prepared installation.
-		if r.URL == "" {
-			upstream, err := c.Resolve(ctx, r.Software, r.Version, r.Selection())
-			if err != nil {
-				return nil, err
-			}
-			if upstream.Runtime() != r.Runtime() || upstream.LoaderVersion != r.LoaderVersion || upstream.Build != r.Build {
-				return nil, errors.New("upstream artifact differs from the selected runtime")
-			}
-			r.Artifact = *upstream
-		}
-		var result *config.RuntimeInfo
-		err := writeCache(d, runtimeCache, func(w io.Writer) error {
-			ri, got, err := c.InstallJava(ctx, &r.Artifact, work, w, log)
-			if err != nil {
-				return err
-			}
-			if got != digest {
-				return fmt.Errorf("%s %s installation SHA-256 mismatch: got %s, expected %s", r.Software, r.Version, got, digest)
-			}
-			if err := r.CheckInfo(ri); err != nil {
-				return err
-			}
-			result = ri
-			return nil
-		})
-		return result, err
+		return c.reinstall(ctx, d, r, work, digest, log)
 	}
+	return unpackRuntime(work, pack, r)
+}
+
+// reinstall rebuilds a locked Java installation the cache lacks. A portable
+// lock contains no URLs, so it resolves the same concrete selector and
+// authenticates the whole prepared installation.
+func (c *Client) reinstall(ctx context.Context, d *datadir.Dir, r Release, work, digest string, log io.Writer) (*config.RuntimeInfo, error) {
+	if r.URL == "" {
+		upstream, err := c.Resolve(ctx, r.Software, r.Version, r.Selection())
+		if err != nil {
+			return nil, err
+		}
+		if upstream.Runtime() != r.Runtime() || upstream.LoaderVersion != r.LoaderVersion || upstream.Build != r.Build {
+			return nil, errors.New("upstream artifact differs from the selected runtime")
+		}
+		r.Artifact = *upstream
+	}
+	var result *config.RuntimeInfo
+	err := writeCache(d, runtimeCache, func(w io.Writer) error {
+		ri, got, err := c.InstallJava(ctx, &r.Artifact, work, w, log)
+		if err != nil {
+			return err
+		}
+		if got != digest {
+			return fmt.Errorf("%s %s installation SHA-256 mismatch: got %s, expected %s", r.Software, r.Version, got, digest)
+		}
+		if err := r.CheckInfo(ri); err != nil {
+			return err
+		}
+		result = ri
+		return nil
+	})
+	return result, err
+}
+
+// unpackRuntime puts the verified package's launch files into work.
+func unpackRuntime(work, pack string, r Release) (*config.RuntimeInfo, error) {
 	if r.Software == Pumpkin {
 		if err := os.Chmod(pack, 0755); err != nil {
 			return nil, err
@@ -171,22 +181,22 @@ func (c Client) Install(ctx context.Context, d *datadir.Dir, r Release, work str
 		if err := os.Rename(pack, filepath.Join(work, "pumpkin")); err != nil {
 			return nil, err
 		}
-	} else {
-		if err := unpack(work, pack); err != nil {
-			return nil, err
-		}
-		if r.Software != Bedrock {
-			ri, err := config.LoadRuntimeInfo(filepath.Join(work, "runtime.json"))
-			if err != nil {
-				return nil, err
-			}
-			return ri, r.CheckInfo(ri)
-		}
+		return r.RuntimeInfo(), nil
+	}
+	if err := unpack(work, pack); err != nil {
+		return nil, err
+	}
+	if r.Software == Bedrock {
 		if err := os.Chmod(filepath.Join(work, "bedrock_server"), 0755); err != nil {
 			return nil, err
 		}
+		return r.RuntimeInfo(), nil
 	}
-	return r.RuntimeInfo(), nil
+	ri, err := config.LoadRuntimeInfo(filepath.Join(work, "runtime.json"))
+	if err != nil {
+		return nil, err
+	}
+	return ri, r.CheckInfo(ri)
 }
 
 func unpack(dir, pack string) error {
