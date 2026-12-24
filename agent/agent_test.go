@@ -44,14 +44,28 @@ import (
 // Waits on the agent subprocess are bounded so a failure shows its output.
 const bound = 30 * time.Second
 
+// Concurrent runs of this package start 100 ports apart.
+var nextPort = 20000 + os.Getpid()%100*100
+
+// freePort returns a port below the ephemeral ranges of Linux and macOS, so
+// no other package's listener or connection takes it before the server does.
 func freePort(t *testing.T) int {
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
+	t.Helper()
+	for range 100 {
+		port := nextPort
+		nextPort++
+		if ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port)); err == nil {
+			ln.Close()
+			return port
+		}
 	}
-	defer ln.Close()
-	return ln.Addr().(*net.TCPAddr).Port
+	t.Fatal("no free port")
+	return 0
 }
+
+// client never leaves a spare idle connection behind: the agent's graceful
+// shutdown would wait three seconds for it.
+var client = &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}
 
 // output collects the server's console or the agent's log, and wakes
 // waiters on every write.
@@ -250,7 +264,7 @@ func (h *harness) request(method, path string, body any) (int, []byte) {
 	}
 	req, _ := http.NewRequest(method, "http://"+h.api+path, r)
 	req.Header.Set("Authorization", "Bearer "+h.token)
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		return 0, nil
 	}
@@ -270,7 +284,7 @@ func (h *harness) status() agentv1.Status {
 }
 
 func (h *harness) ready() bool {
-	resp, err := http.Get("http://" + h.api + "/readyz")
+	resp, err := client.Get("http://" + h.api + "/readyz")
 	if err != nil {
 		return false
 	}
@@ -305,7 +319,7 @@ const paperServer = `{
 
 func (h *harness) scrape() string {
 	h.t.Helper()
-	resp, err := http.Get("http://" + h.opts.MetricsAddr + "/metrics")
+	resp, err := client.Get("http://" + h.opts.MetricsAddr + "/metrics")
 	if err != nil {
 		h.t.Fatal(err)
 	}
@@ -319,7 +333,8 @@ func (h *harness) scrape() string {
 
 func TestUnresponsiveStop(t *testing.T) {
 	h := newHarness(t, vanillaServer)
-	h.opts.UnresponsiveTimeout = time.Second
+	h.opts.UnresponsiveTimeout = 50 * time.Millisecond
+	h.opts.ReadyPingInterval = 20 * time.Millisecond
 	h.start()
 	h.waitReady()
 	if code, _ := h.request("POST", "/v1/console", agentv1.ConsoleRequest{Command: "disable-status"}); code != 204 {
@@ -368,7 +383,7 @@ func TestRunLifecycle(t *testing.T) {
 	if code, _ := h.request("GET", "/metrics", nil); code == 200 {
 		t.Error("management listener exposes metrics")
 	}
-	resp, err := http.Get("http://" + h.opts.MetricsAddr + "/v1/status")
+	resp, err := client.Get("http://" + h.opts.MetricsAddr + "/v1/status")
 	if err != nil {
 		t.Fatal(err)
 	}

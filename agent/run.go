@@ -59,12 +59,14 @@ type Options struct {
 	Resolver           access.Resolver
 	AccessPollInterval time.Duration
 	PingInterval       time.Duration
+	ReadyPingInterval  time.Duration // once the server is ready
 }
 
 func (o *Options) defaults() {
 	o.ListenAddr = cmp.Or(o.ListenAddr, fmt.Sprintf(":%d", runtimev1.AgentPort))
 	o.AccessPollInterval = cmp.Or(o.AccessPollInterval, 5*time.Second)
 	o.PingInterval = cmp.Or(o.PingInterval, 2*time.Second)
+	o.ReadyPingInterval = cmp.Or(o.ReadyPingInterval, 5*time.Second)
 	if o.Output == nil {
 		o.Output = os.Stdout
 	}
@@ -308,7 +310,7 @@ func run(ctx context.Context, opts Options) (int, error) {
 	}
 	unresponsive := make(chan time.Time)
 	wg.Go(func() {
-		monitor(runCtx, st, opts.GameAddr, cfg.Server.ProxyProtocol == runtimev1.ProxyProtocolV2, opts.PingInterval, opts.UnresponsiveTimeout, unresponsive, log)
+		monitor(runCtx, st, opts.GameAddr, cfg.Server.ProxyProtocol == runtimev1.ProxyProtocolV2, opts.PingInterval, opts.ReadyPingInterval, opts.UnresponsiveTimeout, unresponsive, log)
 	})
 	if !ri.Type.Native() {
 		opLevel := setup.OpPermissionLevel(paths.Data)
