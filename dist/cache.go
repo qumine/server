@@ -96,7 +96,7 @@ func writeCache(d *datadir.Dir, name string, write func(io.Writer) error) error 
 // sources. Never consult version APIs or run an installer on a cache hit.
 func (c Client) Install(ctx context.Context, d *datadir.Dir, r Release, work string, log io.Writer) (*config.RuntimeInfo, error) {
 	digest := r.InstallSHA256
-	if r.Runtime() == "native" {
+	if r.Runtime() == "native" && digest == "" {
 		digest = r.Digest
 	}
 	if !hex64.MatchString(digest) {
@@ -104,6 +104,12 @@ func (c Client) Install(ctx context.Context, d *datadir.Dir, r Release, work str
 	}
 	if err := os.Mkdir(work, 0700); err != nil {
 		return nil, err
+	}
+	if r.Software == Pumpkin && r.InstallSHA256 != "" {
+		if err := c.lockedPumpkin(ctx, d, &r, work); err != nil {
+			return nil, err
+		}
+		digest = r.Digest
 	}
 	pack := filepath.Join(work, ".package")
 	c.report(Progress{Phase: "CheckingCache"})

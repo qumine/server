@@ -4,6 +4,12 @@ Changes are grouped by release, newest first. Upgrade notes call out steps for e
 
 ## Unreleased
 
+Existing worlds need no migration.
+
+- Pumpkin runs [versions outside the bundled pins](docs/compatibility.md). The agent takes the newest stable release for the game from GitHub and pins it by the digest of its checksum file, for amd64 and arm64 alike.
+- The agent refuses to open a Pumpkin world with an older version than the one that last ran it.
+- Asking Fabric for a game it never supported now reports a missing release instead of an outage.
+
 ## 0.4.0 · 2026-12-22
 
 Existing worlds need no migration. Upgrade for the Vanilla web map in QuMine Operator.

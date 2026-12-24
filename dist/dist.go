@@ -115,10 +115,13 @@ type Artifact struct {
 	GameURL  string `json:"gameURL,omitempty"`
 	// Fabric's or Quilt's launch: the server profile's main class, JVM and game
 	// arguments, and libraries in profile order.
-	MainClass string    `json:"mainClass,omitempty"`
-	JVMArgs   []string  `json:"jvmArgs,omitempty"`
-	GameArgs  []string  `json:"gameArgs,omitempty"`
-	Libraries []Library `json:"libraries,omitempty"`
+	MainClass string   `json:"mainClass,omitempty"`
+	JVMArgs   []string `json:"jvmArgs,omitempty"`
+	GameArgs  []string `json:"gameArgs,omitempty"`
+	// ReleaseSHA256 is the digest of an unbundled Pumpkin release's checksum
+	// file, which pins its executables for every architecture.
+	ReleaseSHA256 string    `json:"releaseSHA256,omitempty"`
+	Libraries     []Library `json:"libraries,omitempty"`
 }
 
 // Library is a loader library: Path is its Maven path under
@@ -132,7 +135,7 @@ type Library struct {
 }
 
 // ErrMetadata separates an unavailable distributor from a known
-// incompatibility. A missing release (404 or 410) is a definite answer.
+// incompatibility. A missing release (400, 404 or 410) is a definite answer.
 var ErrMetadata = errors.New("upstream metadata unavailable")
 
 // Unverified reports an inconclusive upstream lookup. This is distinct
@@ -147,7 +150,8 @@ func Unverified(err error) bool {
 
 func upstreamError(url string, status int) error {
 	err := fmt.Errorf("GET %s: HTTP %d", url, status)
-	if status == http.StatusNotFound || status == http.StatusGone {
+	// Fabric answers 400 for a game it never supported.
+	if status == http.StatusNotFound || status == http.StatusGone || status == http.StatusBadRequest {
 		return err
 	}
 	return fmt.Errorf("%w: %v", ErrMetadata, err)
@@ -168,6 +172,8 @@ type Client struct {
 	ForgePromotionsURL string
 	FabricURL          string // Fabric meta
 	NeoForgeURL        string // NeoForge's Maven
+	PumpkinURL         string // Pumpkin's release downloads
+	PumpkinAPIURL      string // Pumpkin's list of releases
 	UserAgent          string
 	DownloadProxy      string         // optional reverse proxy for verified downloads
 	Observe            func(Progress) // synchronous events during Install
@@ -287,7 +293,11 @@ func (c *Client) Resolve(ctx context.Context, sw Software, version, build string
 		return nil, errors.New("Vanilla has no build selector")
 	}
 	if sw == Pumpkin || sw == Bedrock {
-		return pinnedServer(sw, version, build)
+		a, err := pinnedServer(sw, version, build)
+		if err != nil && sw == Pumpkin {
+			return c.resolvePumpkin(ctx, version, build)
+		}
+		return a, err
 	}
 	if n := javaMinor(version); n > 0 && n < 8 {
 		return nil, fmt.Errorf("Minecraft %s predates supported version 1.8", version)

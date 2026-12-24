@@ -36,7 +36,7 @@ Choose `software` and pass `version` as a string. Paper is the default. The char
 | NeoForge | 1.21.1 / 26.3 | `java21` / `java25` |
 | Quilt | 1.21.1 / 26.3 | `java21` / `java25` |
 | Bedrock | 1.26.71.1 (Linux amd64) | `native` |
-| Pumpkin | 26.4 (Java Edition clients) | `native` |
+| Pumpkin | 26.4, or [another stable release](compatibility.md) (Java Edition clients) | `native` |
 
 See [release.txt](../catalog/release.txt) for upstream builds and mod loaders. For registry installs, use the catalog attached to the matching [release](https://github.com/qumine/server/releases). Prefer a current release for a public server. Older game versions can have unresolved security issues.
 

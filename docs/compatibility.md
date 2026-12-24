@@ -22,7 +22,8 @@ For the same server under QuMine Operator put these fields in `spec.software` wi
 | NeoForge | Select a non-prerelease installer for that game. A specific prerelease can be requested explicitly. | `loaderVersion` |
 | Paper, Folia and Leaf | Select the newest stable build from the distributor. A release with only experimental builds requires an explicit selection. | `build` |
 | Purpur | Supply an exact build and its trusted SHA-256. The project API's MD5 alone is insufficient. | `build` and `buildSHA256` |
-| Bedrock and Pumpkin | Keep the platform-specific native pins. A Java runtime never substitutes for these executables. | A supported native version |
+| Pumpkin | Use the bundled pin, or the newest stable GitHub release for another game version, pinned by its `checksums.sha256`. | Game version only |
+| Bedrock | Keep the platform-specific native pin. A Java runtime never substitutes for this executable. | A supported native version |
 
 The target game needs a supported server layout and one of the shared Java images. A game without a server download, incompatible Java, unsupported installer packaging or missing checksum can still fail. QuMine supports the legacy Java release layouts starting at 1.8. The chart chooses the JVM for numbered releases and the agent checks the actual requirement. Use the [release table](helm.md#software-and-versions) to see the tested defaults.
 

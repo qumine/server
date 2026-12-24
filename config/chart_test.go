@@ -317,6 +317,16 @@ configs:
 	if err != nil || !bytes.Contains(native, []byte("00123")) || !bytes.Contains(native, []byte("bedrockPacks")) || !bytes.Contains(native, []byte(sum)) || bytes.Contains(native, []byte("jvm")) {
 		t.Fatalf("Bedrock config: %v %s", err, native)
 	}
+	// Only Pumpkin can look up a native release the chart doesn't bundle.
+	for _, c := range []struct {
+		opts, version     string
+		renders, resolves bool
+	}{{"software=Pumpkin", "26.3", true, true}, {"software=Pumpkin", "26.4", true, false}, {"software=Bedrock", "1.26.0.1", false, false}} {
+		out, err := render("--set", "eulaAccepted=true,"+c.opts, "--set-string", "version="+c.version)
+		if (err == nil) != c.renders || bytes.Contains(out, []byte(`\"resolve\":true`)) != c.resolves {
+			t.Errorf("%s %s: %v %s", c.opts, c.version, err, out)
+		}
+	}
 	// A portable lock deliberately chooses a non-default loader.
 	lock := "runtimeLock.installSHA256=" + strings.Repeat("b", 64)
 	pins := []string{"--set-string", "runtimeLock.runtime.type=Fabric", "--set-string", "runtimeLock.runtime.version=1.21.1", "--set-string", "runtimeLock.runtime.loaderVersion=0.18.2", "--set", "runtimeLock.runtime.dataVersion=3955", "--set-string", lock}

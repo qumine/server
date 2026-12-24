@@ -186,11 +186,11 @@ func Validate(cfg *runtimev1.Config) error {
 	if sw.BuildSHA256 != "" && (sw.Type != runtimev1.SoftwarePurpur || sw.Build == "" || !checksumRegex.MatchString("sha256:"+sw.BuildSHA256)) {
 		errs = append(errs, errors.New("server.software.buildSHA256 needs a Purpur build and its 64 lowercase hex digits"))
 	}
-	if cfg.Runtime.Resolve && sw.Type.Native() {
-		errs = append(errs, errors.New("upstream resolution requires a Java distribution"))
+	if cfg.Runtime.Resolve && sw.Type == runtimev1.SoftwareBedrock {
+		errs = append(errs, errors.New("Bedrock has no upstream resolution: use a bundled version"))
 	}
-	if sum := cfg.Runtime.InstallSHA256; sum != "" && (cfg.Runtime.Resolve || sw.Type.Native() || !checksumRegex.MatchString("sha256:"+sum) || cfg.Runtime.DataVersion <= 0 || sw.Type.ModLoader() != (cfg.Runtime.LoaderVersion != "") || sw.Type.PaperLike() != (cfg.Runtime.Build != "")) {
-		errs = append(errs, errors.New("runtime.installSHA256 needs a complete, concrete Java runtime pin and data version"))
+	if sum := cfg.Runtime.InstallSHA256; sum != "" && (cfg.Runtime.Resolve || sw.Type == runtimev1.SoftwareBedrock || !checksumRegex.MatchString("sha256:"+sum) || sw.Type.Native() != (cfg.Runtime.DataVersion == 0) || cfg.Runtime.DataVersion < 0 || sw.Type.ModLoader() != (cfg.Runtime.LoaderVersion != "") || (sw.Type.PaperLike() || sw.Type.Native()) != (cfg.Runtime.Build != "")) {
+		errs = append(errs, errors.New("runtime.installSHA256 needs a complete, concrete runtime pin, with a data version on Java"))
 	}
 	if s.Game.MaxPlayers < 1 {
 		errs = append(errs, fmt.Errorf("server.game.maxPlayers %d is not positive", s.Game.MaxPlayers))

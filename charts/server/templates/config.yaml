@@ -87,7 +87,7 @@
 {{- if or (and .Values.loaderVersion (ne (toString .Values.loaderVersion) (toString $lock.runtime.loaderVersion))) (and .Values.build (ne (toString .Values.build) (toString $lock.runtime.build))) }}{{ fail "An explicit pin conflicts with runtimeLock" }}{{ end }}
 {{- $runtime = pick $lock.runtime "type" "version" "dataVersion" "loaderVersion" "build" }}
 {{- $_ := set $runtime "installSHA256" $lock.installSHA256 }}
-{{- else if and (not $native) (or (not $pin) .Values.modpack .Values.loaderVersion .Values.build) }}
+{{- else if and (ne .Values.software "Bedrock") (or (not $pin) .Values.modpack .Values.loaderVersion .Values.build) }}
 {{- $_ := set $runtime "resolve" true }}
 {{- end }}
 {{- $pack := .Values.modpack }}

@@ -7,7 +7,7 @@
 {{- $pin := index (.Files.Get "versions.json" | fromJson) (printf "%s:%s" (lower $sw) $game) }}
 {{- if not (regexMatch "^[0-9A-Za-z][0-9A-Za-z._+-]{0,63}$" $game) }}{{ fail "Use an exact game version" }}{{ end }}
 {{- if has $sw (list "Bedrock" "Pumpkin") -}}
-  {{- if and (not $pin) (not .Values.image.tag) }}{{ fail "This native version requires a verified platform pin" }}{{ end -}}
+  {{- if and (ne $sw "Pumpkin") (not $pin) (not .Values.image.tag) }}{{ fail "This native version requires a verified platform pin" }}{{ end -}}
   native
 {{- else if $pin -}}
   {{- printf "java%d" (int $pin.javaMajor) -}}

@@ -95,7 +95,7 @@ func inputs(filename string) ([]input, error) {
 
 func (cat *catalogFile) candidate(cfg *runtimev1.Config) error {
 	sw := cfg.Server.Software
-	rt := runtimev1.Runtime{Type: sw.Type, Version: sw.Version, Resolve: !sw.Type.Native()}
+	rt := runtimev1.Runtime{Type: sw.Type, Version: sw.Version, Resolve: sw.Type != runtimev1.SoftwareBedrock}
 	if cat == nil {
 		cfg.Runtime = rt
 		return nil
@@ -103,13 +103,13 @@ func (cat *catalogFile) candidate(cfg *runtimev1.Config) error {
 	if !runtimev1.ValidPin(sw.Version) {
 		return errors.New("select an exact game version")
 	}
-	family := false
+	family, native := false, ""
 	for _, e := range cat.Spec.Images {
 		if e.Type != string(sw.Type) {
 			continue
 		}
 		if !e.Deprecated {
-			family = true
+			family, native = true, e.Image
 		}
 		if e.Version != sw.Version {
 			continue
@@ -127,6 +127,10 @@ func (cat *catalogFile) candidate(cfg *runtimev1.Config) error {
 				break
 			}
 		}
+	}
+	// Every Pumpkin release runs in the one native image.
+	if sw.Type == runtimev1.SoftwarePumpkin && rt.Image == "" && len(cat.Spec.JavaRuntimes) > 0 {
+		rt.Image, rt.Resolve = native, native != ""
 	}
 	if rt.Image == "" {
 		return fmt.Errorf("catalog has no eligible image for %s %s", sw.Type, sw.Version)

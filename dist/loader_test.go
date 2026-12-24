@@ -218,8 +218,8 @@ func TestCompareVersions(t *testing.T) {
 		{"26.4.0.33-beta", "26.4.0.32", 1},
 		{"21.1", "21.1.0", 0},
 	} {
-		if got := compareVersions(tc.x, tc.y); got != tc.want {
-			t.Errorf("compareVersions(%q, %q) = %d, want %d", tc.x, tc.y, got, tc.want)
+		if got := CompareVersions(tc.x, tc.y); got != tc.want {
+			t.Errorf("CompareVersions(%q, %q) = %d, want %d", tc.x, tc.y, got, tc.want)
 		}
 	}
 }
