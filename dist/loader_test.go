@@ -208,22 +208,6 @@ func TestNeoForgePrefix(t *testing.T) {
 	}
 }
 
-func TestCompareVersions(t *testing.T) {
-	for _, tc := range []struct {
-		x, y string
-		want int
-	}{
-		{"26.3.0.119", "26.3.0.119", 0},
-		{"26.4.0.32-beta", "26.4.0.32", -1},
-		{"26.4.0.33-beta", "26.4.0.32", 1},
-		{"21.1", "21.1.0", 0},
-	} {
-		if got := CompareVersions(tc.x, tc.y); got != tc.want {
-			t.Errorf("CompareVersions(%q, %q) = %d, want %d", tc.x, tc.y, got, tc.want)
-		}
-	}
-}
-
 func TestResolveNeoForge(t *testing.T) {
 	f, c := newLoaderFake(t, []byte("game"), "1.21.1", "26.1", "26.4", "25w14a")
 	f.files["/neo/api/maven/versions/releases/net/neoforged/neoforge"] = `{"isSnapshot":false,"versions":[

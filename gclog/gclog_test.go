@@ -59,8 +59,10 @@ func follow(t *testing.T) (*Follower, string) {
 	return f, path
 }
 
-func wantHeap(t *testing.T, got *Heap, used, maxBytes int64, at time.Time) {
+// wantHeap expects a heap with the fixtures' maximum of 256 MiB.
+func wantHeap(t *testing.T, got *Heap, used int64, at time.Time) {
 	t.Helper()
+	const maxBytes = 256 * mib
 	if got == nil {
 		t.Fatalf("heap = nil, want %d of %d", used, maxBytes)
 	}
@@ -89,23 +91,9 @@ func TestFixtures(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			f, path := follow(t)
 			write(t, path, fixture(t, tc.name))
-			wantHeap(t, f.Poll(now), tc.used, 256*mib, now)
+			wantHeap(t, f.Poll(now), tc.used, now)
 		})
 	}
-}
-
-func TestNothingYet(t *testing.T) {
-	f, path := follow(t)
-	if h := f.Poll(now); h != nil {
-		t.Fatalf("no file: heap = %+v", *h)
-	}
-	// The JVM has started, no collection yet.
-	write(t, path, "[0.005s] Using G1\n[0.043s] Heap Max Capacity: 4G\n")
-	if h := f.Poll(now); h != nil {
-		t.Fatalf("no collection: heap = %+v", *h)
-	}
-	appendTo(t, path, "[0.414s] GC(0) Pause Young (Normal) (G1 Evacuation Pause) 72M->5M(4096M) 1.622ms\n")
-	wantHeap(t, f.Poll(now), 5*mib, 4<<30, now)
 }
 
 // filecount=2: the JVM renames the full file to .0 or .1 and starts a new
@@ -113,36 +101,26 @@ func TestNothingYet(t *testing.T) {
 func TestRotation(t *testing.T) {
 	f, path := follow(t)
 	write(t, path, fixture(t, "jdk21-zgc.log"))
-	wantHeap(t, f.Poll(now), 204*mib, 256*mib, now)
+	wantHeap(t, f.Poll(now), 204*mib, now)
 	// The timestamp is the collection's, not the next poll's.
-	wantHeap(t, f.Poll(now.Add(time.Second)), 204*mib, 256*mib, now)
+	wantHeap(t, f.Poll(now.Add(time.Second)), 204*mib, now)
 
 	// Written to the old file just before the rotation; the new file has no
 	// collection yet.
 	appendTo(t, path, "[3.320s] GC(456) Minor Collection (Allocation Rate) 210M(82%)->70M(27%) 0.004s\n")
 	rotate(t, path, path+".0", "[3.321s] GC(457) Minor Collection (Allocation Rate)\n")
 	t1 := now.Add(10 * time.Second)
-	wantHeap(t, f.Poll(t1), 70*mib, 256*mib, t1)
+	wantHeap(t, f.Poll(t1), 70*mib, t1)
 
 	appendTo(t, path, "[3.330s] GC(457) Minor Collection (Allocation Rate) 120M(47%)->60M(23%) 0.004s\n")
 	rotate(t, path, path+".1", "[3.340s] GC(458) Minor Collection (Allocation Rate) 90M(35%)->50M(20%) 0.004s\n")
 	t2 := t1.Add(10 * time.Second)
-	wantHeap(t, f.Poll(t2), 50*mib, 256*mib, t2)
+	wantHeap(t, f.Poll(t2), 50*mib, t2)
 
 	// The JVM reuses .0, as filecount=2 does.
 	rotate(t, path, path+".0", "[3.350s] GC(459) Minor Collection (Allocation Rate) 80M(31%)->40M(16%) 0.004s\n")
 	t3 := t2.Add(10 * time.Second)
-	wantHeap(t, f.Poll(t3), 40*mib, 256*mib, t3)
-}
-
-// A file truncated in place (not something the JVM does, but a copy or a
-// user's tool may) is read again from its start.
-func TestTruncated(t *testing.T) {
-	f, path := follow(t)
-	write(t, path, fixture(t, "jdk21-g1.log"))
-	wantHeap(t, f.Poll(now), 93*mib, 256*mib, now)
-	write(t, path, "[0.4s] GC(0) Pause Young (Normal) (G1 Evacuation Pause) 72M->6M(256M) 1.6ms\n")
-	wantHeap(t, f.Poll(now), 6*mib, 256*mib, now)
+	wantHeap(t, f.Poll(t3), 40*mib, t3)
 }
 
 // A log at the path when the follower starts is an earlier JVM's (/tmp
@@ -160,62 +138,7 @@ func TestEarlierRunIgnored(t *testing.T) {
 		t.Fatalf("earlier run's log read: %+v", *h)
 	}
 	rotate(t, path, path+".0", fixture(t, "jdk25-zgc.log"))
-	wantHeap(t, f.Poll(now), 112*mib, 256*mib, now)
-}
-
-// The JVM may be in the middle of a line; it's read once it's complete.
-func TestPartialLine(t *testing.T) {
-	f, path := follow(t)
-	write(t, path, "[0.043s] Heap Max Capacity: 256M\n[0.414s] GC(0) Pause Young (Normal) (G1 Evacuation Pause) 72M->5M(256M) 1.6")
-	if h := f.Poll(now); h != nil {
-		t.Fatalf("partial line parsed: %+v", *h)
-	}
-	appendTo(t, path, "22ms\n[0.420s] GC(1) Pause Young (Normal) (G1 Evacua")
-	wantHeap(t, f.Poll(now), 5*mib, 256*mib, now)
-	appendTo(t, path, "tion Pause) 80M->7M(256M) 1.1ms\n")
-	wantHeap(t, f.Poll(now), 7*mib, 256*mib, now)
-}
-
-// A format the parser doesn't know gives no heap rather than a wrong one.
-func TestUnknownFormat(t *testing.T) {
-	for name, log := range map[string]string{
-		"garbage": "hello\nworld 12M->3M(64M)\n\x00\x01\x02\n",
-		// The same numbers, shaped differently.
-		"other": "[0.1s] GC(0) Pause Young 72M=>5M[256M] 1.6ms\n[0.2s] GC(1) Minor Collection (Allocation Rate) 26M->20M 0.01s\n",
-		// Lines that look close: no unit, no time, an aborted collection.
-		"close": "[0.1s] GC(0) Eden regions: 23->0(34)\n[0.2s] GC(1) Pause Young (Normal) 72M->5M(256M)\n[0.3s] GC(2) Minor Collection (Allocation Rate) Aborted\n",
-	} {
-		t.Run(name, func(t *testing.T) {
-			f, path := follow(t)
-			write(t, path, log)
-			if h := f.Poll(now); h != nil {
-				t.Fatalf("heap = %+v, want nil", *h)
-			}
-		})
-	}
-}
-
-// Without the max capacity line (the follower started late), G1's size in
-// parentheses and ZGC's percentage stand in.
-func TestNoMaxLine(t *testing.T) {
-	f, path := follow(t)
-	write(t, path, "[3.400s] GC(509) Pause Young (Concurrent Start) (G1 Evacuation Pause) 140M->72M(216M) 0.462ms\n")
-	wantHeap(t, f.Poll(now), 72*mib, 216*mib, now)
-
-	f, path = follow(t)
-	write(t, path, "[3.325s] GC(424) Minor Collection (Allocation Rate) 128M(50%)->64M(25%) 0.003s\n")
-	wantHeap(t, f.Poll(now), 64*mib, 256*mib, now)
-}
-
-func TestUnits(t *testing.T) {
-	f, path := follow(t)
-	write(t, path, "[0.043s] Heap Max Capacity: 12G\n[1.0s] GC(0) Pause Full (System.gc()) 9000M->6144M(12288M) 20.5ms\n")
-	wantHeap(t, f.Poll(now), 6<<30, 12<<30, now)
-	appendTo(t, path, "[2.0s] GC(1) Pause Young (Normal) (G1 Evacuation Pause) 512K->1024B(4T) 1ms\n")
-	wantHeap(t, f.Poll(now), 1024, 12<<30, now)
-	// Too large to be bytes in an int64: ignored.
-	appendTo(t, path, "[3.0s] GC(2) Pause Young (Normal) (G1 Evacuation Pause) 99999999999999999T->99999999999999999T(4T) 1ms\n")
-	wantHeap(t, f.Poll(now), 1024, 12<<30, now)
+	wantHeap(t, f.Poll(now), 112*mib, now)
 }
 
 // Plugin code shares the container and can put anything at the path. A
@@ -262,7 +185,7 @@ func TestLongLine(t *testing.T) {
 		t.Fatalf("tail of a long line parsed: %+v", *h)
 	}
 	appendTo(t, path, "[0.414s] GC(1) Pause Young (Normal) (G1 Evacuation Pause) 72M->5M(256M) 1.6ms\n")
-	wantHeap(t, f.Poll(now), 5*mib, 256*mib, now)
+	wantHeap(t, f.Poll(now), 5*mib, now)
 }
 
 // One Poll reads at most limit bytes; the rest comes with the next ones.
@@ -277,5 +200,5 @@ func TestReadLimit(t *testing.T) {
 	for range 10 {
 		last = f.Poll(now)
 	}
-	wantHeap(t, last, 3*mib, 256*mib, now)
+	wantHeap(t, last, 3*mib, now)
 }

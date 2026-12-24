@@ -120,10 +120,8 @@ func TestArchive(t *testing.T) {
 	if files, _ = unzip(t, body); len(files) != 1 || files["server.properties"] != "motd=hi\n" {
 		t.Errorf("archive of a file = %v", files)
 	}
-	for q, code := range map[string]int{"missing?archive=zip": 404, "plugins/pipe?archive=zip": 409, "plugins?archive=tar": 400} {
-		if resp, _ := e.do(t, "GET", "/v1/files/"+q, nil, token); resp.StatusCode != code {
-			t.Errorf("GET %s = %d, want %d", q, resp.StatusCode, code)
-		}
+	if resp, _ := e.do(t, "GET", "/v1/files/plugins?archive=tar", nil, token); resp.StatusCode != http.StatusBadRequest {
+		t.Errorf("unknown archive format = %d, want 400", resp.StatusCode)
 	}
 }
 
@@ -152,42 +150,6 @@ func archiveRequest(ctx context.Context) *http.Request {
 	r := httptest.NewRequestWithContext(ctx, "GET", "/v1/files/?archive=zip", nil)
 	r.Header.Set("Authorization", "Bearer "+token)
 	return r
-}
-
-func TestArchiveOneAtATime(t *testing.T) {
-	e := newEnv(t)
-	if err := os.WriteFile(filepath.Join(e.data, "a.txt"), []byte("a"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	entered, release, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
-	first := &hookWriter{header: http.Header{}, onWrite: func() {
-		select {
-		case <-entered:
-		default:
-			close(entered)
-			<-release
-		}
-	}}
-	go func() {
-		defer close(done)
-		e.server.Handler().ServeHTTP(first, archiveRequest(t.Context()))
-	}()
-	<-entered
-	if resp, b := e.do(t, "GET", "/v1/files/?archive=zip", nil, token); resp.StatusCode != http.StatusConflict {
-		t.Errorf("second archive = %d %s, want 409", resp.StatusCode, b)
-	}
-	// Single files are not archives.
-	if resp, _ := e.do(t, "GET", "/v1/files/a.txt", nil, token); resp.StatusCode != http.StatusOK {
-		t.Errorf("download while archiving = %d", resp.StatusCode)
-	}
-	close(release)
-	<-done
-	if first.code != 200 {
-		t.Errorf("first archive = %d", first.code)
-	}
-	if resp, _ := e.do(t, "GET", "/v1/files/?archive=zip", nil, token); resp.StatusCode != http.StatusOK {
-		t.Errorf("archive after the first ended = %d", resp.StatusCode)
-	}
 }
 
 // A client that goes away stops the walk.

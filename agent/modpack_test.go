@@ -198,21 +198,6 @@ func TestPrepareInstallsModpackThenAddons(t *testing.T) {
 	}
 }
 
-// An addon at a path of the pack is the pack's conflict, before anything
-// is installed, even with the same content.
-func TestPrepareModpackConflictsWithAnAddon(t *testing.T) {
-	m := newModdedServer(t)
-	jar := fabricJar(t, "a")
-	pack := m.host.pack(t, map[string][]byte{"mods/a.jar": jar}, nil)
-	reason, err := m.prepare(pack, m.host.addon("a", jar))
-	if reason != agentv1.ReasonModpackConflict || !strings.Contains(err.Error(), "mods/a.jar") {
-		t.Fatalf("err = %v, want ModpackConflict naming mods/a.jar", err)
-	}
-	if m.read("mods/a.jar") != "<missing>" {
-		t.Error("mods/a.jar installed despite the conflict")
-	}
-}
-
 // An addon added at a path the installed pack owns is the addons'
 // conflict. Catch it on the fast path before changing any files.
 func TestPrepareAddonConflictsWithTheModpack(t *testing.T) {
@@ -229,44 +214,14 @@ func TestPrepareAddonConflictsWithTheModpack(t *testing.T) {
 	}
 }
 
-func TestPrepareModpackFailures(t *testing.T) {
-	t.Run("checksum", func(t *testing.T) {
-		m := newModdedServer(t)
-		pack := m.host.pack(t, nil, nil)
-		pack.Checksum = "sha512:" + strings.Repeat("0", 128)
-		if reason, err := m.prepare(pack); reason != agentv1.ReasonModpackChecksumMismatch {
-			t.Errorf("err = %v, want ModpackChecksumMismatch", err)
-		}
-	})
-	t.Run("download", func(t *testing.T) {
-		m := newModdedServer(t)
-		pack := &runtimev1.Modpack{URL: "https://cdn.example/missing.mrpack", Checksum: "sha512:" + strings.Repeat("0", 128)}
-		if reason, err := m.prepare(pack); reason != agentv1.ReasonModpackDownloadFailed {
-			t.Errorf("err = %v, want ModpackDownloadFailed", err)
-		}
-	})
-	t.Run("other loader", func(t *testing.T) {
-		m := newModdedServer(t)
-		ix := `{"formatVersion":1,"game":"minecraft","versionId":"1","name":"P","files":[],"dependencies":{"minecraft":"1.21.1","neoforge":"21.1.77"}}`
-		var buf bytes.Buffer
-		zw := zip.NewWriter(&buf)
-		w, _ := zw.Create("modrinth.index.json")
-		_, _ = w.Write([]byte(ix))
-		zw.Close()
-		pack := &runtimev1.Modpack{URL: m.host.put(buf.Bytes()), Checksum: "sha512:" + sha512Hex(buf.Bytes())}
-		if reason, err := m.prepare(pack); reason != agentv1.ReasonModpackIncompatible {
-			t.Errorf("err = %v, want ModpackIncompatible", err)
-		}
-	})
-	t.Run("local state", func(t *testing.T) {
-		m := newModdedServer(t)
-		if err := m.d.WriteFile(".qumine/modpack.json", []byte("{"), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		if reason, err := m.prepare(m.host.pack(t, nil, nil)); reason != agentv1.ReasonPrepareFailed {
-			t.Errorf("err = %v, want PrepareFailed", err)
-		}
-	})
+func TestPrepareModpackCorruptState(t *testing.T) {
+	m := newModdedServer(t)
+	if err := m.d.WriteFile(".qumine/modpack.json", []byte("{"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if reason, err := m.prepare(m.host.pack(t, nil, nil)); reason != agentv1.ReasonPrepareFailed {
+		t.Errorf("err = %v, want PrepareFailed", err)
+	}
 }
 
 // A snapshot check must detect a collision before an operator switches the

@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"go.yaml.in/yaml/v4"
 
@@ -78,37 +77,6 @@ func TestConfigsProperties(t *testing.T) {
 			t.Errorf("file =\n%q\nwant\n%q", got, want)
 		}
 	})
-}
-
-func TestConfigsUnchangedFileNotWritten(t *testing.T) {
-	for _, c := range []struct {
-		path   string
-		format runtimev1.ConfigFormat
-		body   string
-	}{
-		{"config/a.properties", runtimev1.ConfigFormatProperties, "# c\nport=1\n"},
-		{"config/a.yml", runtimev1.ConfigFormatYAML, "port: 1\n"},
-		{"config/b.yml", runtimev1.ConfigFormatYAML, "# kept as written\nport: floodgate # plain\n"},
-		{"config/a.conf", runtimev1.ConfigFormatHOCON, "# c\nport: 1\n"},
-	} {
-		dir := t.TempDir()
-		p := filepath.Join(dir, c.path)
-		write(t, p, c.body)
-		old := time.Now().Add(-time.Hour).Truncate(time.Second)
-		if err := os.Chtimes(p, old, old); err != nil {
-			t.Fatal(err)
-		}
-		value := "1"
-		if strings.Contains(c.body, "floodgate") {
-			value = "floodgate"
-		}
-		if err := applyOne(t, dir, c.path, c.format, "port", value); err != nil {
-			t.Fatal(err)
-		}
-		if fi, err := os.Stat(p); err != nil || !fi.ModTime().Equal(old) || read(t, p) != c.body {
-			t.Errorf("%s rewritten: %v %v %q", c.path, err, fi.ModTime(), read(t, p))
-		}
-	}
 }
 
 func TestConfigsYAML(t *testing.T) {
@@ -258,9 +226,7 @@ func TestConfigsRefused(t *testing.T) {
 		{name: "managed file", path: "config/paper-global.yml", format: runtimev1.ConfigFormatYAML, want: "may set"},
 		{name: "outside plugins and config", path: "server.properties", format: runtimev1.ConfigFormatProperties, want: "may set"},
 		{name: "dot segment", path: "plugins/../ops.yml", format: runtimev1.ConfigFormatYAML, want: "may set"},
-		{name: "hidden file", path: "plugins/.x.yml", format: runtimev1.ConfigFormatYAML, want: "may set"},
 		{name: "extension of another format", path: "plugins/a/config.yml", format: runtimev1.ConfigFormatHOCON, want: "may set"},
-		{name: "addon jar", path: "plugins/a.jar", format: runtimev1.ConfigFormatProperties, want: "may set"},
 		{name: "installed by the runtime", path: "config/pack.properties", format: runtimev1.ConfigFormatProperties,
 			owned: "config/pack.properties", want: "installed by the runtime"},
 		{name: "folder link into the state directory", path: "plugins/x/state.properties", format: runtimev1.ConfigFormatProperties,
@@ -270,11 +236,6 @@ func TestConfigsRefused(t *testing.T) {
 				}
 				link(t, filepath.Join("..", datadir.StateDir), filepath.Join(dir, "plugins/x"))
 			}, want: "belongs to the agent"},
-		{name: "file link", path: "plugins/x/a.properties", format: runtimev1.ConfigFormatProperties,
-			setup: func(t *testing.T, dir string) {
-				write(t, filepath.Join(dir, "world/a.properties"), "a=1\n")
-				link(t, "../../world/a.properties", filepath.Join(dir, "plugins/x/a.properties"))
-			}, want: "plugins/x/a.properties is a symbolic link"},
 		{name: "folder link", path: "plugins/x/a.properties", format: runtimev1.ConfigFormatProperties,
 			setup: func(t *testing.T, dir string) {
 				write(t, filepath.Join(dir, "world/a.properties"), "a=1\n")

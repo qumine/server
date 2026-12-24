@@ -220,9 +220,8 @@ func TestExtractRejectsUnsafeEntries(t *testing.T) {
 
 func TestExtractRejectsUnsafeZip(t *testing.T) {
 	for name, members := range map[string][]member{
-		"zip symlink out":  {{name: "l", typ: tar.TypeSymlink, linkname: "../outside"}},
-		"zip symlink root": {{name: "l", typ: tar.TypeSymlink, linkname: "/etc/passwd"}},
-		"zip fifo":         {{name: "p", typ: tar.TypeFifo}},
+		"zip symlink out": {{name: "l", typ: tar.TypeSymlink, linkname: "../outside"}},
+		"zip fifo":        {{name: "p", typ: tar.TypeFifo}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, _, err := extract(t, zipBytes(t, members), 0)

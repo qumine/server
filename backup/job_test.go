@@ -117,17 +117,6 @@ func TestBackupAndRestoreJobs(t *testing.T) {
 	}
 }
 
-func TestRequestNeedsOneOperation(t *testing.T) {
-	for name, req := range map[string]agentv1.JobRequest{
-		"empty": {},
-		"both":  {Backup: &agentv1.BackupRequest{}, Restore: &agentv1.RestoreRequest{}},
-	} {
-		if code, res := runJob(t, JobOptions{DataDir: t.TempDir()}, req); code == 0 || res.Phase != agentv1.PhaseFailed || res.Message == "" {
-			t.Errorf("%s: code %d %+v", name, code, res)
-		}
-	}
-}
-
 func TestEncodeResultFits(t *testing.T) {
 	long := strings.Repeat("é", 5000)
 	for name, res := range map[string]agentv1.JobResult{

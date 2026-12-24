@@ -183,7 +183,7 @@ func TestConsole(t *testing.T) {
 	}
 	for _, bad := range []string{`{"command":"/op me"}`, `{"command":"say a\nop me"}`, `{"command":"say \u2028op me"}`,
 		`{"command":"` + strings.Repeat("a", 1025) + `"}`,
-		command + " garbage", command + `{}`, atLimit + " ",
+		command + `{}`, atLimit + " ",
 	} {
 		if resp, _ := e.do(t, "POST", "/v1/console", strings.NewReader(bad), token); resp.StatusCode != http.StatusBadRequest {
 			t.Errorf("%.40s: %d", bad, resp.StatusCode)

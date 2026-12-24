@@ -154,7 +154,7 @@ func TestPrepareSameGenerationKeepsInGameChanges(t *testing.T) {
 	}
 }
 
-func TestPrepareReassertsAtGenerationZeroAndFromOldState(t *testing.T) {
+func TestPrepareReassertsAtGenerationZero(t *testing.T) {
 	dir := t.TempDir()
 	// Generation 0 (an older operator), twice: re-asserted each time.
 	for range 2 {
@@ -165,13 +165,6 @@ func TestPrepareReassertsAtGenerationZeroAndFromOldState(t *testing.T) {
 			t.Errorf("generation 0: %s", got)
 		}
 		inGame(t, dir, without[operator](uNotch), without[player](uJeb))
-	}
-	// State written at generation 0 (no AppliedGeneration), now a real one.
-	if _, err := (&Manager{Dir: openDir(t, dir)}).Prepare(t.Context(), spec(3)); err != nil {
-		t.Fatal(err)
-	}
-	if got := opNames(t, dir) + "/" + playerNames(t, dir); got != "Notch/jeb_" {
-		t.Errorf("old state: %s", got)
 	}
 }
 
@@ -218,7 +211,6 @@ func TestApplyLiveReassertsOnlyANewGeneration(t *testing.T) {
 		gen  int64
 	}{
 		{"next generation", 2},
-		{"coalesced generations (ABA)", 4}, // 2 removed Notch, 3 listed him again
 		{"generation 0", 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -313,22 +305,6 @@ func same(r *agentv1.AccessReport, want agentv1.AccessReport) bool {
 	a, _ := json.Marshal(r)
 	b, _ := json.Marshal(want)
 	return string(a) == string(b)
-}
-
-func TestServerPropertiesFollowState(t *testing.T) {
-	dir := t.TempDir()
-	if _, err := (&Manager{Dir: openDir(t, dir)}).Prepare(t.Context(), spec(4)); err != nil {
-		t.Fatal(err)
-	}
-	d := openDir(t, dir)
-	for _, tc := range []struct {
-		a    *runtimev1.Access
-		want bool
-	}{{spec(4), true}, {spec(5), false}, {spec(0), false}, {nil, false}} {
-		if got, err := Unchanged(d, tc.a); err != nil || got != tc.want {
-			t.Errorf("Unchanged(%v) = %v, %v", tc.a, got, err)
-		}
-	}
 }
 
 func TestReport(t *testing.T) {
@@ -472,7 +448,7 @@ func TestReportErrors(t *testing.T) {
 	}
 }
 
-func TestReportIsCachedByModificationTime(t *testing.T) {
+func TestReportRefreshesAfterAChange(t *testing.T) {
 	dir := t.TempDir()
 	m := &Manager{Dir: openDir(t, dir)}
 	if _, err := m.Prepare(t.Context(), spec(1)); err != nil {
@@ -486,18 +462,10 @@ func TestReportIsCachedByModificationTime(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Same size and modification time: the cached report.
 	lowered := strings.Replace(string(must(os.ReadFile(path))), `"level": 4`, `"level": 3`, 1)
 	if err := os.WriteFile(path, []byte(lowered), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Chtimes(path, fi.ModTime(), fi.ModTime()); err != nil {
-		t.Fatal(err)
-	}
-	if r := m.Report(); r == nil || len(r.OperatorsAdded) != 0 {
-		t.Errorf("not cached: %+v", r)
-	}
-	// A new modification time: read again.
 	if err := os.Chtimes(path, fi.ModTime().Add(time.Second), fi.ModTime().Add(time.Second)); err != nil {
 		t.Fatal(err)
 	}

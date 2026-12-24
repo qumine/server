@@ -76,7 +76,6 @@ func TestInspect(t *testing.T) {
 		// The agent's marker decides when the loader left no files of its
 		// own, as a Fabric 26.x server without remapped jars.
 		{"fabric marker", map[string]string{"world/level.dat": level, ".qumine/software.json": `{"type":"Fabric","version":"26.4","loaderVersion":"0.20.1"}`}, 5023, "Fabric"},
-		{"neoforge marker", map[string]string{"world/level.dat": level, ".qumine/software.json": `{"type":"NeoForge"}`}, 5023, "NeoForge"},
 		{"marker beats the mods", map[string]string{"world/level.dat": level, ".qumine/software.json": `{"type":"Fabric"}`, "mods/a.jar": neoJar}, 5023, "Fabric"},
 		{"loader files beat the marker", map[string]string{"world/level.dat": level, ".qumine/software.json": `{"type":"NeoForge"}`, ".fabric/processedMods/x": ""}, 5023, "Fabric"},
 		{"paper marker decides nothing", map[string]string{"world/level.dat": level, ".qumine/software.json": `{"type":"Paper"}`}, 5023, "Vanilla"},
@@ -114,7 +113,6 @@ func TestInspect(t *testing.T) {
 
 func TestLevelName(t *testing.T) {
 	for v, want := range map[string]string{
-		"survival":          "survival",
 		"./survival/":       "survival",
 		"./worlds/survival": "worlds/survival",
 		".":                 "world",

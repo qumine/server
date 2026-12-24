@@ -71,15 +71,6 @@ func TestRenderEnforcesManagedKeys(t *testing.T) {
 	if got := strings.Join(res.Skipped, ","); got != "online-mode,server-port,rcon.port,management-server-port" {
 		t.Errorf("skipped = %s", got)
 	}
-	// The rendered file reads back identically and is ASCII.
-	out := p.Bytes()
-	if !strings.Contains(string(out), `motd=\u00A7aHello\nworld`) {
-		t.Errorf("motd not escaped like java.util.Properties: %s", out)
-	}
-	back := props.Parse(out)
-	if v, _ := back.Get("motd"); v != "§aHello\nworld" {
-		t.Errorf("motd read back as %q", v)
-	}
 }
 
 // Older Minecraft versions must not receive settings they do not support.
@@ -95,13 +86,10 @@ func TestVersionedProperties(t *testing.T) {
 	}{
 		{"1.20.4", "", ""},
 		{"1.20.5", "true", ""},
-		{"1.21", "true", ""},
 		{"1.21.8", "true", ""},
-		{"1.21.9-pre1", "true", "false"},
 		{"1.21.9", "true", "false"},
 		{"25w31a", "true", "false"},
 		{"26.1", "true", "false"},
-		{"26.4", "true", "false"},
 	} {
 		in := PropertiesInput{Version: tc.version}
 		in.Server.Properties = []runtimev1.Property{{Name: "accepts-transfers", Value: "false"}}

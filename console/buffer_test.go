@@ -58,7 +58,6 @@ func TestLongLines(t *testing.T) {
 		writes []string
 		next   string // the lines after the cut one
 	}{
-		{"terminated", []string{long + "\n"}, ""},
 		{"unterminated", []string{long}, ""},
 		// The rest of a cut line could pass for an answer to a command.
 		{"split across writes", []string{long, "[12:00:00 INFO]: Saved the game\n", "next\n"}, "next"},

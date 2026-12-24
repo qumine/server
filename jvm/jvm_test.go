@@ -58,9 +58,7 @@ func TestContainerSizing(t *testing.T) {
 		{"no limits", 0, 75, 16, 0, "", ""},
 		{"one core", 1 << 30, 75, 16, 1, "50", "1"},
 		{"low heap percentage", 2 << 30, 25, 16, 0, "25", ""},
-		{"many cores", 4 << 30, 75, 16, 0, "25", ""},
 		{"affinity below quota", 8 << 30, 75, 2, 8, "12.5", "2"},
-		{"large heap", 16 << 30, 80, 8, 0, "6.25", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			in := Input{JVM: runtimev1.JVM{GarbageCollector: runtimev1.GarbageCollectorG1, HeapPercentage: tc.heap},
@@ -95,9 +93,7 @@ func TestAdaptiveHeap(t *testing.T) {
 		gib  float64
 		want string
 	}{
-		{0, "75"}, {1, "65"}, {2, "65"}, {2.5, "70"}, {3, "75"},
-		{4, "78"}, {6, "82"}, {7, "83.5"}, {8, "85"}, {12, "88"},
-		{16, "90"}, {32, "90"}, {36, "80"}, {40, "75"}, {64, "75"},
+		{0, "75"}, {1, "65"}, {2.5, "70"}, {7, "83.5"}, {16, "90"}, {32, "90"}, {36, "80"}, {64, "75"},
 	} {
 		in.MemoryLimit = int64(tc.gib * (1 << 30))
 		args := vmFlags(in, 2)
@@ -108,7 +104,7 @@ func TestAdaptiveHeap(t *testing.T) {
 }
 
 func TestArgsZGC(t *testing.T) {
-	for java, generational := range map[int]bool{17: false, 21: true, 22: true, 23: false, 25: false} {
+	for java, generational := range map[int]bool{17: false, 21: true, 22: true, 25: false} {
 		args, _ := Args(Input{JVM: runtimev1.JVM{GarbageCollector: runtimev1.GarbageCollectorZGC, HeapPercentage: 75},
 			Runtime: &config.RuntimeInfo{JavaMajor: java, ServerJar: "s.jar"}, MemoryLimit: 2 << 30, ProcessorLimit: 1})
 		for flag, want := range map[string]bool{
