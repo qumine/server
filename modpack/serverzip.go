@@ -277,24 +277,8 @@ func (p *Plan) readServerZip(ctx context.Context, r io.ReaderAt, size int64, own
 			return invalid(errors.New("server ZIP exceeds expanded size limits"))
 		}
 		expanded += f.UncompressedSize64
-		if strings.HasPrefix(name, "mods/") && strings.HasSuffix(strings.ToLower(name), ".jar") {
-			if len(p.files) >= mrpack.MaxFiles || f.UncompressedSize64 == 0 {
-				return invalid(errors.New("empty mod or too many mods in server ZIP"))
-			}
-			h := sha512.New()
-			if err := readEntry(ctx, f, h, buf); err != nil {
-				return invalid(err)
-			}
-			p.files = append(p.files, mrpack.File{Path: name, SHA512: hex.EncodeToString(h.Sum(nil)), Size: int64(f.UncompressedSize64)})
-			p.embedded[name] = f
-		} else {
-			if len(p.overrides) >= mrpack.MaxOverrides {
-				return invalid(errors.New("too many server ZIP overrides"))
-			}
-			if err := readEntry(ctx, f, io.Discard, buf); err != nil {
-				return invalid(err)
-			}
-			p.overrides = append(p.overrides, override{rel: name, f: f})
+		if err := p.addServerFile(ctx, f, name, buf); err != nil {
+			return invalid(err)
 		}
 	}
 	if len(p.files) == 0 {
@@ -308,6 +292,31 @@ func (p *Plan) readServerZip(ctx context.Context, r io.ReaderAt, size int64, own
 		}
 	}
 	p.ServerFiles, p.Overrides = len(p.files), len(p.overrides)
+	return nil
+}
+
+// addServerFile adds a mod JAR to the plan's files and anything else to its
+// overrides, reading it whole so a corrupt entry fails before installation.
+func (p *Plan) addServerFile(ctx context.Context, f *zip.File, name string, buf []byte) error {
+	if !strings.HasPrefix(name, "mods/") || !strings.HasSuffix(strings.ToLower(name), ".jar") {
+		if len(p.overrides) >= mrpack.MaxOverrides {
+			return errors.New("too many server ZIP overrides")
+		}
+		if err := readEntry(ctx, f, io.Discard, buf); err != nil {
+			return err
+		}
+		p.overrides = append(p.overrides, override{rel: name, f: f})
+		return nil
+	}
+	if len(p.files) >= mrpack.MaxFiles || f.UncompressedSize64 == 0 {
+		return errors.New("empty mod or too many mods in server ZIP")
+	}
+	h := sha512.New()
+	if err := readEntry(ctx, f, h, buf); err != nil {
+		return err
+	}
+	p.files = append(p.files, mrpack.File{Path: name, SHA512: hex.EncodeToString(h.Sum(nil)), Size: int64(f.UncompressedSize64)})
+	p.embedded[name] = f
 	return nil
 }
 
