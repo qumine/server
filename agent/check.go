@@ -100,6 +100,9 @@ func checkConfig(ctx context.Context, cfg *runtimev1.Config, ri *config.RuntimeI
 		if cfg.Runtime.InstallSHA256 != "" {
 			report.Source = "locked"
 		}
+		if r.ReleaseSHA256 != "" {
+			report.Source = "upstream"
+		}
 		if r.Runtime() != "native" && r.InstallSHA256 == "" {
 			report.Source = "upstream"
 			if prepare {

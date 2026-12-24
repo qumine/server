@@ -65,12 +65,12 @@ func (c *Client) resolveNeoForge(ctx context.Context, a *Artifact, pin string) e
 				continue
 			}
 			if preRelease(cand) {
-				if newestPre == "" || compareVersions(cand, newestPre) > 0 {
+				if newestPre == "" || CompareVersions(cand, newestPre) > 0 {
 					newestPre = cand
 				}
 				continue
 			}
-			if v == "" || compareVersions(cand, v) > 0 {
+			if v == "" || CompareVersions(cand, v) > 0 {
 				v = cand
 			}
 		}
@@ -94,11 +94,11 @@ func (c *Client) resolveNeoForge(ctx context.Context, a *Artifact, pin string) e
 	return nil
 }
 
-// compareVersions compares dotted numeric versions part by part, ignoring
+// CompareVersions compares dotted numeric versions part by part, ignoring
 // any "-" or "+" suffix; a missing part counts as 0. Versions equal by
 // number compare by their suffixes as strings, a release before any
 // pre-release of the same number.
-func compareVersions(x, y string) int {
+func CompareVersions(x, y string) int {
 	xn, xs := splitVersion(x)
 	yn, ys := splitVersion(y)
 	for i := range max(len(xn), len(yn)) {

@@ -65,6 +65,9 @@ func prepare(ctx context.Context, opts Options, cfg *runtimev1.Config, acc *runt
 	if err := world.CheckUpgrade(d.Path, srv.Software.Type, ri.DataVersion); err != nil {
 		return false, fail(agentv1.ReasonInvalidConfig, err)
 	}
+	if err := checkPumpkinWorld(d, ri); err != nil {
+		return false, fail(agentv1.ReasonInvalidConfig, err)
+	}
 	if opts.releases != nil {
 		var installed *config.RuntimeInfo
 		if !ri.Type.Native() && r.InstallSHA256 == "" {
@@ -209,6 +212,22 @@ func writeSoftwareMarker(d *datadir.Dir, srv runtimev1.ServerConfig, ri *config.
 		return err
 	}
 	return d.WriteFile(datadir.SoftwareMarker, append(data, '\n'), 0o644)
+}
+
+// checkPumpkinWorld refuses to open a world with an older game than last
+// ran it. Java worlds have a data version for that. Pumpkin's don't.
+func checkPumpkinWorld(d *datadir.Dir, ri *config.RuntimeInfo) error {
+	if ri.Type != runtimev1.SoftwarePumpkin || !setup.WorldExists(d.Path) {
+		return nil
+	}
+	var last softwareMarker
+	if err := d.LoadState("software.json", &last); err != nil {
+		return err
+	}
+	if last.Type == ri.Type && dist.CompareVersions(last.Version, ri.Version) > 0 {
+		return fmt.Errorf("Pumpkin %s last ran this world, and %s is older. Restore a matching backup before downgrading", last.Version, ri.Version)
+	}
+	return nil
 }
 
 const bootstrapState = "bootstrap.json"

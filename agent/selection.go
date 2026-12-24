@@ -116,7 +116,7 @@ func resolveRelease(ctx context.Context, c *dist.Client, rs dist.Releases, cfg *
 			r = dist.Release{Software: soft, Version: sw.Version, LoaderVersion: rt.LoaderVersion, Build: rt.Build, JavaMajor: sw.JavaMajor(), DataVersion: rt.DataVersion, InstallSHA256: rt.InstallSHA256}
 		}
 	case found:
-	case sw.Type.Native() || !rt.Resolve && rt.Image != "":
+	case sw.Type == runtimev1.SoftwareBedrock || !rt.Resolve && rt.Image != "":
 		return dist.Release{}, fmt.Errorf("no permitted pin for %s %s %s in this release", sw.Type, sw.Version, pin)
 	default:
 		// Preserve a concrete choice on standalone restarts. Read only
@@ -129,7 +129,7 @@ func resolveRelease(ctx context.Context, c *dist.Client, rs dist.Releases, cfg *
 			if last.Type == sw.Type && last.Version == sw.Version {
 				if sw.Type.ModLoader() {
 					pin = last.LoaderVersion
-				} else if sw.Type.PaperLike() {
+				} else if sw.Type.PaperLike() || sw.Type == runtimev1.SoftwarePumpkin {
 					pin = last.Build
 				}
 			}
@@ -142,7 +142,9 @@ func resolveRelease(ctx context.Context, c *dist.Client, rs dist.Releases, cfg *
 			}
 			return dist.Release{}, fmt.Errorf("resolving %s: %w", target, err)
 		}
-		r = dist.Release{Artifact: *a, DataVersion: rt.DataVersion}
+		// Pumpkin's release is pinned before anything is installed. A Java
+		// installation gets its digest from preparing it.
+		r = dist.Release{Artifact: *a, DataVersion: rt.DataVersion, InstallSHA256: a.ReleaseSHA256}
 	}
 	if rt.DataVersion != 0 && r.DataVersion != rt.DataVersion {
 		return dist.Release{}, fmt.Errorf("catalog data version %d does not match %s %s (%d)", rt.DataVersion, sw.Type, sw.Version, r.DataVersion)

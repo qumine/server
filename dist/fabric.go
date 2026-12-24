@@ -65,7 +65,7 @@ func (c *Client) resolveKnot(ctx context.Context, a *Artifact, pin string) error
 			if a.Software == Quilt {
 				stable = !preRelease(e.Loader.Version)
 			}
-			if stable && (loader == "" || compareVersions(e.Loader.Version, loader) > 0) {
+			if stable && (loader == "" || CompareVersions(e.Loader.Version, loader) > 0) {
 				loader = e.Loader.Version
 			}
 		}

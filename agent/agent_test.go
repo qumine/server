@@ -995,3 +995,28 @@ func TestServeNoServer(t *testing.T) {
 		t.Errorf("exit %d", code)
 	}
 }
+
+// Pumpkin worlds have no data version, so the marker of the last start is
+// what keeps an older game away from them.
+func TestPumpkinDowngrade(t *testing.T) {
+	d, err := datadir.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	check := func(version string) error {
+		return checkPumpkinWorld(d, &config.RuntimeInfo{Type: runtimev1.SoftwarePumpkin, Version: version})
+	}
+	if err := d.SaveState("software.json", softwareMarker{Type: runtimev1.SoftwarePumpkin, Version: "26.10"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := check("26.4"); err != nil {
+		t.Fatalf("without a world: %v", err)
+	}
+	if err := d.WriteFile("world/level.dat", []byte("level"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if check("26.4") == nil || check("26.10") != nil || check("26.11") != nil {
+		t.Fatalf("26.4: %v, 26.10: %v, 26.11: %v", check("26.4"), check("26.10"), check("26.11"))
+	}
+}
