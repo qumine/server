@@ -232,60 +232,68 @@ func (s *Server) logs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w = streamWriter{w, http.NewResponseController(w)}
-	if !follow {
-		bw := bufio.NewWriter(w)
-		for _, l := range s.Logs.Tail(tail) {
-			if _, err := bw.WriteString(l); err != nil {
-				return
-			}
-			if err := bw.WriteByte('\n'); err != nil {
-				return
-			}
-		}
-		_ = bw.Flush()
+	if follow {
+		// The client is gone when a write fails, so there is no one to tell.
+		_ = s.followLogs(r.Context(), w, tail)
 		return
 	}
+	bw := bufio.NewWriter(w)
+	for _, l := range s.Logs.Tail(tail) {
+		if _, err := bw.WriteString(l); err != nil {
+			return
+		}
+		if err := bw.WriteByte('\n'); err != nil {
+			return
+		}
+	}
+	_ = bw.Flush()
+}
+
+// followLogs writes the last lines and then new ones until the client leaves
+// or the server's output ends.
+func (s *Server) followLogs(ctx context.Context, w http.ResponseWriter, tail int) error {
 	lines, sub := s.Logs.Subscribe(tail, 4096)
 	defer sub.Close()
 	rc := http.NewResponseController(w)
 	w.WriteHeader(http.StatusOK)
 	for _, l := range lines {
 		if _, err := io.WriteString(w, l+"\n"); err != nil {
-			return
+			return err
 		}
 	}
-	if err := rc.Flush(); err != nil {
-		return
-	}
 	for {
+		// Everything queued was written: flush, then wait for more.
+		if err := rc.Flush(); err != nil {
+			return err
+		}
 		select {
-		case <-r.Context().Done():
-			return
+		case <-ctx.Done():
+			return nil
 		case l, ok := <-sub.C:
 			if !ok {
-				return
+				return nil
 			}
-			if _, err := io.WriteString(w, l+"\n"); err != nil {
-				return
+			if err := writeQueued(w, l, sub.C); err != nil {
+				return err
 			}
-			// Write whatever else is queued before flushing.
-			for more := true; more; {
-				select {
-				case l, ok := <-sub.C:
-					if !ok {
-						_ = rc.Flush()
-						return
-					}
-					if _, err := io.WriteString(w, l+"\n"); err != nil {
-						return
-					}
-				default:
-					more = false
-				}
+		}
+	}
+}
+
+// writeQueued writes line and whatever else is queued already.
+func writeQueued(w io.Writer, line string, queue <-chan string) error {
+	for {
+		if _, err := io.WriteString(w, line+"\n"); err != nil {
+			return err
+		}
+		select {
+		case next, ok := <-queue:
+			if !ok {
+				return nil
 			}
-			if err := rc.Flush(); err != nil {
-				return
-			}
+			line = next
+		default:
+			return nil
 		}
 	}
 }

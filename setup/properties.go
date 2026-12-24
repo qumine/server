@@ -95,28 +95,7 @@ func render(p *props.Properties, in PropertiesInput) PropertiesResult {
 	}
 
 	if !in.WorldExists && in.Server.Bootstrap != nil && in.Server.Bootstrap.NewWorld != nil {
-		nw := in.Server.Bootstrap.NewWorld
-		setOrDelete(p, "level-seed", nw.Seed)
-		levelType := nw.LevelType
-		if !atLeast(in.Version, 16, 0) {
-			switch levelType {
-			case "minecraft:flat":
-				levelType = "FLAT"
-			case "minecraft:normal":
-				levelType = "DEFAULT"
-			case "minecraft:amplified":
-				levelType = "AMPLIFIED"
-			case "minecraft:large_biomes":
-				levelType = "LARGEBIOMES"
-			}
-		}
-		setOrDelete(p, "level-type", levelType)
-		setOrDelete(p, "generator-settings", nw.GeneratorSettings)
-		if nw.GenerateStructures != nil {
-			p.Set("generate-structures", strconv.FormatBool(*nw.GenerateStructures))
-		} else {
-			p.Delete("generate-structures")
-		}
+		setNewWorld(p, in.Version, in.Server.Bootstrap.NewWorld)
 	}
 
 	p.Set("max-players", strconv.Itoa(int(g.MaxPlayers)))
@@ -148,6 +127,31 @@ func render(p *props.Properties, in PropertiesInput) PropertiesResult {
 	res.Managed = slices.Sorted(maps.Keys(managed))
 	res.Properties = p
 	return res
+}
+
+// setNewWorld sets what the game reads only when it generates a world.
+func setNewWorld(p *props.Properties, version string, nw *runtimev1.NewWorld) {
+	setOrDelete(p, "level-seed", nw.Seed)
+	levelType := nw.LevelType
+	if !atLeast(version, 16, 0) {
+		switch levelType {
+		case "minecraft:flat":
+			levelType = "FLAT"
+		case "minecraft:normal":
+			levelType = "DEFAULT"
+		case "minecraft:amplified":
+			levelType = "AMPLIFIED"
+		case "minecraft:large_biomes":
+			levelType = "LARGEBIOMES"
+		}
+	}
+	setOrDelete(p, "level-type", levelType)
+	setOrDelete(p, "generator-settings", nw.GeneratorSettings)
+	if nw.GenerateStructures != nil {
+		p.Set("generate-structures", strconv.FormatBool(*nw.GenerateStructures))
+	} else {
+		p.Delete("generate-structures")
+	}
 }
 
 func isOptionalTyped(k string) bool {

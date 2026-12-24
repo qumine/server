@@ -101,7 +101,7 @@ func (c *Console) Start(spec Spec) error {
 					_, _ = out.Write(data)
 					_, _ = c.logs.Write(data)
 				}
-				partial = err == bufio.ErrBufferFull
+				partial = errors.Is(err, bufio.ErrBufferFull)
 				if err != nil && !partial {
 					return
 				}

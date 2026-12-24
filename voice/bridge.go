@@ -122,6 +122,7 @@ func (b *Bridge) replace(next map[id]bool) {
 		}
 	}
 }
+
 func (b *Bridge) drop(k sessionKey, s *session) {
 	if b.flows[k] != s {
 		return
@@ -167,46 +168,9 @@ func (b *Bridge) serve(ctx context.Context, tcp net.Listener, udp *net.UDPConn) 
 	}()
 	b.wg.Go(func() {
 		defer cancel()
-		for {
-			conn, err := tcp.Accept()
-			if err != nil {
-				return
-			}
-			var token id
-			rand.Read(token[:])
-			peer := &subscriber{conn.RemoteAddr().(*net.TCPAddr).AddrPort().Addr().Unmap(), make(chan struct{}, 1)}
-			b.mu.Lock()
-			if len(b.clients) >= maxGateways {
-				b.mu.Unlock()
-				conn.Close()
-				continue
-			}
-			b.clients[token] = peer
-			b.mu.Unlock()
-			b.wg.Go(func() { b.publish(ctx, conn, token, peer) })
-		}
+		b.accept(ctx, tcp)
 	})
-	b.wg.Go(func() {
-		t := time.NewTicker(time.Second)
-		defer t.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case now := <-t.C:
-				b.mu.Lock()
-				if now.Sub(b.updated) > 10*time.Second && len(b.registered) > 0 {
-					b.replace(nil)
-				}
-				for k, s := range b.flows {
-					if now.Sub(s.last) > idle || (s.stats.FromPlugin == 0 && now.Sub(s.last) > 5*time.Second) {
-						b.drop(k, s)
-					}
-				}
-				b.mu.Unlock()
-			}
-		}
-	})
+	b.wg.Go(func() { b.expire(ctx) })
 	var buf [32 + maxPacket + 1]byte
 	for {
 		n, from, err := udp.ReadFromUDPAddrPort(buf[:])
@@ -220,6 +184,51 @@ func (b *Bridge) serve(ctx context.Context, tcp net.Listener, udp *net.UDPConn) 
 			continue
 		}
 		b.forward(udp, from, buf[:n])
+	}
+}
+
+// accept registers gateways until the listener closes.
+func (b *Bridge) accept(ctx context.Context, tcp net.Listener) {
+	for {
+		conn, err := tcp.Accept()
+		if err != nil {
+			return
+		}
+		var token id
+		rand.Read(token[:])
+		peer := &subscriber{conn.RemoteAddr().(*net.TCPAddr).AddrPort().Addr().Unmap(), make(chan struct{}, 1)}
+		b.mu.Lock()
+		if len(b.clients) >= maxGateways {
+			b.mu.Unlock()
+			conn.Close()
+			continue
+		}
+		b.clients[token] = peer
+		b.mu.Unlock()
+		b.wg.Go(func() { b.publish(ctx, conn, token, peer) })
+	}
+}
+
+// expire drops idle sessions, and all of them once the probe goes silent.
+func (b *Bridge) expire(ctx context.Context) {
+	t := time.NewTicker(time.Second)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case now := <-t.C:
+			b.mu.Lock()
+			if now.Sub(b.updated) > 10*time.Second && len(b.registered) > 0 {
+				b.replace(nil)
+			}
+			for k, s := range b.flows {
+				if now.Sub(s.last) > idle || (s.stats.FromPlugin == 0 && now.Sub(s.last) > 5*time.Second) {
+					b.drop(k, s)
+				}
+			}
+			b.mu.Unlock()
+		}
 	}
 }
 
