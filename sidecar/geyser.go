@@ -1,4 +1,4 @@
-package main
+package sidecar
 
 import (
 	"context"
@@ -7,14 +7,11 @@ import (
 	"io"
 	"log/slog"
 	"os"
-	"os/exec"
-	"os/signal"
 	"syscall"
 	"time"
 
 	runtimev1 "github.com/qumine/server/api/runtime/v1"
 	"github.com/qumine/server/dist"
-	"github.com/qumine/server/jvm"
 )
 
 // Only copy a regular key file from the current world's Floodgate directory.
@@ -58,50 +55,18 @@ func copyFloodgateKey(ctx context.Context, dir string) error {
 	}
 }
 
-// sidecarRetry is the pause before a sidecar's process starts again. It
-// doubles after each failure, up to sidecarRetryMax, and starts over after a
-// run that lasted.
-const (
-	sidecarRetry    = 5 * time.Second
-	sidecarRetryMax = time.Minute
-)
-
-// runGeyser keeps Geyser running until the Pod stops. A sidecar that exits
-// makes the whole Pod unready, which would also cut off Java players, so a
-// crash or a failed download is retried here instead.
-func runGeyser(userAgent string, log *slog.Logger) error {
+// RunGeyser keeps Geyser running until ctx ends. It only fails on an
+// invalid setup.
+func RunGeyser(ctx context.Context, userAgent string, log *slog.Logger) error {
 	auth := os.Getenv("GEYSER_JAVA_AUTH_TYPE")
 	if auth != "online" && auth != "floodgate" {
 		return errors.New("Geyser requires online or floodgate authentication")
 	}
-	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
-	defer cancel()
 	if err := os.Chdir("/tmp"); err != nil {
 		return err
 	}
-	supervise(ctx, log, "Geyser stopped, Bedrock players cannot join", sidecarRetry, func(ctx context.Context) error { return startGeyser(ctx, userAgent, auth) })
+	supervise(ctx, log, "Geyser stopped, Bedrock players cannot join", func(ctx context.Context) error { return startGeyser(ctx, userAgent, auth) })
 	return nil
-}
-
-func supervise(ctx context.Context, log *slog.Logger, stopped string, retry time.Duration, run func(context.Context) error) {
-	wait := retry
-	for {
-		started := time.Now()
-		err := run(ctx)
-		if ctx.Err() != nil {
-			return
-		}
-		if time.Since(started) > sidecarRetryMax {
-			wait = retry
-		}
-		log.Error(stopped, "err", err, "retryIn", wait.String())
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(wait):
-		}
-		wait = min(2*wait, sidecarRetryMax)
-	}
 }
 
 func startGeyser(ctx context.Context, userAgent, auth string) error {
@@ -117,12 +82,7 @@ func startGeyser(ctx context.Context, userAgent, auth string) error {
 			return fmt.Errorf("waiting for this server's Floodgate key: %w", err)
 		}
 	}
-	cmd := exec.CommandContext(ctx, jvm.Java(), "-Xms64m", "-Xmx384m", "-XX:ActiveProcessorCount=2", "-Duser.home=/tmp", "-jar", jar, "nogui")
-	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
-	// Let Geyser disconnect its players before the Pod's grace period ends.
-	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
-	cmd.WaitDelay = 20 * time.Second
-	if err := cmd.Run(); err != nil {
+	if err := runJava(ctx, "-Xms64m", "-Xmx384m", "-XX:ActiveProcessorCount=2", "-Duser.home=/tmp", "-jar", jar, "nogui"); err != nil {
 		return err
 	}
 	return errors.New("Geyser exited")

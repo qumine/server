@@ -1,4 +1,4 @@
-package main
+package sidecar
 
 import (
 	"os"
@@ -32,7 +32,7 @@ func TestBlueMapWaitsForANewWorld(t *testing.T) {
 
 func TestBlueMapNeedsAcceptance(t *testing.T) {
 	t.Setenv("QUMINE_BLUEMAP_ACCEPT_DOWNLOAD", "")
-	if err := runBlueMap("test", nil); err == nil {
+	if err := RunBlueMap(t.Context(), "test", nil); err == nil {
 		t.Fatal("ran without the accepted download")
 	}
 }

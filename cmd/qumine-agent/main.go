@@ -8,6 +8,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"log/slog"
 	"os"
 	"os/signal"
 	"runtime/debug"
@@ -19,6 +20,7 @@ import (
 	"github.com/qumine/server/backup"
 	"github.com/qumine/server/config"
 	"github.com/qumine/server/monitoring"
+	"github.com/qumine/server/sidecar"
 )
 
 // version is the release, set at build time with -ldflags "-X main.version=...".
@@ -79,25 +81,9 @@ func run(args []string) int {
 
 	switch cmd {
 	case "geyser":
-		if len(args) != 0 {
-			usage()
-			return 2
-		}
-		if err := runGeyser(userAgent, log); err != nil {
-			log.Error("Geyser sidecar stopped", "err", err)
-			return 1
-		}
-		return 0
+		return runSidecar(args, "Geyser", func(ctx context.Context) error { return sidecar.RunGeyser(ctx, userAgent, log) }, log)
 	case "bluemap":
-		if len(args) != 0 {
-			usage()
-			return 2
-		}
-		if err := runBlueMap(userAgent, log); err != nil {
-			log.Error("BlueMap sidecar stopped", "err", err)
-			return 1
-		}
-		return 0
+		return runSidecar(args, "BlueMap", func(ctx context.Context) error { return sidecar.RunBlueMap(ctx, userAgent, log) }, log)
 	case "bedrock-check":
 		return bedrockCheck(args)
 	case "check":
@@ -166,6 +152,20 @@ func run(args []string) int {
 	default:
 		usage()
 		return 2
+	}
+	return 0
+}
+
+func runSidecar(args []string, name string, run func(context.Context) error, log *slog.Logger) int {
+	if len(args) != 0 {
+		usage()
+		return 2
+	}
+	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+	defer cancel()
+	if err := run(ctx); err != nil {
+		log.Error(name+" sidecar stopped", "err", err)
+		return 1
 	}
 	return 0
 }

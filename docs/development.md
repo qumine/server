@@ -121,6 +121,7 @@ Where this runtime goes beyond or differs from `api/agent/v1` and `api/runtime/v
 | `agent` | Startup checks, supervision and API lifecycle |
 | `cgroup`, `gclog` | Container resource limits and JVM heap readings |
 | `voice`, `jvm/probe` | Voice bridge and in-process game telemetry |
+| `sidecar` | Geyser and BlueMap beside a server: verified download, launch and restart |
 | `monitoring` | Operational logs and the private metrics listener |
 | `zipguard` | Bound ZIP directory parsing before importing content |
 | `httpapi` | HTTP API (`api/agent/v1`) and token |

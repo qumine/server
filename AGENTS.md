@@ -11,6 +11,7 @@ Read the [quickstart](docs/quickstart.md) and the nearest tests. Check `git stat
 | Change | Start here | Important neighboring code |
 |---|---|---|
 | Process startup, shutdown and readiness | `cmd/qumine-agent/`, `agent/` | `jvm/`, `ping/`, `console/` |
+| Geyser and BlueMap sidecars | `sidecar/` | `dist/`, `cmd/qumine-agent/` |
 | Config, plugins and mods | `config/`, `setup/`, `addons/`, `modpack/` | `access/`, `props/`, `api/runtime/v1/` |
 | Management and files | `httpapi/`, `datadir/` | `api/agent/v1/` and its wire fixtures |
 | World archives and backup jobs | `archive/`, `world/`, `backup/` | `agent/`, `test/smoke/` |
