@@ -1,10 +1,13 @@
 package fetch
 
 import (
+	"context"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"syscall"
@@ -35,6 +38,90 @@ func TestFetchStallIsRetried(t *testing.T) {
 			t.Fatalf("after %d attempts: %v", attempts, err)
 		}
 	})
+}
+
+type writerFunc func([]byte) (int, error)
+
+func (f writerFunc) Write(p []byte) (int, error) { return f(p) }
+
+// Only a failure of the network or the service is worth another attempt. Each
+// case is a real error of Fetch, and where the request itself fails also of
+// the plain client, whose *url.Error calls itself a net.Error whatever
+// it wraps.
+func TestTemporary(t *testing.T) {
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/closed":
+			panic(http.ErrAbortHandler)
+		case "/cut":
+			w.Header().Set("Content-Length", "100")
+			_, _ = io.WriteString(w, "part")
+			_ = http.NewResponseController(w).Flush()
+			panic(http.ErrAbortHandler)
+		case "/redirect":
+			http.Redirect(w, r, "http://files.example/", http.StatusFound)
+		case "/503":
+			w.WriteHeader(http.StatusServiceUnavailable)
+		case "/404":
+			w.WriteHeader(http.StatusNotFound)
+		default:
+			_, _ = io.WriteString(w, "content")
+		}
+	})
+	serve := func(http2 bool) *httptest.Server {
+		s := httptest.NewUnstartedServer(handler)
+		s.EnableHTTP2 = http2
+		s.StartTLS()
+		t.Cleanup(s.Close)
+		s.Client().CheckRedirect = HTTPSRedirectsOnly
+		return s
+	}
+	h1, h2, down := serve(false), serve(true), serve(false)
+	down.Close()
+	private := h1.Client().Transport.(*http.Transport).Clone()
+	private.DialContext = (&net.Dialer{ControlContext: func(context.Context, string, string, syscall.RawConn) error {
+		return errors.New("private destination")
+	}}).DialContext
+	full := writerFunc(func([]byte) (int, error) {
+		return 0, &os.PathError{Op: "write", Path: "world.zip", Err: syscall.ENOSPC}
+	})
+
+	for _, tc := range []struct {
+		name   string
+		client *http.Client
+		url    string
+		w      io.Writer
+		want   bool
+	}{
+		{"closed before the reply", h1.Client(), h1.URL + "/closed", io.Discard, true},
+		{"cut short", h1.Client(), h1.URL + "/cut", io.Discard, true},
+		{"HTTP/2 stream reset before the reply", h2.Client(), h2.URL + "/closed", io.Discard, true},
+		{"HTTP/2 stream reset in the body", h2.Client(), h2.URL + "/cut", io.Discard, true},
+		{"connection refused", down.Client(), down.URL, io.Discard, true},
+		{"service unavailable", h1.Client(), h1.URL + "/503", io.Discard, true},
+		{"not found", h1.Client(), h1.URL + "/404", io.Discard, false},
+		{"untrusted certificate", HTTPClient(), h1.URL, io.Discard, false},
+		{"refused redirect", h1.Client(), h1.URL + "/redirect", io.Discard, false},
+		{"refused private destination", &http.Client{Transport: private}, h1.URL, io.Discard, false},
+		{"full disk", h1.Client(), h1.URL, full, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := (&Downloader{Client: tc.client}).Fetch(t.Context(), tc.url, tc.w, 1<<20)
+			if err == nil || temporary(err) != tc.want {
+				t.Errorf("Fetch: temporary = %t for %v", temporary(err), err)
+			}
+			resp, err := tc.client.Get(tc.url)
+			if err == nil {
+				resp.Body.Close()
+			} else if temporary(err) != tc.want {
+				t.Errorf("client: temporary = %t for %v", temporary(err), err)
+			}
+		})
+	}
+	err := os.Rename(filepath.Join(t.TempDir(), "missing"), "world.zip")
+	if temporary(err) {
+		t.Errorf("temporary: %v", err)
+	}
 }
 
 // A FIFO in place of a sidecar JAR would block a plain open until a
