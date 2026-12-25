@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log/slog"
 	"os"
 	"strings"
 	"syscall"
@@ -67,9 +68,15 @@ func (w *backupWriter) WriteHeader(h *tar.Header) error {
 	return w.Writer.WriteHeader(h)
 }
 
-// Create writes dir to w as a tar.zst stream. Symbolic links are stored,
-// never followed; sockets, devices and FIFOs are skipped.
+// Create is CreateLogged without a log.
 func Create(ctx context.Context, dir string, w io.Writer) error {
+	return CreateLogged(ctx, dir, w, slog.New(slog.DiscardHandler))
+}
+
+// CreateLogged writes dir to w as a tar.zst stream. Symbolic links are
+// stored, never followed, and log names those left out because Extract would
+// refuse the whole archive. Sockets, devices and FIFOs are skipped.
+func CreateLogged(ctx context.Context, dir string, w io.Writer, log *slog.Logger) error {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return err
@@ -83,6 +90,7 @@ func Create(ctx context.Context, dir string, w io.Writer) error {
 	}
 	tw := &backupWriter{Writer: tar.NewWriter(zw)}
 	buf := make([]byte, 32<<10)
+	var links []*tar.Header
 
 	err = fs.WalkDir(root.FS(), ".", func(name string, d fs.DirEntry, err error) error {
 		if name == "." {
@@ -117,8 +125,9 @@ func Create(ctx context.Context, dir string, w io.Writer) error {
 			if err != nil {
 				return unlessGone(err)
 			}
-			return tw.WriteHeader(&tar.Header{Typeflag: tar.TypeSymlink, Name: name, Linkname: target, Mode: 0o777,
+			links = append(links, &tar.Header{Typeflag: tar.TypeSymlink, Name: name, Linkname: target, Mode: 0o777,
 				ModTime: fi.ModTime(), Format: tar.FormatPAX})
+			return nil
 		case t.IsRegular():
 			if err := addFile(ctx, root, tw, name, buf); err != nil {
 				return fmt.Errorf("archiving %s: %w", name, err)
@@ -128,6 +137,9 @@ func Create(ctx context.Context, dir string, w io.Writer) error {
 			return nil // sockets, devices, FIFOs
 		}
 	})
+	if err == nil {
+		err = addLinks(tw, links, log)
+	}
 	if err != nil {
 		zw.Close()
 		return err
@@ -137,6 +149,25 @@ func Create(ctx context.Context, dir string, w io.Writer) error {
 		return err
 	}
 	return zw.Close()
+}
+
+// addLinks writes the links a restore accepts. They come last, because that
+// depends on every other link in the archive.
+func addLinks(tw *backupWriter, links []*tar.Header, log *slog.Logger) error {
+	names := make(map[string]bool, len(links))
+	for _, h := range links {
+		names[h.Name] = true
+	}
+	for _, h := range links {
+		if err := checkSymlink(h.Name, h.Linkname, names); err != nil {
+			log.Warn("left a symbolic link out of the backup, since a restore would refuse the archive with it", "path", h.Name, "err", err)
+			continue
+		}
+		if err := tw.WriteHeader(h); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // unlessGone drops the error of reading an entry that a running server

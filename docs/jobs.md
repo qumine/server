@@ -10,7 +10,7 @@ Follow the [backup walkthrough](backups.md) for complete requests and Kubernetes
 
 ### What the archive contains
 
-The tar.zst root corresponds to `/data`. It includes the agent’s `.qumine/` state, with addon and modpack ownership and saved originals. Symlinks are stored as links. The following entries are excluded.
+The tar.zst root corresponds to `/data`. It includes the agent’s `.qumine/` state, with addon and modpack ownership and saved originals. Symlinks are stored as links. A symlink that the [restore would reject](#archive-boundaries), such as one with an absolute target or a target outside `/data`, is left out so the rest stays restorable. The agent logs a warning with the path of each one. The following entries are excluded.
 
 - Logs, downloads and transient files under `logs/`, `cache/`, `libraries/`, `versions/`, `crash-reports/`, `lost+found/` and `.qumine/tmp/`
 - Lock files matching `*.lock`, FIFOs and devices

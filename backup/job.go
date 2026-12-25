@@ -106,7 +106,7 @@ func runBackup(ctx context.Context, opts JobOptions, req agentv1.BackupRequest, 
 		return failed(err)
 	}
 	log.Info("archiving the stopped data directory", "backup", req.ID)
-	op, err := ArchiveAndUpload(ctx, opts.DataDir, opts.UploadClient, opts.UserAgent, req, func(size int64, parts int) {
+	op, err := ArchiveAndUpload(ctx, opts.DataDir, opts.UploadClient, opts.UserAgent, req, log, func(size int64, parts int) {
 		log.Debug("uploaded part", "parts", parts, "bytes", size)
 	})
 	if err != nil {

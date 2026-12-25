@@ -841,7 +841,7 @@ func TestBackupThenRestore(t *testing.T) {
 	f := fakes3.New(t)
 	src := dataDir(t)
 	op, err := ArchiveAndUpload(t.Context(), src, f.Client(), "",
-		agentv1.BackupRequest{ID: "x", Upload: upload(f, 100, testPart, 1<<30)}, nil)
+		agentv1.BackupRequest{ID: "x", Upload: upload(f, 100, testPart, 1<<30)}, slog.New(slog.DiscardHandler), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -9,6 +9,8 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -409,13 +411,23 @@ func TestCreateRoundTrip(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(src, "emptydir"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink("level.dat", filepath.Join(src, "world/link.dat")); err != nil {
-		t.Fatal(err)
+	refused := map[string]string{"shared.jar": "/plugins/shared.jar", "world/outside": "../../x", "plugins/chain": "../up/.."}
+	links := map[string]string{"world/link.dat": "level.dat", "up": "."}
+	maps.Copy(links, refused)
+	for name, target := range links {
+		if err := os.Symlink(target, filepath.Join(src, name)); err != nil {
+			t.Fatal(err)
+		}
 	}
 
-	var buf bytes.Buffer
-	if err := Create(t.Context(), src, &buf); err != nil {
+	var buf, log bytes.Buffer
+	if err := CreateLogged(t.Context(), src, &buf, slog.New(slog.NewTextHandler(&log, nil))); err != nil {
 		t.Fatal(err)
+	}
+	for name := range refused {
+		if !strings.Contains(log.String(), "path="+name+" ") {
+			t.Errorf("no log of the skipped link %s: %s", name, &log)
+		}
 	}
 	dst, res, err := extract(t, buf.Bytes(), 1<<30)
 	if err != nil {
@@ -426,7 +438,7 @@ func TestCreateRoundTrip(t *testing.T) {
 	}
 	got := strings.Join(listTree(t, dst), ",")
 	want := ".cache/,.cache/kept.txt,.cache/quilt_loader/,.cache/quilt_loader/kept.txt,.fabric/,.fabric/kept.txt,.qumine/,.qumine/addons.json,.qumine/software.json,emptydir/,mods/,mods/sodium.jar,plugins/,plugins/Plugin/,plugins/Plugin/config.yml,plugins/logs/,plugins/logs/kept.txt," +
-		"server.properties,world/,world/level.dat,world/link.dat -> level.dat,world/region/,world/region/r.0.0.mca"
+		"server.properties,up -> .,world/,world/level.dat,world/link.dat -> level.dat,world/region/,world/region/r.0.0.mca"
 	if got != want {
 		t.Errorf("tree = %s\nwant   %s", got, want)
 	}
