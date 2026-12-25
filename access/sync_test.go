@@ -168,6 +168,38 @@ func TestPrepareReassertsAtGenerationZero(t *testing.T) {
 	}
 }
 
+func TestPrepareAfterALiveDeop(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		before, after func([]operator) []operator // in game, around the deop
+		want          string
+	}{
+		{"opped again in game", nil, with(operator{UUID: uNotch, Name: "Notch", Level: 4}), "Notch"},
+		// The server does not know the account by its name.
+		{"deop missed the account", func(ops []operator) []operator { ops[0].Name = "Old"; return ops }, nil, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			m := &Manager{Dir: openDir(t, dir), Resolver: accounts}
+			if _, err := m.Prepare(t.Context(), spec(1)); err != nil {
+				t.Fatal(err)
+			}
+			inGame(t, dir, tc.before, nil)
+			c := &gameConsole{t: t, dir: dir, opLevel: 4}
+			if err := m.ApplyLive(t.Context(), &runtimev1.Access{Generation: 2}, c, 4); err != nil {
+				t.Fatal(err)
+			}
+			inGame(t, dir, tc.after, nil)
+			if _, err := (&Manager{Dir: openDir(t, dir)}).Prepare(t.Context(), &runtimev1.Access{Generation: 3}); err != nil {
+				t.Fatal(err)
+			}
+			if got := opNames(t, dir); got != tc.want {
+				t.Errorf("ops = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestSameGenerationAddsNewlyResolvedPlayers(t *testing.T) {
 	dir := t.TempDir()
 	a := &runtimev1.Access{Generation: 2, Allowlist: &runtimev1.Allowlist{Enabled: true, Players: []runtimev1.Player{
