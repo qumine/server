@@ -40,7 +40,7 @@ func startAPI(ctx context.Context, opts Options, d *datadir.Dir, st *state, con 
 	var res *sampler
 	if con != nil {
 		// Before the JVM starts, for the GC log follower.
-		res = newSampler(st, opts.Log)
+		res = newSampler(st, opts.maxHeap, opts.Log)
 		st.mu.Lock()
 		st.resources = res
 		st.mu.Unlock()

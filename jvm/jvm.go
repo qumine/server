@@ -62,6 +62,17 @@ func heapPercentage(in Input) float64 {
 	return max(75, min(90, 90*32/gib))
 }
 
+// MaxHeap estimates the maximum heap of a Java 11 server, which doesn't log
+// it, unlike later releases (gclog). It is 0 without a known memory limit.
+func MaxHeap(in Input) int64 {
+	if in.Runtime.JavaMajor != 11 {
+		return 0
+	}
+	// Java 11 keeps a heap sized by a percentage below 30 GiB, for zero-based
+	// compressed pointers (Arguments::set_heap_size).
+	return min(int64(float64(in.MemoryLimit)*heapPercentage(in)/100), 30<<30)
+}
+
 // vmFlags uses the CPUs available to the process, including CPU affinity.
 func vmFlags(in Input, cpus int) []string {
 	// Java 8 requires a decimal point on percentage options.

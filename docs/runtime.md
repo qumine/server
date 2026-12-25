@@ -96,7 +96,7 @@ The sequence below describes Java. See [native settings](helm.md#bedrock-and-pum
    - Allowlist names without a UUID are resolved once with Mojang and the result is kept. A name whose lookup fails is left out, and once the server runs it is retried like a live access change.
    - On a Java server with a Bedrock translator, players with a `.name` identity need a UUID.
 9. **JVM.** The agent chooses [heap, CPU and garbage collector settings](runtime.md#jvm-sizing) at startup.
-    - It passes `-XX:+PerfDisableSharedMem`, `-XX:+ExitOnOutOfMemoryError` and `-XX:+DisableExplicitGC`. On Java 11 and later it logs collections and the maximum heap capacity to `/tmp/qumine-gc.log` for the [HTTP API](api.md#http-api). The log rotates inside the container.
+    - It passes `-XX:+PerfDisableSharedMem`, `-XX:+ExitOnOutOfMemoryError` and `-XX:+DisableExplicitGC`. On Java 11 and later it logs collections to `/tmp/qumine-gc.log` for the [HTTP API](api.md#http-api). The log rotates inside the container. Java 17 and later also log the maximum heap capacity. On Java 11 the agent estimates it from the container memory limit and the heap percentage. Without a limit it reports the current heap capacity instead.
     - It adds the spec's `-D` properties and skips blocked prefixes.
     - Agent-owned options set the time zone, plain console mode, logging configuration and the absolute path to any unpacked game bundle.
     - The agent launches the prepared JAR or loader argument file from `/tmp/qumine-runtime` with `/data` as the working directory. The game gets `TZ` and `HOME=/tmp`. The agent strips `QUMINE_*` from the game environment and preserves `GEYSER_*` for a configured translator.

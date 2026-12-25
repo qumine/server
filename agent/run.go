@@ -41,6 +41,7 @@ type Options struct {
 	UserAgent           string
 	GameAddr            string // where the readiness ping goes
 	gameDir             string // the child process working directory
+	maxHeap             int64  // the GC log follower's estimate
 	releases            dist.Releases
 	observe             func(dist.Progress)
 	Output              io.Writer
@@ -288,6 +289,7 @@ func loadServer(opts *Options) (*runtimev1.Config, *config.RuntimeInfo, error) {
 	}
 	opts.releases = releases
 	opts.gameDir = opts.Paths.Data
+	opts.maxHeap = jvm.MaxHeap(jvmInput(cfg, ri))
 	port := runtimev1.GamePort
 	if ri.Type == runtimev1.SoftwareBedrock {
 		port = runtimev1.BedrockPort
@@ -350,15 +352,19 @@ func launchSpec(opts Options, cfg *runtimev1.Config, ri *config.RuntimeInfo) con
 	default:
 		spec.Path = cmp.Or(opts.Java, jvm.Java())
 		var refused []string
-		spec.Args, refused = jvm.Args(jvm.Input{
-			JVM: cfg.Server.JVM, TimeZone: cfg.Server.TimeZone, Runtime: ri,
-			MemoryLimit: cgroup.MemoryLimit(cgroupRoot), ProcessorLimit: cgroup.ProcessorLimit(cgroupRoot),
-		})
+		spec.Args, refused = jvm.Args(jvmInput(cfg, ri))
 		if len(refused) > 0 {
 			opts.Log.Warn("ignoring system properties the runtime manages", "properties", refused)
 		}
 	}
 	return spec
+}
+
+func jvmInput(cfg *runtimev1.Config, ri *config.RuntimeInfo) jvm.Input {
+	return jvm.Input{
+		JVM: cfg.Server.JVM, TimeZone: cfg.Server.TimeZone, Runtime: ri,
+		MemoryLimit: cgroup.MemoryLimit(cgroupRoot), ProcessorLimit: cgroup.ProcessorLimit(cgroupRoot),
+	}
 }
 
 func serverEnv(cfg *runtimev1.Config) []string {

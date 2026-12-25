@@ -54,7 +54,7 @@ func rotate(t *testing.T, path, archive, s string) {
 func follow(t *testing.T) (*Follower, string) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "qumine-gc.log")
-	f := New(path)
+	f := New(path, 512*mib) // the fixtures log the real maximum
 	t.Cleanup(func() { f.Close() })
 	return f, path
 }
@@ -128,7 +128,7 @@ func TestRotation(t *testing.T) {
 func TestEarlierRunIgnored(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "qumine-gc.log")
 	write(t, path, fixture(t, "jdk25-g1.log"))
-	f := New(path)
+	f := New(path, 0)
 	defer f.Close()
 	if h := f.Poll(now); h != nil {
 		t.Fatalf("earlier run's log read: %+v", *h)
@@ -139,6 +139,36 @@ func TestEarlierRunIgnored(t *testing.T) {
 	}
 	rotate(t, path, path+".0", fixture(t, "jdk25-zgc.log"))
 	wantHeap(t, f.Poll(now), 112*mib, now)
+
+	// The next rotation deletes the earlier log, and the file system can
+	// give its inode to the new one.
+	if err := os.Rename(path+".0", path); err != nil {
+		t.Fatal(err)
+	}
+	write(t, path, "[9.100s] GC(9) Minor Collection (Allocation Rate) 80M(31%)->40M(16%) 0.004s\n")
+	wantHeap(t, f.Poll(now), 40*mib, now)
+}
+
+// Remark and Cleanup pauses evacuate nothing, so their heap still has the
+// garbage since the last collection.
+func TestConcurrentPausesIgnored(t *testing.T) {
+	log := fixture(t, "jdk25-g1.log")
+	i := strings.Index(log, "Pause Cleanup 90M->90M")
+	if i < 0 {
+		t.Fatal("no Cleanup pause in the fixture")
+	}
+	f, path := follow(t)
+	write(t, path, log[:i+strings.IndexByte(log[i:], '\n')+1])
+	wantHeap(t, f.Poll(now), 34*mib, now)
+}
+
+// Java 11's G1 logs no maximum, only its committed heap in parentheses.
+func TestEstimatedMax(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "qumine-gc.log")
+	f := New(path, 256*mib)
+	defer f.Close()
+	write(t, path, "[1.234s] GC(0) Pause Young (Normal) (G1 Evacuation Pause) 58M->14M(64M) 0.745ms\n")
+	wantHeap(t, f.Poll(now), 14*mib, now)
 }
 
 // Plugin code shares the container and can put anything at the path. A
@@ -187,7 +217,7 @@ func TestReadLimit(t *testing.T) {
 	line := func(n int) string {
 		return "[1.0s] GC(" + string(rune('0'+n)) + ") Pause Young (Normal) (G1 Evacuation Pause) 72M->" + string(rune('0'+n)) + "M(256M) 1.6ms\n"
 	}
-	write(t, path, line(1)+line(2)+line(3))
+	write(t, path, "[0.043s] Heap Max Capacity: 256M\n"+line(1)+line(2)+line(3))
 	var last *Heap
 	for range 10 {
 		last = f.Poll(now)

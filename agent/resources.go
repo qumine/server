@@ -52,14 +52,15 @@ type sampler struct {
 }
 
 // newSampler returns the sampler for the server process that st runs. It
-// opens the GC log follower, so call it before the JVM starts.
-func newSampler(st *state, log *slog.Logger) *sampler {
+// opens the GC log follower, so call it before the JVM starts. maxHeap is
+// jvm.MaxHeap's estimate.
+func newSampler(st *state, maxHeap int64, log *slog.Logger) *sampler {
 	var b [8]byte
 	_, _ = rand.Read(b[:]) // never fails
 	return &sampler{
 		interval: resourcesInterval,
 		read:     func() (cgroup.Reading, error) { return cgroup.Read(cgroupRoot) },
-		heap:     gclog.New(gcLogPath),
+		heap:     gclog.New(gcLogPath, maxHeap),
 		running:  st.serverRuns,
 		session:  hex.EncodeToString(b[:]),
 		log:      log,
