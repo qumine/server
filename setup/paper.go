@@ -4,8 +4,12 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io"
+	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -87,7 +91,9 @@ type yamlValue struct {
 }
 
 // setYAML sets scalars at dotted keys in a YAML document, in order,
-// creating mappings as needed and keeping the rest, comments included.
+// creating mappings as needed and keeping the rest, comments included. It
+// returns data itself when every key has its value already, and fails when
+// the edit would lose a later document or change what an alias stands for.
 func setYAML(data []byte, values []yamlValue) ([]byte, error) {
 	var doc yaml.Node
 	if len(bytes.TrimSpace(data)) > 0 {
@@ -95,35 +101,205 @@ func setYAML(data []byte, values []yamlValue) ([]byte, error) {
 			return nil, fmt.Errorf("invalid YAML: %w", err)
 		}
 	}
-	if doc.Kind == 0 {
+	var comments string
+	if doc.Kind == 0 || len(doc.Content) == 1 && doc.Content[0].ShortTag() == "!!null" {
+		// The parser drops comments that belong to no value.
+		comments = yamlComments(string(data))
 		doc = yaml.Node{Kind: yaml.DocumentNode, Content: []*yaml.Node{{Kind: yaml.MappingNode, Tag: "!!map"}}}
 	}
 	if doc.Kind != yaml.DocumentNode || len(doc.Content) == 0 {
 		return nil, errors.New("not a YAML document")
 	}
 	root := doc.Content[0]
-	if root.Kind == yaml.ScalarNode && root.Tag == "!!null" {
-		*root = yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
-	}
 	if root.Kind != yaml.MappingNode {
 		return nil, errors.New("top level is not a mapping")
 	}
+	before, aliases := readYAML(root), hasAlias(root)
+	changed := false
 	for _, v := range values {
-		setScalar(root, strings.Split(v.Key, "."), v)
+		keys := strings.Split(v.Key, ".")
+		if !v.setIn(readYAML(root), keys) {
+			setScalar(root, keys, v)
+			changed = true
+		}
+	}
+	if !changed {
+		return data, nil
+	}
+	if err := checkLaterDocuments(data); err != nil {
+		return nil, err
 	}
 	// Two-space indentation, and no reflowing of long user text.
-	return yaml.Dump(&doc, yaml.WithV3Defaults(), yaml.WithIndent(2), yaml.WithLineWidth(-1))
+	out, err := yaml.Dump(&doc, yaml.WithV3Defaults(), yaml.WithIndent(2), yaml.WithLineWidth(-1))
+	if err != nil {
+		return nil, err
+	}
+	if aliases {
+		// Compare what a reader gets: the edit may have removed an anchor
+		// or changed a value that other keys share.
+		var edited yaml.Node
+		err := yaml.Unmarshal(out, &edited)
+		if err == nil {
+			after := readYAML(edited.Content[0])
+			for _, v := range values {
+				keys := strings.Split(v.Key, ".")
+				before, after = withoutKey(before, keys), withoutKey(after, keys)
+			}
+			if !reflect.DeepEqual(before, after) {
+				err = errors.New("other keys would change")
+			}
+		}
+		if err != nil {
+			return nil, fmt.Errorf("cannot set a value that an anchor or alias shares with other keys, write it out in the file first: %w", err)
+		}
+	}
+	return append([]byte(comments), out...), nil
+}
+
+// yamlBreaks turns every YAML line break into the one Dump writes.
+var yamlBreaks = strings.NewReplacer("\r\n", "\n", "\r", "\n", "\u0085", "\n", "\u2028", "\n", "\u2029", "\n")
+
+// yamlComments returns the comments and blank lines of a file without any
+// other content than null.
+func yamlComments(text string) string {
+	var b strings.Builder
+	for line := range strings.Lines(yamlBreaks.Replace(text)) {
+		before, _, comment := strings.Cut(line, "#")
+		switch {
+		case strings.Trim(before, " \t\n") == "":
+			b.WriteString(line)
+		case comment:
+			b.WriteString(line[len(before):])
+		}
+	}
+	if s := b.String(); s != "" && !strings.HasSuffix(s, "\n") {
+		b.WriteByte('\n')
+	}
+	return b.String()
+}
+
+// checkLaterDocuments fails when data has content or comments in a document
+// after the first, which an edit would drop.
+func checkLaterDocuments(data []byte) error {
+	dec := yaml.NewDecoder(bytes.NewReader(data))
+	for i := 0; ; i++ {
+		var doc yaml.Node
+		err := dec.Decode(&doc)
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("invalid YAML: %w", err)
+		}
+		if i == 0 {
+			continue
+		}
+		root := doc.Content[0]
+		if root.ShortTag() != "!!null" || doc.HeadComment+doc.FootComment+root.HeadComment+root.LineComment+root.FootComment != "" {
+			return errors.New("has more than one YAML document, only a file with one can be changed")
+		}
+	}
+}
+
+func hasAlias(n *yaml.Node) bool {
+	return n.Kind == yaml.AliasNode || slices.ContainsFunc(n.Content, hasAlias)
+}
+
+// yamlRead is a scalar as a reader gets it. ambiguous marks a plain string
+// that YAML 1.1 may read as another type.
+type yamlRead struct {
+	tag, value string
+	ambiguous  bool
+}
+
+// setIn reports whether v is set at keys in tree, from readYAML.
+func (v yamlValue) setIn(tree any, keys []string) bool {
+	for _, k := range keys {
+		m, _ := tree.(map[string]any)
+		tree = m[k]
+	}
+	return tree == any(yamlRead{tag: v.Tag, value: v.Value})
+}
+
+// readYAML returns n with its aliases and merges (<<) resolved: a
+// map[string]any, []any or yamlRead. As in SnakeYAML, the last of duplicate
+// keys counts. An alias inside its own anchor reads as nil.
+func readYAML(n *yaml.Node) any {
+	seen := map[*yaml.Node]any{}
+	var read func(n *yaml.Node) any
+	read = func(n *yaml.Node) any {
+		if v, ok := seen[n]; ok {
+			return v
+		}
+		seen[n] = nil
+		var out any
+		switch n.Kind {
+		case yaml.AliasNode:
+			out = read(n.Alias)
+		case yaml.SequenceNode:
+			list := make([]any, len(n.Content))
+			for i, c := range n.Content {
+				list[i] = read(c)
+			}
+			out = list
+		case yaml.MappingNode:
+			m, merged := map[string]any{}, map[string]any{}
+			for i := 0; i+1 < len(n.Content); i += 2 {
+				key, val := n.Content[i], read(n.Content[i+1])
+				switch {
+				case key.ShortTag() == "!!merge":
+					sources, ok := val.([]any)
+					if !ok {
+						sources = []any{val}
+					}
+					for _, s := range sources {
+						from, _ := s.(map[string]any)
+						for k, v := range from {
+							if _, ok := merged[k]; !ok {
+								merged[k] = v
+							}
+						}
+					}
+				case key.Kind == yaml.ScalarNode:
+					m[key.Value] = val
+				default:
+					m[fmt.Sprint(read(key))] = val
+				}
+			}
+			maps.Copy(merged, m)
+			out = merged
+		default:
+			tag := n.ShortTag()
+			out = yamlRead{tag: tag, value: n.Value, ambiguous: tag == "!!str" && n.Style == 0 && !plainString(n.Value)}
+		}
+		seen[n] = out
+		return out
+	}
+	return read(n)
+}
+
+// withoutKey returns tree, from readYAML, without the value at keys and
+// with a mapping at every key above it.
+func withoutKey(tree any, keys []string) any {
+	m, _ := tree.(map[string]any)
+	out := map[string]any{}
+	maps.Copy(out, m)
+	if len(keys) == 1 {
+		delete(out, keys[0])
+	} else {
+		out[keys[0]] = withoutKey(out[keys[0]], keys[1:])
+	}
+	return out
 }
 
 // setScalar sets the scalar at keys below node, replacing whatever is in
-// the way.
+// the way. Of duplicate keys it sets the last, which is the one read.
 func setScalar(node *yaml.Node, keys []string, v yamlValue) {
 	for i, k := range keys {
 		var val *yaml.Node
 		for j := 0; j+1 < len(node.Content); j += 2 {
-			if node.Content[j].Value == k {
+			if key := node.Content[j]; key.Kind == yaml.ScalarNode && key.Value == k {
 				val = node.Content[j+1]
-				break
 			}
 		}
 		if val == nil {
@@ -135,10 +311,6 @@ func setScalar(node *yaml.Node, keys []string, v yamlValue) {
 			node.Content = append(node.Content, key, val)
 		}
 		if i == len(keys)-1 {
-			if val.Kind == yaml.ScalarNode && val.Value == v.Value && val.ShortTag() == v.Tag &&
-				(v.Tag != "!!str" || val.Style != 0 || plainString(val.Value)) {
-				return // as it is, in its own style
-			}
 			comments := [3]string{val.HeadComment, val.LineComment, val.FootComment}
 			*val = yaml.Node{Kind: yaml.ScalarNode, Tag: v.Tag, Value: v.Value, Style: v.Style}
 			val.HeadComment, val.LineComment, val.FootComment = comments[0], comments[1], comments[2]

@@ -25,8 +25,8 @@ const maxConfigFile = datadir.MaxConfigBytes
 
 // ApplyConfigs sets the keys of files in d, in order, under the volume's
 // write lock. A missing file is created; the other keys, their order and
-// comments are kept (YAML files are re-indented), and a file is written
-// only when that changes it. The path is checked again here: it must be
+// comments are kept (a changed YAML file is re-indented), and a file is
+// written only when that changes it. The path is checked again here: it must be
 // one runtimev1.ConfigPathAllowed allows, not in the runtime's state
 // directory, not through a symbolic link, and not a file owned reports
 // (files the runtime installs, such as addons and modpack files). The

@@ -255,6 +255,42 @@ func TestSetYAMLCreates(t *testing.T) {
 	}
 }
 
+// An edit keeps everything else in the file, or fails. A file that already
+// has the value is never refused or rewritten.
+func TestSetYAMLKeepsContent(t *testing.T) {
+	for _, c := range []struct{ name, key, in, want string }{ // no want: refused
+		{"last entry wins", "a", "a: 1\nb: 2\na: 3\n", "a: 1\nb: 2\na: 5\n"},
+		{"only comments", "a", "# keep me\n\n  # two", "# keep me\n\n  # two\na: 5\n"},
+		{"null with comments", "a", "# one\n---\n~ # two\n# three\n", "# one\n# two\n# three\na: 5\n"},
+		{"second document", "a", "a: 1\n---\nb: 2\n", ""},
+		{"broken second document", "a", "a: 1\n---\nb: [\n", ""},
+		{"comment in an empty second document", "a", "a: 1\n---\n~ # two\n", ""},
+		{"empty second document", "a", "a: 1\n---\n", "a: 5\n"},
+		{"second document, value set", "a", "a:   5\n---\nb: 2\n", "a:   5\n---\nb: 2\n"},
+		{"anchor in use", "a", "a: &x 1\nb: *x\n", ""},
+		{"anchor in use below", "a", "a: {k: &x 1}\nb: *x\n", ""},
+		{"anchor defined twice", "a", "z: &x 0\na: &x 1\nb: *x\n", ""},
+		{"anchor in use, value set", "a", "a: &x 5\nb:   *x\n", "a: &x 5\nb:   *x\n"},
+		{"anchor not in use", "a", "a: &x 1\n", "a: 5\n"},
+		{"alias", "b", "a: &x 1\nb: *x\n", "a: &x 1\nb: 5\n"},
+		{"in a shared mapping", "a.k", "a: &x {k: 1}\nb: *x\n", ""},
+		{"in a merged mapping", "a.k", "a: &x {k: 1}\nb: {<<: *x}\n", ""},
+		{"in a merged mapping, overridden", "a.k", "a: &x {k: 1}\nb: {<<: *x, k: 2}\n", "a: &x {k: 5}\nb: {<<: *x, k: 2}\n"},
+		{"through an alias", "b.k", "a: &x {k: 1, z: 2}\nb: *x\n", ""},
+		{"through an alias, value set", "b.k", "a: &x {k: 5, z: 2}\nb: *x\n", "a: &x {k: 5, z: 2}\nb: *x\n"},
+		{"over a merged value", "b.k", "a: &x {k: 1, z: 2}\nb: {<<: *x}\n", "a: &x {k: 1, z: 2}\nb: {<<: *x, k: 5}\n"},
+		{"inside a merged value", "b.k.l", "a: &x {k: {l: 1, z: 2}}\nb: {<<: *x}\n", ""},
+		{"alias to its own mapping", "a", "a: 1\nb: &x {c: *x}\n", "a: 5\nb: &x {c: *x}\n"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			out, err := setYAML([]byte(c.in), []yamlValue{yamlScalar(c.key, "5")})
+			if (err != nil) != (c.want == "") || string(out) != c.want {
+				t.Errorf("got %q, %v, want %q", out, err, c.want)
+			}
+		})
+	}
+}
+
 func TestConfigurePaperFiles(t *testing.T) {
 	dir := t.TempDir()
 	if err := ConfigurePaper(openDir(t, dir), true); err != nil {
