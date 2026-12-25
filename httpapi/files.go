@@ -277,6 +277,9 @@ func (s *Server) putFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	tag, err := copyUpload(f, r)
+	if err == nil {
+		err = f.Sync() // a power loss after the rename must not leave a short file
+	}
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}
@@ -308,6 +311,11 @@ func (s *Server) putFile(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		fileError(w, err)
+		return
+	}
+	// A directory moved or removed since then has nothing left to sync.
+	if err := s.Data.SyncDir(dir); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		fileError(w, fmt.Errorf("syncing the directory: %w", err))
 		return
 	}
 	if tag != "" {

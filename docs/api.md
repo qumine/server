@@ -74,7 +74,7 @@ Use URL-encoded paths relative to `/data`. Absolute paths, empty segments, backs
 Directory entries report `name`, `size` and `modTime`. Optional fields include `dir`, `symlink` and `managed`. Files owned by the runtime may be marked `addon` or `modpack`. Overwriting one may block the next start. Overrides are unmarked, and missing state can hide ownership. Special files such as FIFOs return 409.
 
 - **Create or move.** Use POST with the operation in the query and no body. Both operations create missing parents. Rename moves the link itself when the source is a symlink. A missing source returns 404. Moving a directory inside itself returns 409.
-- **Write.** PUT creates parents and replaces the file atomically. Writes return 409 until the runtime, content and settings are in place, or while `.qumine/restoring` marks an interrupted restore. The next start can discard partial data. Writes wait for agent configuration and access updates.
+- **Write.** PUT creates parents and replaces the file atomically. It answers once the file is on disk. Writes return 409 until the runtime, content and settings are in place, or while `.qumine/restoring` marks an interrupted restore. The next start can discard partial data. Writes wait for agent configuration and access updates.
 - **Remove.** DELETE removes one file or empty directory. Adding `recursive=true` permanently removes a directory tree. You cannot delete or rename the data root.
 
 ### Conditional edits

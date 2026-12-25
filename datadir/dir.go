@@ -71,7 +71,12 @@ func (d *Dir) WriteFile(name string, data []byte, perm os.FileMode) error {
 	if err := d.root.Rename(tmp, name); err != nil {
 		return err
 	}
-	f, err = d.root.Open(dir)
+	return d.SyncDir(dir)
+}
+
+// SyncDir is the package's SyncDir for name, relative to the volume.
+func (d *Dir) SyncDir(name string) error {
+	f, err := d.root.Open(name)
 	if err != nil {
 		return err
 	}
