@@ -14,6 +14,7 @@ import (
 
 	agentv1 "github.com/qumine/server/api/agent/v1"
 
+	"github.com/qumine/server/datadir"
 	"github.com/qumine/server/fetch"
 )
 
@@ -83,7 +84,12 @@ func (s *Syncer) stageOverrides(ctx context.Context, overrides []override, limit
 		staged = append(staged, stagedOverride{o.rel, tmp, sum})
 		limit -= n
 	}
-	return staged, nil
+	if len(staged) == 0 {
+		return nil, nil
+	}
+	// The journal must not outlive the content it records. A pack can hold
+	// thousands of small overrides: one sync is far cheaper than one each.
+	return staged, datadir.SyncFS(s.Dir.Path)
 }
 
 func (s *Syncer) placeOverrides(ctx context.Context, st *state, staged []stagedOverride, saveDir string) error {

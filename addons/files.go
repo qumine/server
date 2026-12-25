@@ -209,6 +209,10 @@ func (s *Syncer) copyToTemp(src, dst string) (string, error) {
 	if err == nil {
 		err = out.Chmod(0o644)
 	}
+	// The journal must not outlive the content it records.
+	if err == nil {
+		err = out.Sync()
+	}
 	if cerr := out.Close(); err == nil {
 		err = cerr
 	}

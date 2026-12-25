@@ -208,6 +208,9 @@ func (s *Syncer) tempOf(src, dst string) (string, error) {
 		return "", err
 	}
 	_, err = io.Copy(out, in)
+	if err == nil {
+		err = out.Sync()
+	}
 	if cerr := out.Close(); err == nil {
 		err = cerr
 	}
