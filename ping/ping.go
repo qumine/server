@@ -10,8 +10,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net"
-	"slices"
 	"strconv"
 	"time"
 )
@@ -30,14 +30,10 @@ type Status struct {
 	} `json:"players"`
 }
 
-var proxyV2Signature = []byte("\r\n\r\n\x00\r\nQUIT\n")
-
 // proxyV2Local is a PROXY v2 header with the LOCAL command and no
 // addresses, so the receiver keeps the connection's own, as a health check
 // wants.
-func proxyV2Local() []byte {
-	return slices.Concat(proxyV2Signature, []byte{0x20, 0x00, 0x00, 0x00})
-}
+const proxyV2Local = "\r\n\r\n\x00\r\nQUIT\n\x20\x00\x00\x00"
 
 // maxResponse bounds the status JSON (the protocol allows 32767 chars).
 const maxResponse = 1 << 20
@@ -59,17 +55,12 @@ func Ping(ctx context.Context, addr string, proxyProtocol bool) (*Status, error)
 		return nil, err
 	}
 	defer conn.Close()
-	if dl, ok := ctx.Deadline(); ok {
-		_ = conn.SetDeadline(dl)
-	} else {
-		_ = conn.SetDeadline(time.Now().Add(10 * time.Second))
-	}
 	stop := context.AfterFunc(ctx, func() { _ = conn.SetDeadline(time.Unix(1, 0)) })
 	defer stop()
 
 	var out bytes.Buffer
 	if proxyProtocol {
-		out.Write(proxyV2Local())
+		out.WriteString(proxyV2Local)
 	}
 	// Handshake: id 0, protocol version -1 (any), address, port, next
 	// state 1 (status). Then a status request: id 0, no fields.
@@ -135,31 +126,16 @@ func writeString(w *bytes.Buffer, s string) {
 }
 
 func writeVarInt(w *bytes.Buffer, v int32) {
-	u := uint32(v)
-	for {
-		if u&^0x7f == 0 {
-			w.WriteByte(byte(u))
-			return
-		}
-		w.WriteByte(byte(u&0x7f | 0x80))
-		u >>= 7
-	}
+	w.Write(binary.AppendUvarint(w.AvailableBuffer(), uint64(uint32(v))))
 }
 
 func readVarInt(r io.ByteReader) (int32, error) {
-	var v uint32
-	for i := range 5 {
-		b, err := r.ReadByte()
-		if err != nil {
-			if errors.Is(err, io.EOF) && i > 0 {
-				err = io.ErrUnexpectedEOF
-			}
-			return 0, err
-		}
-		v |= uint32(b&0x7f) << (7 * i)
-		if b&0x80 == 0 {
-			return int32(v), nil
-		}
+	v, err := binary.ReadUvarint(r)
+	if err != nil {
+		return 0, err
 	}
-	return 0, errors.New("VarInt too long")
+	if v > math.MaxUint32 {
+		return 0, errors.New("VarInt too long")
+	}
+	return int32(uint32(v)), nil
 }

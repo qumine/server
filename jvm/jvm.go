@@ -57,8 +57,8 @@ func heapPercentage(in Input) float64 {
 		}
 		prev = next
 	}
-	// Above 32 GiB, hold the target at 28.8 GiB until the old 75% policy
-	// catches up. This avoids pushing G1 past compressed oops earlier.
+	// Above 32 GiB, hold the target at 28.8 GiB until 75% of the limit is
+	// larger. A constant 90% would push G1 past compressed oops earlier.
 	return max(75, min(90, 90*32/gib))
 }
 
@@ -107,7 +107,7 @@ func vmFlags(in Input, cpus int) []string {
 func Args(in Input) ([]string, []string) {
 	args := vmFlags(in, runtime.NumCPU())
 	// The collections' summaries and the max heap (gc+init), in a log the
-	// JVM rotates. Before the user's flags, so a user's -Xlog still works.
+	// JVM rotates.
 	if in.Runtime.JavaMajor != 8 {
 		args = append(args, "-Xlog:gc,gc+init:file="+GCLog+":uptime:filecount=2,filesize=1m")
 	}

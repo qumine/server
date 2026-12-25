@@ -28,7 +28,7 @@ func TestFetchStallIsRetried(t *testing.T) {
 		attempts := 0
 		err := Retry(t.Context(), 3, func() error {
 			attempts++
-			_, err := d.Fetch(t.Context(), "https://files.example/world.zip", io.Discard, 0)
+			_, err := d.Fetch(t.Context(), "https://files.example/world.zip", io.Discard, 1<<20)
 			return err
 		})
 		if !errors.Is(err, errStalled) || attempts != 3 {
@@ -37,14 +37,15 @@ func TestFetchStallIsRetried(t *testing.T) {
 	})
 }
 
-// A FIFO in place of an addon file would block a plain open until a
+// A FIFO in place of a sidecar JAR would block a plain open until a
 // writer comes.
 func TestVerifyRefusesAFIFO(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "plugin.jar")
+	path := filepath.Join(t.TempDir(), "geyser.jar")
 	if err := syscall.Mkfifo(path, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	sum, err := ParseChecksum("sha256:" + strings.Repeat("0", 64))
+	// The digest of empty input, which is what a FIFO without a writer reads as.
+	sum, err := ParseChecksum("sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,7 +56,7 @@ func TestVerifyRefusesAFIFO(t *testing.T) {
 
 func TestInvalidDownloadURLIsPrivate(t *testing.T) {
 	var d Downloader
-	_, err := d.Fetch(t.Context(), "https://example.invalid/invalid%?key=private-marker", io.Discard, 0)
+	_, err := d.Fetch(t.Context(), "https://example.invalid/invalid%?key=private-marker", io.Discard, 1<<20)
 	if err == nil || strings.Contains(err.Error(), "private-marker") {
 		t.Fatal("malformed URL must fail without disclosing query parameters")
 	}

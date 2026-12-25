@@ -196,9 +196,6 @@ func (c *Console) Signal(sig os.Signal) error {
 // accepts. It subscribes before sending, so a fast answer is not missed.
 // sent reports whether the command was written.
 func (c *Console) WaitForLine(ctx context.Context, command string, match func(line string) bool) (line string, sent bool, err error) {
-	if c.StartedAt().IsZero() {
-		return "", false, ErrNotRunning
-	}
 	_, sub := c.logs.Subscribe(0, 4096)
 	defer sub.Close()
 	if err := c.Command(command); err != nil {
@@ -215,7 +212,7 @@ func (c *Console) WaitForLine(ctx context.Context, command string, match func(li
 				if !c.Running() {
 					return "", true, ErrNotRunning // the agent closes the log after an exit
 				}
-				return "", true, errors.New("console output ended")
+				return "", true, errors.New("the console printed faster than the answer could be read")
 			}
 			if match(line) {
 				return line, true, nil

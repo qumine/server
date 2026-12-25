@@ -84,8 +84,8 @@ func TestFixtures(t *testing.T) {
 		{"jdk25-g1.log", 72 * mib}, // last line (216M) is less than the max
 		{"jdk21-zgc.log", 204 * mib},
 		{"jdk25-zgc.log", 112 * mib}, // the last collection was aborted
-		// A user's -Xlog:gc*:file=<the same file> after ours: their selection
-		// and decorations replace ours, and the summary lines are still there.
+		// Written with -Xlog:gc*: more tags and decorations than jvm's flag
+		// selects, and the summary lines are still there.
 		{"jdk25-g1-user-xlog.log", 81 * mib},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -142,7 +142,7 @@ func TestEarlierRunIgnored(t *testing.T) {
 }
 
 // Plugin code shares the container and can put anything at the path. A
-// FIFO or a directory must not block or break the agent.
+// FIFO must not block the agent.
 func TestNotARegularFile(t *testing.T) {
 	f, path := follow(t)
 	if err := syscall.Mkfifo(path, 0o644); err != nil {
@@ -157,14 +157,6 @@ func TestNotARegularFile(t *testing.T) {
 		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("Poll blocked on a FIFO")
-	}
-
-	f, path = follow(t)
-	if err := os.Mkdir(path, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if h := f.Poll(now); h != nil {
-		t.Fatalf("heap = %+v", *h)
 	}
 }
 

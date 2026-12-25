@@ -3,6 +3,7 @@
 package fetch
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"crypto/sha512"
@@ -105,12 +106,12 @@ type HTTPError struct {
 
 func (e *HTTPError) Error() string { return fmt.Sprintf("HTTP %d", e.Status) }
 
-// HTTPClient is shared by every download, upload and lookup. It has no
-// overall timeout, since archives can be large.
+// HTTPClient serves addon, pack and archive downloads, name lookups and
+// uploads to a pinned origin. Game files use dist.Client's own client, which
+// honors proxy variables. No overall timeout, since archives can be large.
 var HTTPClient = sync.OnceValue(func() *http.Client {
 	t := http.DefaultTransport.(*http.Transport).Clone()
-	t.MaxIdleConnsPerHost = 4 // keep a connection for each concurrent addon or modpack download
-	t.DialContext = (&net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}).DialContext
+	t.MaxIdleConnsPerHost = parallel
 	t.TLSHandshakeTimeout = 30 * time.Second
 	t.ResponseHeaderTimeout = 2 * time.Minute
 	t.Proxy = nil // the Pod's egress is the only route; ignore proxy variables
@@ -198,8 +199,7 @@ func (d *Downloader) Available(ctx context.Context, rawURL string, size int64) e
 	return StripURL(err)
 }
 
-// Fetch streams url into w, failing once more than maxBytes (if > 0) would
-// be written.
+// Fetch streams url into w, failing if the body is larger than maxBytes.
 func (d *Downloader) Fetch(ctx context.Context, rawURL string, w io.Writer, maxBytes int64) (int64, error) {
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
@@ -211,7 +211,7 @@ func (d *Downloader) Fetch(ctx context.Context, rawURL string, w io.Writer, maxB
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		return 0, fmt.Errorf("downloading %s: %w", Redact(rawURL), &HTTPError{Status: resp.StatusCode})
 	}
-	if maxBytes > 0 && resp.ContentLength > maxBytes {
+	if resp.ContentLength > maxBytes {
 		return 0, fmt.Errorf("downloading %s: %d bytes %w of %d bytes", Redact(rawURL), resp.ContentLength, ErrTooLarge, maxBytes)
 	}
 	body := &watchdogReader{r: resp.Body, timer: time.AfterFunc(stallTimeout, func() {
@@ -219,7 +219,7 @@ func (d *Downloader) Fetch(ctx context.Context, rawURL string, w io.Writer, maxB
 	})}
 	defer body.timer.Stop()
 	var src io.Reader = body
-	if maxBytes > 0 && maxBytes < math.MaxInt64 {
+	if maxBytes < math.MaxInt64 {
 		src = io.LimitReader(body, maxBytes+1)
 	}
 	n, err := io.Copy(w, src)
@@ -229,7 +229,7 @@ func (d *Downloader) Fetch(ctx context.Context, rawURL string, w io.Writer, maxB
 		}
 		return n, fmt.Errorf("downloading %s: %w", Redact(rawURL), StripURL(err))
 	}
-	if maxBytes > 0 && n > maxBytes {
+	if n > maxBytes {
 		return n, fmt.Errorf("downloading %s: %w of %d bytes", Redact(rawURL), ErrTooLarge, maxBytes)
 	}
 	return n, nil
@@ -269,15 +269,15 @@ func (d *Downloader) FetchTo(ctx context.Context, rawURL string, f *os.File, sum
 	return n, err
 }
 
-// Parallel is how many files an addon or modpack sync downloads at once.
-const Parallel = 4
+// parallel is how many files an addon or modpack sync downloads at once.
+const parallel = 4
 
-// Each calls fn for every item, Parallel at a time. A failure does not stop
+// Each calls fn for every item, parallel at a time. A failure does not stop
 // the other items: Each waits for all it started and returns the error of the
 // first item in order that failed. An item ctx kept from starting has failed.
 func Each[T any](ctx context.Context, items []T, fn func(T) error) error {
 	errs := make([]error, len(items))
-	slots := make(chan struct{}, Parallel)
+	slots := make(chan struct{}, parallel)
 	var wg sync.WaitGroup
 	for i, item := range items {
 		select {
@@ -293,12 +293,7 @@ func Each[T any](ctx context.Context, items []T, fn func(T) error) error {
 		})
 	}
 	wg.Wait()
-	for _, err := range errs {
-		if err != nil {
-			return err
-		}
-	}
-	return nil
+	return cmp.Or(errs...)
 }
 
 // Retry runs fn up to attempts times while it fails with a temporary error.

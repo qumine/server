@@ -36,7 +36,7 @@ func Open(path string) (*Dir, error) {
 
 func (d *Dir) Close() error { return d.root.Close() }
 
-// Root confines the file API to the volume.
+// Root is the volume as an os.Root: paths and links cannot leave it.
 func (d *Dir) Root() *os.Root { return d.root }
 
 // Update runs fn under the volume's write lock.
@@ -167,8 +167,8 @@ var (
 	ErrFrozen = errors.New("the data directory is being prepared or holds an unfinished restore")
 )
 
-// Freeze refuses the file API's writes until Thaw, while a bootstrap may
-// still clear the volume.
+// Freeze refuses the file API's writes until Thaw, while preparation may
+// still clear the volume or install files.
 func (d *Dir) Freeze() { d.frozen.Store(true) }
 
 // Thaw permits ordinary writes again. An unfinished restore still blocks them.

@@ -11,7 +11,7 @@ import (
 const maxLineBytes = 8 << 10
 
 // Buffer is a ring of lines. As an io.Writer it holds a partial line until
-// its newline arrives. The zero value keeps no history.
+// its newline arrives.
 type Buffer struct {
 	mu      sync.Mutex
 	lines   []string
@@ -86,12 +86,10 @@ func cut(line []byte) []byte {
 }
 
 func (b *Buffer) addLocked(line string) {
-	switch {
-	case cap(b.lines) == 0:
-	case !b.full:
+	if !b.full {
 		b.lines = append(b.lines, line)
 		b.full = len(b.lines) == cap(b.lines)
-	default:
+	} else {
 		b.lines[b.start] = line
 		b.start = (b.start + 1) % len(b.lines)
 	}
@@ -115,9 +113,7 @@ func (b *Buffer) Tail(n int) []string {
 
 func (b *Buffer) tailLocked(n int) []string {
 	total := len(b.lines)
-	if n > total {
-		n = total
-	}
+	n = min(n, total)
 	if n <= 0 {
 		return nil
 	}
@@ -148,9 +144,6 @@ func (b *Buffer) Subscribe(n, queue int) ([]string, *Subscription) {
 func (b *Buffer) Close() {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if b.closed {
-		return
-	}
 	if len(b.partial) > 0 {
 		b.addLocked(string(b.partial))
 		b.partial = nil

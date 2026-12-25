@@ -12,6 +12,7 @@ package gclog
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"io"
 	"math"
@@ -73,24 +74,13 @@ func New(path string) *Follower {
 // now is the time of the collections read in this Poll.
 func (f *Follower) Poll(now time.Time) *Heap {
 	budget := f.limit
-	if f.file != nil {
-		f.read(&budget, now)
-	}
-	if fi, err := os.Stat(f.path); err == nil && fi.Mode().IsRegular() {
-		switch {
-		case f.info != nil && os.SameFile(fi, f.info):
-			if fi.Size() < f.offset() {
-				// Truncated in place: start over.
-				f.seekStart()
-				f.read(&budget, now)
-			}
-		case f.earlier != nil && os.SameFile(fi, f.earlier):
-		default:
-			// Rotated, or created: what's left of the old file was read above.
-			_ = f.Close()
-			if f.open() {
-				f.read(&budget, now)
-			}
+	f.read(&budget, now)
+	if fi, err := os.Stat(f.path); err == nil && fi.Mode().IsRegular() &&
+		!os.SameFile(fi, f.info) && !os.SameFile(fi, f.earlier) {
+		// Rotated, or created: what's left of the old file was read above.
+		_ = f.Close()
+		if f.open() {
+			f.read(&budget, now)
 		}
 	}
 	return f.heap
@@ -121,22 +111,6 @@ func (f *Follower) open() bool {
 	f.file, f.info = file, fi
 	f.partial, f.skipping = f.partial[:0], false
 	return true
-}
-
-func (f *Follower) offset() int64 {
-	off, err := f.file.Seek(0, io.SeekCurrent)
-	if err != nil {
-		return 0
-	}
-	return off
-}
-
-func (f *Follower) seekStart() {
-	if _, err := f.file.Seek(0, io.SeekStart); err != nil {
-		_ = f.Close()
-		return
-	}
-	f.partial, f.skipping = f.partial[:0], false
 }
 
 // read reads complete lines up to the budget.
@@ -234,10 +208,7 @@ func (f *Follower) line(b []byte, now time.Time) {
 
 // set records a collection; capacity stands in for an unknown max.
 func (f *Follower) set(after, capacity int64, now time.Time) {
-	maxBytes := f.maxBytes
-	if maxBytes == 0 {
-		maxBytes = capacity
-	}
+	maxBytes := cmp.Or(f.maxBytes, capacity)
 	if maxBytes <= 0 {
 		return
 	}

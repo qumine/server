@@ -60,17 +60,20 @@ func Parse(data []byte) *Properties {
 		text = string(r)
 	}
 	p := new(Properties)
-	lines := naturalLines(text)
+	lines := Lines(text)
+	for i, l := range lines {
+		lines[i] = strings.TrimRight(l, "\r\n")
+	}
 	for i := 0; i < len(lines); i++ {
 		line := strings.TrimLeft(lines[i], " \t\f")
 		if line == "" || line[0] == '#' || line[0] == '!' {
 			continue
 		}
-		for endsWithContinuation(line) && i+1 < len(lines) {
+		for Continues(line) && i+1 < len(lines) {
 			line = line[:len(line)-1] + strings.TrimLeft(lines[i+1], " \t\f")
 			i++
 		}
-		if endsWithContinuation(line) {
+		if Continues(line) {
 			line = line[:len(line)-1]
 		}
 		k, v := splitKeyValue(line)
@@ -79,19 +82,20 @@ func Parse(data []byte) *Properties {
 	return p
 }
 
-func naturalLines(s string) []string {
+// Lines splits s after each "\n", "\r\n" or "\r", keeping the line endings.
+func Lines(s string) []string {
 	var out []string
 	start := 0
 	for i := 0; i < len(s); i++ {
 		switch s[i] {
 		case '\n':
-			out = append(out, s[start:i])
+			out = append(out, s[start:i+1])
 			start = i + 1
 		case '\r':
-			out = append(out, s[start:i])
 			if i+1 < len(s) && s[i+1] == '\n' {
 				i++
 			}
+			out = append(out, s[start:i+1])
 			start = i + 1
 		}
 	}
@@ -101,7 +105,8 @@ func naturalLines(s string) []string {
 	return out
 }
 
-func endsWithContinuation(line string) bool {
+// Continues reports whether line, without its ending, goes on in the next one.
+func Continues(line string) bool {
 	n := 0
 	for i := len(line) - 1; i >= 0 && line[i] == '\\'; i-- {
 		n++
@@ -174,11 +179,12 @@ func unescape(s string) string {
 		case 'f':
 			units = append(units, '\f')
 		case 'u':
-			if i+6 <= len(s) && isHex(s[i+2:i+6]) {
-				v, _ := strconv.ParseUint(s[i+2:i+6], 16, 16)
-				units = append(units, uint16(v))
-				i += 6
-				continue
+			if i+6 <= len(s) {
+				if v, err := strconv.ParseUint(s[i+2:i+6], 16, 16); err == nil {
+					units = append(units, uint16(v))
+					i += 6
+					continue
+				}
 			}
 			units = append(units, 'u') // malformed: keep literally
 		default:
@@ -190,15 +196,6 @@ func unescape(s string) string {
 		i += 2
 	}
 	return string(utf16.Decode(units))
-}
-
-func isHex(s string) bool {
-	for _, c := range s {
-		if !strings.ContainsRune("0123456789abcdefABCDEF", c) {
-			return false
-		}
-	}
-	return true
 }
 
 // escape escapes a key or value like Properties.store.
@@ -245,7 +242,7 @@ func escape(s string, isKey bool) string {
 func (p *Properties) Bytes(comments ...string) []byte {
 	var b bytes.Buffer
 	for _, c := range comments {
-		b.WriteString("#" + escape(c, false) + "\n")
+		b.WriteString("#" + c + "\n")
 	}
 	for _, k := range p.keys {
 		b.WriteString(escape(k, true))
