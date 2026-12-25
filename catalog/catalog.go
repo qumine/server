@@ -61,7 +61,7 @@ type Options struct {
 	Registry     string
 	Repository   string
 	Out          string
-	Name         string
+	Name         string // empty keeps the existing file's, or "default"
 	Platform     string // with buildx, pushed directly
 	AgentVersion string
 	// ReleaseVersion selects the versioned tag used by the standalone chart.
@@ -185,9 +185,11 @@ func loaderNote(v string) string {
 	return ", loader " + v
 }
 
+// loadCatalog reads the catalog at path, or starts one if the file is
+// missing. It refuses a file with another name than a given one.
 func loadCatalog(path, name string) (*catalogFile, error) {
 	cat := &catalogFile{APIVersion: "qumine.io/v1alpha1", Kind: "MinecraftRuntimeCatalog"}
-	cat.Metadata.Name = name
+	cat.Metadata.Name = cmp.Or(name, "default")
 	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return cat, nil
@@ -197,6 +199,9 @@ func loadCatalog(path, name string) (*catalogFile, error) {
 	}
 	if err := yaml.Unmarshal(data, cat); err != nil {
 		return nil, fmt.Errorf("existing catalog %s: %w", path, err)
+	}
+	if name != "" && cat.Metadata.Name != name {
+		return nil, fmt.Errorf("existing catalog %s is named %q, not %q: omit --name to update it, or choose another --out", path, cat.Metadata.Name, name)
 	}
 	return cat, nil
 }

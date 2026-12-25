@@ -64,7 +64,7 @@ func run(args []string) int {
 		fs.StringVar(&opts.Registry, "registry", "", "registry and repository prefix, e.g. registry.example.com/qumine (required)")
 		fs.StringVar(&opts.Repository, "repository", "server", "image repository under the registry prefix")
 		fs.StringVar(&opts.Out, "out", "catalog.yaml", "catalog file to write (merged if it exists)")
-		fs.StringVar(&opts.Name, "name", "default", "metadata.name of the catalog")
+		fs.StringVar(&opts.Name, "name", "", "metadata.name of the catalog (default: the existing file's, else \"default\")")
 		fs.StringVar(&opts.Platform, "platform", "", "build for these platforms with buildx and push directly (e.g. linux/amd64,linux/arm64)")
 		fs.StringVar(&opts.AgentVersion, "agent-version", gitVersion(), "agent version baked into the images")
 		fs.StringVar(&opts.ReleaseVersion, "release-version", "", "tag images for the matching Helm chart release (MAJOR.MINOR.PATCH)")
