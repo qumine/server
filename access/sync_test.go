@@ -441,6 +441,22 @@ func TestReportCapsAdditionsOnly(t *testing.T) {
 	}
 }
 
+// access.json holds the allowlist twice, so it outgrows the lists' limit
+// first.
+func TestReportLargeState(t *testing.T) {
+	var listed []runtimev1.Player
+	for i := range 5500 {
+		listed = append(listed, runtimev1.Player{Name: fmt.Sprintf("player%05d", i), UUID: fmt.Sprintf("00000000-0000-0000-0000-%012d", i)})
+	}
+	m := &Manager{Dir: openDir(t, t.TempDir())}
+	if _, err := m.Prepare(t.Context(), &runtimev1.Access{Generation: 1, Allowlist: &runtimev1.Allowlist{Players: listed}}); err != nil {
+		t.Fatal(err)
+	}
+	if r := m.Report(); !same(r, agentv1.AccessReport{Generation: 1}) {
+		t.Errorf("report: %+v", r)
+	}
+}
+
 func TestReportErrors(t *testing.T) {
 	for _, tc := range []struct {
 		name, file, body, want string

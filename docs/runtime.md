@@ -57,7 +57,7 @@ kubectl -n games get configmap survival-server -o jsonpath='{.data.access\.json}
 
 ## `run`
 
-Keep the rendered Java and Bedrock `server.properties`, Pumpkin TOML, Paper, Spigot, Leaf and managed configuration files at or below 4 MiB each. Startup and live access merges allow up to 16 MiB per operator or allowlist file. The status report still reads up to 1 MiB per file. Volume reads must resolve to regular files inside the data directory.
+Keep the rendered Java and Bedrock `server.properties`, Pumpkin TOML, Paper, Spigot, Leaf and managed configuration files at or below 4 MiB each. Startup and live access merges allow up to 16 MiB per operator or allowlist file. The status report reads up to 1 MiB of each game file and up to 16 MiB of the agent's own `.qumine/access.json`. Volume reads must resolve to regular files inside the data directory.
 
 Optional `server.worldPolicy` defaults to `Auto`. Before starting the API or preparing the volume, `RequireExisting` requires a nonempty regular `world/level.dat` for Java or Pumpkin, or `worlds/world/level.dat` for Bedrock. Complete a restore before using this mode. `RequireNew` refuses an existing save and cannot be combined with an archive bootstrap. [Change the policy after first boot](helm.md#world-policy). Both strict modes reject unfinished restores and check for misplaced saves at the volume root and in immediate subdirectories of the root and `worlds/`. These checks do not verify world identity or replace compatibility checks.
 
