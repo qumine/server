@@ -23,6 +23,21 @@ type override struct {
 	f   *zip.File
 }
 
+// entryReader keeps the error of reading a ZIP entry apart from one of
+// writing its content to the volume.
+type entryReader struct {
+	io.Reader
+	err error
+}
+
+func (r *entryReader) Read(b []byte) (int, error) {
+	n, err := r.Reader.Read(b)
+	if err != io.EOF {
+		r.err = err
+	}
+	return n, err
+}
+
 // extract writes an override into a temporary file next to its
 // destination, failing once it would write more than limit bytes, and
 // returns its name, SHA-256 and size.
@@ -41,7 +56,8 @@ func (s *Syncer) extract(o override, limit int64, buf []byte) (string, []byte, i
 		return "", nil, 0, fmt.Errorf("installing %s: %w", o.rel, err)
 	}
 	h := sha256.New()
-	n, err := io.CopyBuffer(io.MultiWriter(out, h), io.LimitReader(rc, limit+1), buf)
+	entry := &entryReader{Reader: rc}
+	n, err := io.CopyBuffer(io.MultiWriter(out, h), io.LimitReader(entry, limit+1), buf)
 	if err == nil {
 		err = out.Chmod(0o644)
 	}
@@ -51,8 +67,8 @@ func (s *Syncer) extract(o override, limit int64, buf []byte) (string, []byte, i
 	switch {
 	case err == nil && n > limit:
 		err = invalid(errors.New("the overrides are larger than the pack declares"))
-	case errors.Is(err, zip.ErrFormat), errors.Is(err, zip.ErrChecksum), errors.Is(err, zip.ErrAlgorithm):
-		err = invalid(err)
+	case entry.err != nil:
+		err = invalid(entry.err)
 	}
 	if err != nil {
 		_ = s.Dir.Root().Remove(name)

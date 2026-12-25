@@ -206,7 +206,10 @@ func (s *Syncer) previewOverride(ctx context.Context, c *Changes, o override, re
 	if !cached {
 		h := sha256.New()
 		if err := readEntry(ctx, o.f, h, buf); err != nil {
-			return "", err
+			if ctx.Err() != nil {
+				return "", err
+			}
+			return "", &Error{Reason: agentv1.ReasonModpackInvalid, Path: name, Err: err}
 		}
 		same, err := verifyWithBuffer(s.Dir.Root(), name, fetch.Checksum{Algorithm: "sha256", Sum: h.Sum(nil)}, buf)
 		if err != nil || same {

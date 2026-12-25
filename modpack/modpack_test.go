@@ -665,6 +665,32 @@ func TestSyncByteCaps(t *testing.T) {
 			t.Errorf("a = %q", got)
 		}
 	})
+	t.Run("corrupt override", func(t *testing.T) {
+		s, dir := newSyncer(t, r)
+		b := r.zip(t, packDef{entries: map[string]string{"overrides/config/a.toml": "config"}})
+		zr, err := zip.NewReader(bytes.NewReader(b), int64(len(b)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		at, err := zr.File[1].DataOffset()
+		if err != nil {
+			t.Fatal(err)
+		}
+		b[at] = 0xff // no such deflate block type
+		spec := &runtimev1.Modpack{URL: r.put("corrupt.mrpack", b), Checksum: "sha512:" + sha512hex(b)}
+		if me := wantReason(t, s.Sync(t.Context(), spec, fabric, nil), agentv1.ReasonModpackInvalid); me.Path != "config/a.toml" {
+			t.Errorf("path = %q", me.Path)
+		}
+		// A check compares the override with an existing file.
+		write(t, filepath.Join(dir, "config/a.toml"), "mine")
+		plan, err := s.Check(t.Context(), spec, fabric, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer plan.Close()
+		_, err = s.Preview(t.Context(), plan, nil)
+		_ = wantReason(t, err, agentv1.ReasonModpackInvalid)
+	})
 	t.Run("not enough space", func(t *testing.T) {
 		s, dir := newSyncer(t, r)
 		spec := r.build(t, packDef{
