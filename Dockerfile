@@ -45,7 +45,7 @@ RUN --network=none sh build.sh && chmod 644 *.jar
 
 # Use Chainguard's package keys and repository to assemble the target filesystem.
 # No target binaries need to run, and apk stays in the build stage.
-FROM --platform=$BUILDPLATFORM cgr.dev/chainguard/wolfi-base:latest@sha256:08fde33c72c0d405d41a7176291e445d12572ce9adc8fe494aa0be6e92f826a5 AS wolfi
+FROM --platform=$BUILDPLATFORM cgr.dev/chainguard/wolfi-base:latest@sha256:2784fca8e78c1f0625487a63bc01b0c86c5fe66c1f3f67ed6bbed48aa6f16200 AS wolfi
 ARG TARGETARCH
 ENV APK_FLAGS="--root /rootfs --no-scripts --keys-dir /etc/apk/keys --repositories-file /etc/apk/repositories"
 RUN --mount=type=cache,id=wolfi-${TARGETARCH},target=/rootfs/var/cache/apk,sharing=locked \
