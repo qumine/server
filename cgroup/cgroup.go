@@ -75,7 +75,7 @@ func Read(root string) (Reading, error) {
 		}
 	}
 
-	r.MemoryBytes = used
+	var inactive int64
 	if s, err := readFile(root, "memory.stat", false); err != nil {
 		return Reading{}, err
 	} else if s != "" {
@@ -83,8 +83,9 @@ func Read(root string) (Reading, error) {
 		if err != nil {
 			return Reading{}, fmt.Errorf("memory.stat: %w", err)
 		}
-		r.MemoryBytes -= int64(min(v, uint64(used)))
+		inactive = clampInt(v)
 	}
+	r.MemoryBytes = max(used-inactive, 0)
 	return r, nil
 }
 
@@ -189,4 +190,11 @@ func cpuQuota(s string) (uint64, uint64, error) {
 func parseInt(s string) (int64, error) {
 	n, err := strconv.ParseUint(s, 10, 63)
 	return int64(n), err
+}
+
+func clampInt(v uint64) int64 {
+	if v > math.MaxInt64 {
+		return math.MaxInt64
+	}
+	return int64(v)
 }
