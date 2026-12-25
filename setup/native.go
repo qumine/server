@@ -109,7 +109,7 @@ func Bedrock(d *datadir.Dir, work string, srv runtimev1.ServerConfig) error {
 					return err
 				}
 			case "config":
-				if err := os.CopyFS(filepath.Join(d.Path, name), os.DirFS(path)); err != nil {
+				if err := copyBedrockConfig(d, path); err != nil {
 					return err
 				}
 			default:
@@ -138,6 +138,30 @@ func Bedrock(d *datadir.Dir, work string, srv runtimev1.ServerConfig) error {
 		}
 	}
 	return nil
+}
+
+// copyBedrockConfig copies the installation's config directory from src. It
+// appears in the volume complete or not at all, because later starts keep
+// whatever is there.
+func copyBedrockConfig(d *datadir.Dir, src string) error {
+	const staged = datadir.Tmp + "/bedrock-config"
+	if err := d.Root().RemoveAll(staged); err != nil {
+		return err
+	}
+	defer func() { _ = d.Root().RemoveAll(staged) }()
+	if err := d.Root().MkdirAll(datadir.Tmp, 0o755); err != nil {
+		return err
+	}
+	if err := os.CopyFS(filepath.Join(d.Path, staged), os.DirFS(src)); err != nil {
+		return err
+	}
+	if err := datadir.SyncFS(d.Path); err != nil {
+		return err
+	}
+	if err := d.Root().Rename(staged, "config"); err != nil {
+		return err
+	}
+	return datadir.SyncDir(d.Path)
 }
 
 // BDS uses literal UTF-8 values rather than Java's escaped properties.

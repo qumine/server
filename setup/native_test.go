@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"testing/fstest"
 
@@ -133,5 +134,37 @@ func TestNativeConfigErrorNamesFile(t *testing.T) {
 		if err := apply(d); err == nil || !strings.HasPrefix(err.Error(), name+": ") {
 			t.Errorf("error does not name %s: %v", name, err)
 		}
+	}
+}
+
+// A copy that stops midway must not pass for the volume's config on the
+// next start.
+func TestBedrockConfigCopyInterrupted(t *testing.T) {
+	d := openDir(t, t.TempDir())
+	const name = "config/default/permissions.json"
+	install := func() string {
+		work := t.TempDir()
+		for file, body := range map[string]string{"allowlist.json": "[]", "permissions.json": "[]", "config/a.json": "{}", name: "{}"} {
+			write(t, filepath.Join(work, file), body)
+		}
+		return work
+	}
+	broken := install()
+	// CopyFS copies no named pipes.
+	if err := os.Remove(filepath.Join(broken, name)); err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Mkfifo(filepath.Join(broken, name), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := Bedrock(d, broken, runtimev1.ServerConfig{}); err == nil {
+		t.Fatal("want the copy to fail")
+	}
+	work := install()
+	if err := Bedrock(d, work, runtimev1.ServerConfig{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(t, filepath.Join(work, name)); got != "{}" {
+		t.Errorf("%s = %q", name, got)
 	}
 }
