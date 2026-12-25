@@ -55,5 +55,4 @@ Include the world, both activation lists and `.qumine` in a **stopped-volume bac
 
 On a matching Bedrock client that supports custom servers, open **Play → Servers → Add Server**. Enter the public host and port 19132. Check the name on the card, join and place a block. Disconnect and rejoin to verify the world and any packs. If only the card works, check UDP forwarding and the advertised IP.
 
-<a id="public-acceptance-test"></a><a id="local-evidence"></a>
 For provider qualification see the [two-client procedure and smoke coverage](bedrock-testing.md#public-acceptance-test).

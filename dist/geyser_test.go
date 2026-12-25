@@ -1,7 +1,6 @@
 package dist
 
 import (
-	"crypto/sha256"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -34,7 +33,7 @@ func TestGeyserMirror(t *testing.T) {
 	dir := t.TempDir()
 	c := Client{DownloadProxy: proxy.URL + "/pins/"}
 	prepare := func() (string, error) {
-		return c.PrepareGeyser(t.Context(), dir, defaultGeyserURL, fmt.Sprintf("sha256:%x", sha256.Sum256([]byte("fixture"))))
+		return c.PrepareGeyser(t.Context(), dir, defaultGeyserURL, "sha256:"+hexSHA256([]byte("fixture")))
 	}
 	jar, err := prepare()
 	if err != nil {

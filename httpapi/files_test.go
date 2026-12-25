@@ -27,8 +27,8 @@ func TestFiles(t *testing.T) {
 	if b, _ := os.ReadFile(filepath.Join(e.data, "plugins/My Plugin/config.yml")); string(b) != "a: 1\n" {
 		t.Fatalf("file = %q", b)
 	}
-	if resp, body := e.do(t, "GET", "/v1/files/plugins/My%20Plugin/config.yml", nil, token); resp.StatusCode != http.StatusOK || string(body) != "a: 1\n" {
-		t.Errorf("get = %d %q", resp.StatusCode, body)
+	if resp, body := e.do(t, "GET", "/v1/files/plugins/My%20Plugin/config.yml", nil, token); resp.StatusCode != http.StatusOK || string(body) != "a: 1\n" || resp.Header.Get("ETag") != etagOf(body) {
+		t.Errorf("get = %d %q etag %q", resp.StatusCode, body, resp.Header.Get("ETag"))
 	}
 	// Large downloads can resume.
 	req, _ := http.NewRequest(http.MethodGet, "http://agent/v1/files/plugins/My%20Plugin/config.yml", nil)
@@ -192,18 +192,6 @@ func TestCleanFilePath(t *testing.T) {
 func etagOf(b []byte) string {
 	sum := sha256.Sum256(b)
 	return `"` + hex.EncodeToString(sum[:]) + `"`
-}
-
-func TestFilesETag(t *testing.T) {
-	e := newEnv(t)
-	content := []byte("motd=hi\n")
-	if err := os.WriteFile(filepath.Join(e.data, "server.properties"), content, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	resp, body := e.do(t, "GET", "/v1/files/server.properties", nil, token)
-	if resp.StatusCode != http.StatusOK || string(body) != string(content) || resp.Header.Get("ETag") != etagOf(content) {
-		t.Fatalf("get = %d %q etag %q, want %q", resp.StatusCode, body, resp.Header.Get("ETag"), etagOf(content))
-	}
 }
 
 // noTemp fails when an upload's temporary file is left in dir.

@@ -3,6 +3,7 @@ package sidecar
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -32,7 +33,7 @@ func TestBlueMapWaitsForANewWorld(t *testing.T) {
 
 func TestBlueMapNeedsAcceptance(t *testing.T) {
 	t.Setenv("QUMINE_BLUEMAP_ACCEPT_DOWNLOAD", "")
-	if err := RunBlueMap(t.Context(), "test", nil); err == nil {
-		t.Fatal("ran without the accepted download")
+	if err := RunBlueMap(t.Context(), "test", nil); err == nil || !strings.Contains(err.Error(), "QUMINE_BLUEMAP_ACCEPT_DOWNLOAD") {
+		t.Fatalf("ran without the accepted download: %v", err)
 	}
 }

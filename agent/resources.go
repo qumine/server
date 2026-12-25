@@ -138,12 +138,8 @@ func (s *sampler) set(res *agentv1.Resources) {
 }
 
 // get returns the latest sample, nil before the first one, after a failed
-// read and while the server process doesn't run. A nil sampler (no server
-// process) has none.
+// read and while the server process doesn't run.
 func (s *sampler) get() *agentv1.Resources {
-	if s == nil {
-		return nil
-	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.res

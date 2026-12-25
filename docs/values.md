@@ -90,7 +90,7 @@ For Java only, optional `jvm.systemProperties` takes a list of string name/value
 | Key | Type | Default | Purpose and choices |
 | --- | --- | --- | --- |
 | `service.type` | string | `"ClusterIP"` | ClusterIP or LoadBalancer. NodePort is available for Java without Geyser. |
-| `service.extraPorts` | list | `[]` | [Java plugin ports](helm.md#plugin-configuration-and-ports). Each needs a unique Kubernetes port name (up to 15 characters), integer port (1024–65535) and protocol (TCP or UDP). Reserve game and Service ports, 19132, 8080, 24455 and the active metrics port. |
+| `service.extraPorts` | list | `[]` | [Java plugin ports](helm.md#plugin-configuration-and-ports). Each needs a unique Kubernetes port name (up to 15 characters), integer port (1024–65535) and protocol (TCP or UDP). The game and Service ports, 19132, 8080, 24455 and the active metrics port are reserved. |
 | `service.port` | integer or null | `null` | TCP 25565 by default. Native Bedrock requires TCP and UDP 19132. With Geyser keep Java separate from 19132. |
 | `service.annotations` | map | `{}` | Provider-specific string annotations on the game Service |
 | `geyser.enabled` | boolean | `false` | [Java cross-play](helm.md#bedrock-players-on-java) on a compatible Java 21+ image |

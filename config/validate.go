@@ -27,8 +27,8 @@ func hasControl(s string) bool {
 	return strings.ContainsFunc(s, func(r rune) bool { return r < 0x20 || r == 0x7f })
 }
 
-// Validate checks the invariants the runtime relies on, which the
-// API already enforces, against a mismatched operator.
+// Validate checks the invariants the runtime relies on. For a hand-written
+// or chart-rendered configuration it is the only full check.
 func Validate(cfg *runtimev1.Config) error {
 	s := &cfg.Server
 	return errors.Join(slices.Concat(
@@ -192,9 +192,6 @@ func validateNative(s *runtimev1.ServerConfig) []error {
 	}
 	if s.Bootstrap != nil && s.Bootstrap.NewWorld != nil {
 		nw := s.Bootstrap.NewWorld
-		if hasControl(nw.Seed) {
-			errs = append(errs, errors.New("world seed contains control characters"))
-		}
 		if nw.LevelType != "" || nw.GeneratorSettings != "" || nw.GenerateStructures != nil {
 			errs = append(errs, errors.New("native servers only support a seed for new worlds"))
 		}

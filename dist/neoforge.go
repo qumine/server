@@ -7,6 +7,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	runtimev1 "github.com/qumine/server/api/runtime/v1"
 )
 
 const neoForgeArtifact = "releases/net/neoforged/neoforge"
@@ -57,7 +59,7 @@ func (c *Client) resolveNeoForge(ctx context.Context, a *Artifact, pin string) e
 	} else if !strings.HasPrefix(v, prefix) {
 		return fmt.Errorf("NeoForge %s is not for Minecraft %s (its versions start with %s)", v, a.Version, prefix)
 	}
-	if !loaderVersionRE.MatchString(v) {
+	if !runtimev1.ValidPin(v) {
 		return fmt.Errorf("invalid NeoForge version %q", v)
 	}
 	installer := fmt.Sprintf("%s/%s/%s/neoforge-%s-installer.jar", maven, neoForgeArtifact, v, v)
@@ -101,8 +103,8 @@ func (c *Client) newestNeoForge(ctx context.Context, maven, game, prefix string)
 
 // CompareVersions compares dotted numeric versions part by part, ignoring
 // any "-" or "+" suffix; a missing part counts as 0. Versions equal by
-// number compare by their suffixes as strings, a release before any
-// pre-release of the same number.
+// number compare by their suffixes as strings, and a release ranks above
+// any pre-release of the same number.
 func CompareVersions(x, y string) int {
 	xn, xs := splitVersion(x)
 	yn, ys := splitVersion(y)

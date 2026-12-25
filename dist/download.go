@@ -2,13 +2,11 @@ package dist
 
 import (
 	"context"
-	"crypto/sha1"
-	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"hash"
 	"io"
+	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -70,7 +68,7 @@ func (c *Client) Download(ctx context.Context, a *Artifact, dir string, out io.W
 		return err
 	}
 	for _, l := range a.Libraries {
-		if !isLocal(l.Path) {
+		if !fs.ValidPath(l.Path) {
 			return fmt.Errorf("unsafe library path %q", l.Path)
 		}
 		dst := filepath.Join(dir, filepath.FromSlash(libraryDir), filepath.FromSlash(l.Path))
@@ -112,6 +110,11 @@ func (c *Client) fetchVerified(ctx context.Context, url, algorithm, digest, dst 
 	if !strings.HasPrefix(url, "https://") {
 		return fmt.Errorf("refusing non-https download %s", url)
 	}
+	digest = strings.ToLower(digest)
+	h := newDigest(algorithm, digest)
+	if h == nil {
+		return fmt.Errorf("invalid %s digest %q", algorithm, digest)
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return err
@@ -132,15 +135,6 @@ func (c *Client) fetchVerified(ctx context.Context, url, algorithm, digest, dst 
 	if resp.StatusCode != http.StatusOK {
 		return upstreamError(url, resp.StatusCode)
 	}
-	var h hash.Hash
-	switch algorithm {
-	case "sha1":
-		h = sha1.New()
-	case "sha256":
-		h = sha256.New()
-	default:
-		return fmt.Errorf("unknown digest algorithm %q", algorithm)
-	}
 	f, err := os.Create(dst + ".part")
 	if err != nil {
 		return err
@@ -157,7 +151,7 @@ func (c *Client) fetchVerified(ctx context.Context, url, algorithm, digest, dst 
 	if n > limit {
 		return fmt.Errorf("%s: larger than %d bytes", url, limit)
 	}
-	if got := hex.EncodeToString(h.Sum(nil)); got != strings.ToLower(digest) {
+	if got := hex.EncodeToString(h.Sum(nil)); got != digest {
 		return fmt.Errorf("%s: %s mismatch: want %s, got %s", url, algorithm, digest, got)
 	}
 	if err := os.Rename(dst+".part", dst); err != nil {

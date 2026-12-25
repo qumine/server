@@ -3,6 +3,7 @@ package datadir
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"testing"
 )
@@ -33,7 +34,7 @@ func TestVolumeReads(t *testing.T) {
 	if err := syscall.Mkfifo(filepath.Join(dir, StateDir, "state.json"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := d.LoadState("state.json", new(struct{})); err == nil {
-		t.Fatal("accepted a non-regular journal")
+	if err := d.LoadState("state.json", new(struct{})); err == nil || !strings.Contains(err.Error(), "not a regular file") {
+		t.Fatalf("non-regular journal: %v", err)
 	}
 }

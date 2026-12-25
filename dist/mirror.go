@@ -2,9 +2,6 @@ package dist
 
 import (
 	"context"
-	"crypto/sha1"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -43,14 +40,8 @@ func NewMirror(dir string, pins Releases) (*Mirror, error) {
 		return nil, errors.New("a cache directory and release pins are required")
 	}
 	m := &Mirror{dir: dir, files: map[string]*mirrorFile{}, slots: make(chan struct{}, 4)}
-	// Only follow public HTTPS redirects of catalog objects. No inbound
-	// request headers or client-supplied parameters are copied upstream.
-	m.client.HTTP = &http.Client{Timeout: 8 * time.Minute, CheckRedirect: func(r *http.Request, via []*http.Request) error {
-		if len(via) > 5 || r.URL.Scheme != "https" || r.URL.User != nil {
-			return errors.New("invalid upstream redirect")
-		}
-		return nil
-	}}
+	// Nothing from an inbound request is copied upstream.
+	m.client.HTTP = &http.Client{Timeout: 8 * time.Minute}
 	index := mirrorIndex{paths: m.files, digests: map[string]*mirrorFile{}}
 	if err := index.add(defaultGeyserURL, "sha256", strings.TrimPrefix(defaultGeyserSum, "sha256:"), maxGeyserSize); err != nil {
 		return nil, err
@@ -84,8 +75,7 @@ func (ix mirrorIndex) add(origin, alg, digest string, limit int64) error {
 	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.Fragment != "" || u.RawQuery != "" || u.ForceQuery {
 		return errors.New("invalid public artifact URL")
 	}
-	valid := alg == "sha1" && hex40.MatchString(digest) || alg == "sha256" && hex64.MatchString(digest)
-	if !valid {
+	if newDigest(alg, digest) == nil {
 		return errors.New("invalid artifact digest")
 	}
 	id := alg + "-" + digest
@@ -239,7 +229,7 @@ func (m *Mirror) ensure(ctx context.Context, f *mirrorFile, path string) (bool, 
 	case <-ctx.Done():
 		return false, ctx.Err()
 	}
-	hit := err == nil && st.Mode().IsRegular() && st.Size() <= f.limit && f.valid(path)
+	hit := err == nil && st.Mode().IsRegular() && st.Size() <= f.limit && verifyFile(path, f.digest) == nil
 	if !hit {
 		err = m.client.fetchVerified(ctx, f.url, f.algorithm, f.digest, path, f.limit)
 		if m.OnFetch != nil {
@@ -257,18 +247,4 @@ func (m *Mirror) ensure(ctx context.Context, f *mirrorFile, path string) (bool, 
 	f.verified = st
 	f.mu.Unlock()
 	return hit, nil
-}
-
-func (f *mirrorFile) valid(path string) bool {
-	file, err := os.Open(path)
-	if err != nil {
-		return false
-	}
-	defer file.Close()
-	h := sha256.New()
-	if f.algorithm == "sha1" {
-		h = sha1.New()
-	}
-	n, err := io.Copy(h, io.LimitReader(file, f.limit+1))
-	return err == nil && n <= f.limit && strings.EqualFold(hex.EncodeToString(h.Sum(nil)), f.digest)
 }

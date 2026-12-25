@@ -19,7 +19,6 @@ import (
 type fakeCgroup struct {
 	mu      sync.Mutex
 	usage   uint64
-	err     error
 	reads   int
 	running bool
 }
@@ -28,9 +27,6 @@ func (f *fakeCgroup) read() (cgroup.Reading, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.reads++
-	if f.err != nil {
-		return cgroup.Reading{}, f.err
-	}
 	return cgroup.Reading{At: time.Now(), CPUUsageMicros: f.usage, CPULimitMillis: 2000,
 		MemoryBytes: 300 << 20, MemoryLimitBytes: 1 << 30}, nil
 }
@@ -40,23 +36,11 @@ func (f *fakeCgroup) set(fn func(f *fakeCgroup)) { f.mu.Lock(); fn(f); f.mu.Unlo
 func (f *fakeCgroup) isRunning() bool { f.mu.Lock(); defer f.mu.Unlock(); return f.running }
 
 // fakeHeap stands in for the GC log follower.
-type fakeHeap struct {
-	mu     sync.Mutex
-	heap   *gclog.Heap
-	closed bool
-}
+type fakeHeap struct{ closed bool }
 
-func (f *fakeHeap) Poll(time.Time) *gclog.Heap {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if f.heap == nil {
-		return nil
-	}
-	h := *f.heap
-	return &h
-}
+func (f *fakeHeap) Poll(time.Time) *gclog.Heap { return nil }
 
-func (f *fakeHeap) Close() error { f.mu.Lock(); f.closed = true; f.mu.Unlock(); return nil }
+func (f *fakeHeap) Close() error { f.closed = true; return nil }
 
 // startSampler runs a sampler on the fakes every 10 s until the test ends;
 // stop ends it and waits.

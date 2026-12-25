@@ -232,13 +232,13 @@ func TestNormalizeLevelNameWithoutLevelName(t *testing.T) {
 func TestUpgradeProtectsExistingWorld(t *testing.T) {
 	dir := t.TempDir()
 	write(t, dir, map[string]string{"world/level.dat": string(levelDat(t)), ".qumine/software.json": `{"type":"Quilt"}`})
-	if err := CheckUpgrade(dir, runtimev1.SoftwareQuilt, 5023); err != nil {
+	if _, err := CheckUpgrade(dir, runtimev1.SoftwareQuilt, 5023); err != nil {
 		t.Fatal(err)
 	}
-	if err := CheckUpgrade(dir, runtimev1.SoftwareQuilt, 4189); err == nil {
+	if _, err := CheckUpgrade(dir, runtimev1.SoftwareQuilt, 4189); err == nil {
 		t.Fatal("accepted a data version downgrade")
 	}
-	if err := CheckUpgrade(dir, runtimev1.SoftwareFabric, 5023); err == nil {
+	if _, err := CheckUpgrade(dir, runtimev1.SoftwareFabric, 5023); err == nil {
 		t.Fatal("silently changed mod loaders on an existing world")
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"regexp"
@@ -59,7 +60,7 @@ func (p Pin) modrinth(ctx context.Context, raw string) (string, string, error) {
 	}
 	var body bytes.Buffer
 	if _, err := dl.Fetch(ctx, "https://api.modrinth.com/v2/"+endpoint, &body, 2<<20); err != nil {
-		return "", "", errors.New("cannot fetch exact Modrinth version")
+		return "", "", fmt.Errorf("cannot fetch exact Modrinth version: %w", err)
 	}
 	var v struct {
 		ID          string
@@ -112,15 +113,11 @@ func (p Pin) modrinth(ctx context.Context, raw string) (string, string, error) {
 	}
 	sum, err := fetch.ParseChecksum("sha512:" + selected.Hashes.SHA512)
 	if err != nil {
-		return "", "", errors.New("missing or invalid Modrinth SHA-512")
+		return "", "", fmt.Errorf("missing or invalid Modrinth SHA-512: %w", err)
 	}
-	limit := int64(1 << 30)
-	if strings.HasSuffix(selected.URL, ".zip") {
-		limit = 2 << 30
-	}
-	name, _, err := dl.FetchFile(ctx, selected.URL, os.TempDir(), sum, limit)
+	name, _, err := dl.FetchFile(ctx, selected.URL, os.TempDir(), sum, sizeLimit("."+m[4]))
 	if err != nil {
-		return "", "", errors.New("cannot download or verify Modrinth file")
+		return "", "", fmt.Errorf("cannot download or verify Modrinth file: %w", err)
 	}
 	return name, selected.URL, nil
 }

@@ -4,10 +4,8 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
-	"maps"
 	"os"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -34,21 +32,21 @@ func ConfigurePaper(d *datadir.Dir, proxyProtocol bool) error {
 
 func configurePaper(d *datadir.Dir, proxyProtocol bool) error {
 	if !datadir.Exists(filepath.Join(d.Path, paperGlobalConfig)) && datadir.Exists(filepath.Join(d.Path, legacyPaperConfig)) {
-		if err := mergeYAML(d, legacyPaperConfig, yamlBools(map[string]bool{
-			"settings.proxy-protocol":           proxyProtocol,
-			"settings.velocity-support.enabled": false,
-		})); err != nil {
+		if err := mergeYAML(d, legacyPaperConfig, []yamlValue{
+			yamlScalar("settings.proxy-protocol", strconv.FormatBool(proxyProtocol)),
+			yamlScalar("settings.velocity-support.enabled", "false"),
+		}); err != nil {
 			return err
 		}
-	} else if err := mergeYAML(d, paperGlobalConfig, yamlBools(map[string]bool{
-		"proxies.proxy-protocol":   proxyProtocol,
-		"proxies.velocity.enabled": false,
-	})); err != nil {
+	} else if err := mergeYAML(d, paperGlobalConfig, []yamlValue{
+		yamlScalar("proxies.proxy-protocol", strconv.FormatBool(proxyProtocol)),
+		yamlScalar("proxies.velocity.enabled", "false"),
+	}); err != nil {
 		return err
 	}
 	// spigot.yml defaults to bungeecord: false; only fix an existing file.
 	if datadir.Exists(filepath.Join(d.Path, "spigot.yml")) {
-		return mergeYAML(d, "spigot.yml", yamlBools(map[string]bool{"settings.bungeecord": false}))
+		return mergeYAML(d, "spigot.yml", []yamlValue{yamlScalar("settings.bungeecord", "false")})
 	}
 	return nil
 }
@@ -58,7 +56,7 @@ func configurePaper(d *datadir.Dir, proxyProtocol bool) error {
 // with the verified build and preserve any user-specified mirror settings.
 func ConfigureLeaf(d *datadir.Dir) error {
 	return d.Update(func() error {
-		return mergeYAML(d, "config/leaf-loader.yml", yamlBools(map[string]bool{"auto-update.enabled": false}))
+		return mergeYAML(d, "config/leaf-loader.yml", []yamlValue{yamlScalar("auto-update.enabled", "false")})
 	})
 }
 
@@ -67,7 +65,7 @@ func ConfigureLeaf(d *datadir.Dir) error {
 func mergeYAML(d *datadir.Dir, name string, values []yamlValue) error {
 	data, err := datadir.ReadRegular(d.Root(), name, maxConfigFile)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("reading %s: %w", filepath.Base(name), err)
+		return err
 	}
 	out, err := setYAML(data, values)
 	if err != nil {
@@ -86,15 +84,6 @@ type yamlValue struct {
 	// Value its text and Style how it is written (0: plain where possible).
 	Tag, Value string
 	Style      yaml.Style
-}
-
-// yamlBools are booleans at dotted keys, in key order.
-func yamlBools(values map[string]bool) []yamlValue {
-	var out []yamlValue
-	for _, k := range slices.Sorted(maps.Keys(values)) {
-		out = append(out, yamlValue{Key: k, Tag: "!!bool", Value: strconv.FormatBool(values[k])})
-	}
-	return out
 }
 
 // setYAML sets scalars at dotted keys in a YAML document, in order,
@@ -122,7 +111,7 @@ func setYAML(data []byte, values []yamlValue) ([]byte, error) {
 	for _, v := range values {
 		setScalar(root, strings.Split(v.Key, "."), v)
 	}
-	// Preserve existing indentation and avoid reflowing user text on startup.
+	// Two-space indentation, and no reflowing of long user text.
 	return yaml.Dump(&doc, yaml.WithV3Defaults(), yaml.WithIndent(2), yaml.WithLineWidth(-1))
 }
 

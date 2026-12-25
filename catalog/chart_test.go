@@ -75,7 +75,7 @@ func TestChartReleaseImages(t *testing.T) {
 		}
 		want := imageTag("ghcr.io/qumine/server", selected[i].Runtime(), info.AppVersion)
 		published[want] = true
-		got := render("--set", "software="+target.Software.TypeName(), "--set-string", "version="+target.Version)
+		got := render("--set", "software="+string(target.Software.Type()), "--set-string", "version="+target.Version)
 		if got != want {
 			t.Errorf("chart requests %q, release builds %q", got, want)
 		}

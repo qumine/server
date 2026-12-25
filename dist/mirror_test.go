@@ -15,7 +15,7 @@ import (
 func TestMirrorOnlyServesVerifiedPins(t *testing.T) {
 	var calls atomic.Int32
 	origin := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.EscapedPath() != "/path/game%2B1.jar" || r.Header.Get("Authorization") != "" {
+		if r.URL.EscapedPath() != "/path/game%2B1.jar" {
 			t.Errorf("unexpected upstream request %s", r.URL)
 		}
 		if calls.Add(1) == 1 {
@@ -62,6 +62,12 @@ func TestMirrorOnlyServesVerifiedPins(t *testing.T) {
 		if get(target).Code != 404 {
 			t.Fatal(target)
 		}
+	}
+	r := httptest.NewRequest(http.MethodGet, path, nil)
+	r.Header.Set("Authorization", "Bearer x")
+	w := httptest.NewRecorder()
+	if m.ServeHTTP(w, r); w.Code != 404 {
+		t.Fatalf("a request with credentials got %d", w.Code)
 	}
 	if calls.Load() != 0 || get(path).Code != 502 {
 		t.Fatal("unlisted URL fetched or corrupt upload published")

@@ -15,7 +15,7 @@ import (
 )
 
 // A missing probe (for example, a standalone binary) never prevents a boot.
-func attachProbe(spec *console.Spec, global bool) *os.File {
+func attachProbe(spec *console.Spec, global, voice bool) *os.File {
 	const jar = "/opt/qumine/probe/agent.jar"
 	if _, err := os.Stat(jar); err != nil {
 		return nil
@@ -29,7 +29,7 @@ func attachProbe(spec *console.Spec, global bool) *os.File {
 	if global {
 		flag += "=global"
 	}
-	if os.Getenv("QUMINE_VOICE_RELAY") == "true" {
+	if voice {
 		if global {
 			flag += ",voice"
 		} else {

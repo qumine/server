@@ -7,7 +7,6 @@ package mrpack
 
 import (
 	"archive/zip"
-	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -20,6 +19,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	runtimev1 "github.com/qumine/server/api/runtime/v1"
 	"github.com/qumine/server/zipguard"
 )
 
@@ -37,12 +37,6 @@ const (
 	MaxURLLength    = 2048
 	MaxPathBytes    = 512
 	MaxPathSegments = 32
-
-	// maxEntries and maxDirectoryBytes bound the zip's central directory,
-	// which archive/zip loads whole, within the runtime's 96 MiB memory
-	// limit: about 200 bytes an entry plus its name.
-	maxEntries        = 150_000
-	maxDirectoryBytes = 32 << 20
 )
 
 // The override roots, in the order they apply: the later one wins.
@@ -68,25 +62,11 @@ const (
 	EnvUnsupported Env = "unsupported"
 )
 
-// SoftwareType is a loader as the runtime APIs name it; its values equal
-// theirs.
-type SoftwareType string
-
-const (
-	SoftwareFabric   SoftwareType = "Fabric"
-	SoftwareQuilt    SoftwareType = "Quilt"
-	SoftwareNeoForge SoftwareType = "NeoForge"
-	SoftwareForge    SoftwareType = "Forge"
-)
-
 // Index is a validated modrinth.index.json.
 type Index struct {
-	FormatVersion int
-	Game          string
-	VersionID     string
-	Name          string
-	Summary       string
-	Files         []File
+	VersionID string
+	Name      string
+	Files     []File
 	// Dependencies maps "minecraft" and the loader key to versions.
 	Dependencies map[string]string
 }
@@ -121,7 +101,6 @@ type rawIndex struct {
 	Game          string            `json:"game"`
 	VersionID     string            `json:"versionId"`
 	Name          string            `json:"name"`
-	Summary       string            `json:"summary"`
 	Files         []rawFile         `json:"files"`
 	Dependencies  map[string]string `json:"dependencies"`
 }
@@ -143,7 +122,7 @@ func invalid(format string, args ...any) error {
 // Open reads the zip in r and validates its index and override entries.
 // Every error wraps ErrInvalid.
 func Open(r io.ReaderAt, size int64) (*Pack, error) {
-	if err := zipguard.Check(r, size, maxEntries, maxDirectoryBytes); err != nil {
+	if err := zipguard.CheckJar(r, size); err != nil {
 		return nil, invalid("%v", err)
 	}
 	zr, err := zip.NewReader(r, size)
@@ -179,7 +158,7 @@ func Open(r io.ReaderAt, size int64) (*Pack, error) {
 			continue // client-overrides/ and anything else
 		}
 		rel := strings.TrimPrefix(f.Name, root)
-		if mode.IsDir() || strings.HasSuffix(rel, "/") {
+		if mode.IsDir() {
 			if mode&fs.ModeType != fs.ModeDir {
 				return nil, invalid("zip entry %q is not a regular file or directory", f.Name)
 			}
@@ -214,9 +193,6 @@ func Open(r io.ReaderAt, size int64) (*Pack, error) {
 // archive/zip's zipinsecurepath check does: an entry escaping it anywhere
 // refuses the pack, whatever GODEBUG says.
 func local(name string) bool {
-	if name == "" {
-		return true
-	}
 	if strings.HasPrefix(name, "/") || strings.Contains(name, `\`) {
 		return false
 	}
@@ -250,13 +226,9 @@ func parseIndex(data []byte) (*Index, error) {
 	if !utf8.Valid(data) {
 		return nil, invalid("%s is not UTF-8", IndexName)
 	}
-	dec := json.NewDecoder(bytes.NewReader(data))
 	var raw rawIndex
-	if err := dec.Decode(&raw); err != nil {
+	if err := json.Unmarshal(data, &raw); err != nil {
 		return nil, invalid("parsing %s: %v", IndexName, err)
-	}
-	if _, err := dec.Token(); err != io.EOF {
-		return nil, invalid("parsing %s: data after the object", IndexName)
 	}
 	if raw.FormatVersion == nil || *raw.FormatVersion != 1 {
 		return nil, invalid("formatVersion must be 1")
@@ -268,11 +240,8 @@ func parseIndex(data []byte) (*Index, error) {
 		return nil, invalid("more than %d files", MaxFiles)
 	}
 	ix := &Index{
-		FormatVersion: 1, Game: raw.Game, VersionID: raw.VersionID, Name: raw.Name, Summary: raw.Summary,
+		VersionID: raw.VersionID, Name: raw.Name,
 		Files: make([]File, 0, len(raw.Files)), Dependencies: raw.Dependencies,
-	}
-	if ix.Dependencies == nil {
-		ix.Dependencies = map[string]string{}
 	}
 	for i, rf := range raw.Files {
 		f, err := checkFile(rf)
@@ -310,7 +279,7 @@ func checkFile(rf rawFile) (File, error) {
 			return File{}, err
 		}
 	}
-	f.Downloads = slices.Clone(rf.Downloads)
+	f.Downloads = rf.Downloads
 	if rf.FileSize == nil || *rf.FileSize < 0 || *rf.FileSize > MaxFileBytes {
 		return File{}, fmt.Errorf("fileSize must be between 0 and %d", MaxFileBytes)
 	}
@@ -384,7 +353,7 @@ func (p *Pack) Overrides(fn func(rel string, f *zip.File) error) error {
 
 // Loader requires exactly one of fabric-loader, quilt-loader, forge or
 // neoforge alongside minecraft. Errors wrap ErrIncompatible.
-func (ix *Index) Loader() (SoftwareType, string, error) {
+func (ix *Index) Loader() (runtimev1.SoftwareType, string, error) {
 	var keys []string
 	for k := range ix.Dependencies {
 		if k != "minecraft" {
@@ -397,13 +366,13 @@ func (ix *Index) Loader() (SoftwareType, string, error) {
 	}
 	switch keys[0] {
 	case "quilt-loader":
-		return SoftwareQuilt, ix.Dependencies[keys[0]], nil
+		return runtimev1.SoftwareQuilt, ix.Dependencies[keys[0]], nil
 	case "fabric-loader":
-		return SoftwareFabric, ix.Dependencies[keys[0]], nil
+		return runtimev1.SoftwareFabric, ix.Dependencies[keys[0]], nil
 	case "forge":
-		return SoftwareForge, ix.Dependencies[keys[0]], nil
+		return runtimev1.SoftwareForge, ix.Dependencies[keys[0]], nil
 	case "neoforge":
-		return SoftwareNeoForge, ix.Dependencies[keys[0]], nil
+		return runtimev1.SoftwareNeoForge, ix.Dependencies[keys[0]], nil
 	}
 	return "", "", fmt.Errorf("%w: loader %q is not supported (fabric-loader, quilt-loader, forge, neoforge)", ErrIncompatible, keys[0])
 }
@@ -471,9 +440,6 @@ func checkPath(p string) error {
 		if s == "" || s == "." || s == ".." {
 			return bad("has an empty, . or .. segment")
 		}
-	}
-	if path.Clean(p) != p {
-		return bad("is not clean")
 	}
 	return nil
 }

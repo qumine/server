@@ -24,7 +24,9 @@ while [[ $1 != -o ]]; do
   shift
 done
 if [[ $tag == "native-v$VERSION" && -n $conflict ]]; then
-  echo '{"errors":[{"code":"DENIED"}]}' > "$2"
+  code=MANIFEST_UNKNOWN
+  [[ $conflict != 404 ]] || code=DENIED
+  echo "{\"errors\":[{\"code\":\"$code\"}]}" > "$2"
   echo "$conflict"
 elif [[ -f pushed ]]; then
   cp manifest "$2"
@@ -67,7 +69,7 @@ if digest="sha256:$(printf '%064d' 0)" bash "$script"; then
   exit 1
 fi
 echo '{"layers":[{"digest":"different"}]}' > manifest
-if bash "$script"; then
+if digest="sha256:$(sha256sum manifest | cut -d' ' -f1)" bash "$script"; then
   echo "Accepted conflicting chart archive" >&2
   exit 1
 fi

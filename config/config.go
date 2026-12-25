@@ -11,6 +11,7 @@ import (
 	"os"
 	"slices"
 
+	agentv1 "github.com/qumine/server/api/agent/v1"
 	runtimev1 "github.com/qumine/server/api/runtime/v1"
 )
 
@@ -24,7 +25,8 @@ type Paths struct {
 	RuntimeInfo string
 }
 
-// Environment variables beyond the contract, for tests.
+// Overrides outside the operator contract. Custom images use
+// QUMINE_RUNTIME_INFO, read only when QUMINE_RUNTIME is empty.
 const (
 	envJobRequest     = "QUMINE_JOB_REQUEST"
 	envTerminationLog = "QUMINE_TERMINATION_LOG"
@@ -40,7 +42,7 @@ func PathsFromEnv() Paths {
 		Access:      cmp.Or(os.Getenv(runtimev1.EnvAccess), runtimev1.AccessPath),
 		Data:        cmp.Or(os.Getenv(runtimev1.EnvData), runtimev1.DataPath),
 		AgentToken:  cmp.Or(os.Getenv(runtimev1.EnvAgentTokenFile), runtimev1.AgentTokenPath),
-		JobRequest:  cmp.Or(os.Getenv(envJobRequest), runtimev1.JobDir+"/request.json"),
+		JobRequest:  cmp.Or(os.Getenv(envJobRequest), runtimev1.JobDir+"/"+agentv1.JobRequestFile),
 		Termination: cmp.Or(os.Getenv(envTerminationLog), defaultTerminationLog),
 		RuntimeInfo: cmp.Or(os.Getenv(envRuntimeInfo), defaultRuntimeInfo),
 	}
@@ -75,7 +77,7 @@ func LoadRuntimeInfo(path string) (*RuntimeInfo, error) {
 	if err := json.Unmarshal(data, &ri); err != nil {
 		return nil, fmt.Errorf("parsing runtime info %s: %w", path, err)
 	}
-	if !ri.Type.Native() && ri.ServerJar == "" {
+	if ri.ServerJar == "" {
 		return nil, fmt.Errorf("runtime info %s names no server jar", path)
 	}
 	return &ri, nil

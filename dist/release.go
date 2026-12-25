@@ -16,7 +16,6 @@ import (
 	"runtime"
 	"strings"
 
-	runtimev1 "github.com/qumine/server/api/runtime/v1"
 	"github.com/qumine/server/config"
 	"github.com/qumine/server/console"
 )
@@ -152,13 +151,13 @@ func (c *Client) InstallJava(ctx context.Context, a *Artifact, dir string, dst, 
 }
 
 func (r Release) RuntimeInfo() *config.RuntimeInfo {
-	return &config.RuntimeInfo{Type: runtimev1.SoftwareType(r.Software.TypeName()), Version: r.Version, Build: r.Build, LoaderVersion: r.LoaderVersion, JavaMajor: r.JavaMajor, DataVersion: r.DataVersion}
+	return &config.RuntimeInfo{Type: r.Software.Type(), Version: r.Version, Build: r.Build, LoaderVersion: r.LoaderVersion, JavaMajor: r.JavaMajor, DataVersion: r.DataVersion}
 }
 
 // A valid package must still match the metadata the operator uses to
 // decide world compatibility, even if only the catalog entry changed.
 func (r Release) CheckInfo(ri *config.RuntimeInfo) error {
-	if string(ri.Type) != r.Software.TypeName() || ri.Version != r.Version || ri.JavaMajor != r.JavaMajor ||
+	if ri.Type != r.Software.Type() || ri.Version != r.Version || ri.JavaMajor != r.JavaMajor ||
 		ri.DataVersion != r.DataVersion || ri.LoaderVersion != r.LoaderVersion || ri.Build != r.Build {
 		return fmt.Errorf("%s %s installation metadata differs from the pin", r.Software, r.Version)
 	}
@@ -169,25 +168,15 @@ func (r Release) CheckInfo(ri *config.RuntimeInfo) error {
 func (a Artifact) Selection() string { return cmp.Or(a.LoaderVersion, a.Build) }
 
 // Find keeps a malformed bundled pin distinct from an unlisted version.
-// For multiple locked builds, use the unqualified key as the default.
 func (rs Releases) Find(sw Software, game, pin string) (Release, bool, error) {
-	key := string(sw) + ":" + game
-	if pin != "" {
-		if _, ok := rs[key+"@"+pin]; ok {
-			key += "@" + pin
-		}
-	}
-	if _, ok := rs[key]; !ok {
+	if _, ok := rs[string(sw)+":"+game]; !ok {
 		return Release{}, false, nil
 	}
-	r, err := rs.lookup(sw, game, key)
+	r, err := rs.Lookup(sw, game)
 	if err != nil {
 		return Release{}, false, err
 	}
 	if pin != "" && r.Selection() != pin {
-		if strings.Contains(key, "@") {
-			return Release{}, false, fmt.Errorf("manifest selector mismatch for %s", key)
-		}
 		return Release{}, false, nil
 	}
 	return r, true, nil

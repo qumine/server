@@ -23,5 +23,4 @@ Every pull request and every merge group runs the same four checks in parallel. 
 
 For local commands see [contributor checks](../CONTRIBUTING.md#test-your-changes). Follow the [DCO instructions](../CONTRIBUTING.md#dco-sign-off) for each commit.
 
-<a id="contributions-and-publishing"></a><a id="enable-the-queue-after-publication"></a>
 See the [repository maintenance guide](maintenance.md#repository-checks) for repository settings.

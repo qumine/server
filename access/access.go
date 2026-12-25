@@ -7,6 +7,7 @@
 package access
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -44,8 +45,8 @@ type state struct {
 	// AppliedGeneration is the generation of the access file whose lists
 	// were last asserted in full, and Asserted what it lists. An access
 	// file with this generation (other than 0) is not asserted again.
-	AppliedGeneration int64     `json:"appliedGeneration,omitempty"`
-	Asserted          *asserted `json:"asserted,omitempty"`
+	AppliedGeneration int64    `json:"appliedGeneration,omitempty"`
+	Asserted          asserted `json:"asserted"`
 }
 
 // asserted are the lists of the access file of AppliedGeneration, with
@@ -103,7 +104,7 @@ func desiredOps(a *runtimev1.Access) []operator {
 
 // desiredPlayers resolves allowlist names without a UUID. Names that cannot
 // be resolved yet are skipped. A failed lookup, unlike a name no account
-// has, says nothing about the name, so it is returned too.
+// has, says nothing about the name, so it is returned instead of logged.
 func (m *Manager) desiredPlayers(ctx context.Context, a *runtimev1.Access) ([]player, error) {
 	if a.Allowlist == nil {
 		return nil, nil
@@ -112,21 +113,18 @@ func (m *Manager) desiredPlayers(ctx context.Context, a *runtimev1.Access) ([]pl
 	var errs []error
 	for _, p := range a.Allowlist.Players {
 		name := p.Name
-		uuid := p.UUID
 		key := strings.ToLower(name)
-		if uuid == "" {
-			uuid = m.st.Resolved[key]
-		}
-		if uuid == "" && m.Resolver != nil && !strings.HasPrefix(name, ".") {
+		uuid := cmp.Or(p.UUID, m.st.Resolved[key])
+		if uuid == "" && !strings.HasPrefix(name, ".") {
 			rctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 			u, err := m.Resolver.Resolve(rctx, name)
 			cancel()
-			if err != nil {
+			switch {
+			case errors.Is(err, ErrNoAccount):
 				m.log().Warn("cannot resolve allowlist player yet", "player", name, "err", err)
-				if !errors.Is(err, ErrNoAccount) {
-					errs = append(errs, fmt.Errorf("resolving allowlist player %s: %w", name, err))
-				}
-			} else {
+			case err != nil:
+				errs = append(errs, fmt.Errorf("resolving allowlist player %s: %w", name, err))
+			default:
 				uuid = u
 				// Kept, so a later owner of the name inherits nothing.
 				m.st.Resolved[key] = u
@@ -146,7 +144,7 @@ func (m *Manager) desiredPlayers(ctx context.Context, a *runtimev1.Access) ([]pl
 func allowlistEnabled(a *runtimev1.Access) bool { return a.Allowlist != nil && a.Allowlist.Enabled }
 
 // unchanged reports whether a's lists were asserted in full already, so
-// in-game changes stand. Generation 0 (an older operator) is asserted at
+// in-game changes stand. Generation 0 (the standalone chart) is asserted at
 // every change.
 func (m *Manager) unchanged(a *runtimev1.Access) bool {
 	return a.Generation != 0 && a.Generation == m.st.AppliedGeneration
@@ -177,9 +175,7 @@ func (m *Manager) addResolved(players []player) (added bool, err error) {
 		return false, fmt.Errorf("writing whitelist.json: %w", err)
 	}
 	m.st.Allowlist = append(m.st.Allowlist, resolved...)
-	if m.st.Asserted != nil {
-		m.st.Asserted.Allowlist = append(m.st.Asserted.Allowlist, resolved...)
-	}
+	m.st.Asserted.Allowlist = append(m.st.Asserted.Allowlist, resolved...)
 	return true, nil
 }
 
@@ -194,7 +190,10 @@ func (m *Manager) Prepare(ctx context.Context, a *runtimev1.Access) (retry bool,
 		return false, err
 	}
 	ops := desiredOps(a)
-	players, lookupErr := m.desiredPlayers(ctx, a) // logged
+	players, lookupErr := m.desiredPlayers(ctx, a)
+	if lookupErr != nil {
+		m.log().Warn("cannot resolve allowlist players yet", "err", lookupErr)
+	}
 	if m.unchanged(a) {
 		err = m.Dir.Update(func() error {
 			if _, err := m.addResolved(players); err != nil {
@@ -234,7 +233,7 @@ func (m *Manager) Prepare(ctx context.Context, a *runtimev1.Access) (retry bool,
 		enabled := allowlistEnabled(a)
 		m.st.Operators, m.st.Allowlist, m.st.AllowlistEnabled = ops, players, &enabled
 		m.st.AppliedGeneration = a.Generation
-		m.st.Asserted = &asserted{Operators: slices.Clone(ops), Allowlist: slices.Clone(players), AllowlistEnabled: enabled}
+		m.st.Asserted = asserted{Operators: slices.Clone(ops), Allowlist: slices.Clone(players), AllowlistEnabled: enabled}
 		return m.Dir.SaveState(stateFile, m.st)
 	})
 	return lookupErr != nil && err == nil, err

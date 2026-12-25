@@ -4,7 +4,7 @@ Use the [stable release assets](https://github.com/qumine/server/releases) to ve
 
 ## Verify delivery
 
-Use Bash, shasum, a current authenticated GitHub CLI and a fresh directory. Replace the example version with the release you intend to use. Check [release immutability](https://docs.github.com/en/repositories/releasing-projects-on-github/verifying-the-integrity-of-a-release) first.
+Use Bash, shasum, a current authenticated GitHub CLI and a fresh directory. Replace the example version with the release you intend to use. Check [release immutability](https://docs.github.com/en/code-security/how-tos/secure-your-supply-chain/secure-your-dependencies/verify-release-integrity) first.
 
 ```sh
 set -eu
@@ -51,5 +51,4 @@ For v0.2.0, the [original run](https://github.com/qumine/server/actions/runs/508
 
 Stop on a failed check. Keep the verified chart and image digests with your deployment record.
 
-<a id="development-image"></a><a id="prepare-a-version"></a><a id="trust-release-signers"></a><a id="publish"></a><a id="discord-announcements"></a>
 Maintainers can find the [release procedure](maintenance.md) in the repository.

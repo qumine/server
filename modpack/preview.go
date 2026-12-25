@@ -45,7 +45,8 @@ func (c *Changes) FreedPaths(addonPath func(string) bool) map[string]bool {
 }
 
 // Preview checks sources and compares the candidate with a read-only snapshot.
-// Without a volume, assume a fresh installation.
+// Without a volume, assume a fresh installation. p must come from a Check
+// that opened the archive, as every Check without a volume does.
 func (s *Syncer) Preview(ctx context.Context, p *Plan, scan *addons.FabricScan) (*Changes, error) {
 	var st state
 	if s.Dir != nil {
@@ -55,10 +56,6 @@ func (s *Syncer) Preview(ctx context.Context, p *Plan, scan *addons.FabricScan) 
 		if err := s.checkDestinations(&st, p); err != nil {
 			return nil, err
 		}
-	}
-	// A fast-path plan has no manifest. Check jobs always open the archive.
-	if p != nil && p.Cached {
-		return nil, nil
 	}
 	if p == nil {
 		if st.empty() {

@@ -17,13 +17,11 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/qumine/server/zipguard"
 )
 
 const (
-	maxArchives = 16
 	maxPacks    = 32
 	maxDownload = 256 << 20
 	maxExpanded = 512 << 20
@@ -240,7 +238,7 @@ func (p *Plan) unzip(ctx context.Context, z *zip.Reader, root *os.Root, nested b
 			return nil, nil, fmt.Errorf("non-regular pack file %q", name)
 		}
 		dst, err := filepath.Localize(name)
-		if err != nil || !filepath.IsLocal(dst) {
+		if err != nil {
 			return nil, nil, fmt.Errorf("non-local pack path %.128q", name)
 		}
 		switch {
@@ -269,7 +267,7 @@ func (p *Plan) unzip(ctx context.Context, z *zip.Reader, root *os.Root, nested b
 }
 
 func validEntryName(name string) bool {
-	return fs.ValidPath(name) && name != "." && utf8.ValidString(name) && len(name) <= 512 && !strings.ContainsAny(name, "\\:\x00\r\n")
+	return fs.ValidPath(name) && name != "." && len(name) <= 512 && !strings.ContainsAny(name, "\\:\x00\r\n")
 }
 
 func unzipFile(root *os.Root, entry *zip.File, dst string, buf []byte) error {

@@ -7,5 +7,4 @@
 /go.work.sum
 .env
 .env.*
-!.env.example
 .DS_Store

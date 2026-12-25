@@ -44,7 +44,7 @@ func dataVersion(r io.Reader) (int32, error) {
 	if bytes.Equal(head, []byte{0x1f, 0x8b}) {
 		gz, err := gzip.NewReader(br)
 		if err != nil {
-			return 0, fmt.Errorf("level.dat: %w", err)
+			return 0, err
 		}
 		defer gz.Close()
 		src = gz
@@ -52,58 +52,50 @@ func dataVersion(r io.Reader) (int32, error) {
 	d := &decoder{r: bufio.NewReader(io.LimitReader(src, maxSize))}
 	typ, err := d.r.ReadByte()
 	if err != nil {
-		return 0, fmt.Errorf("level.dat: %w", err)
+		return 0, err
 	}
 	if typ != tagCompound {
-		return 0, fmt.Errorf("level.dat: root tag is type %d, not a compound", typ)
+		return 0, fmt.Errorf("root tag is type %d, not a compound", typ)
 	}
 	if err := d.skipString(); err != nil {
 		return 0, err
 	}
-	for {
-		typ, name, err := d.tagHeader()
-		if err != nil {
-			return 0, err
-		}
-		if typ == tagEnd {
-			return 0, errNoDataVersion
-		}
-		if typ == tagCompound && name == "Data" {
-			break
-		}
-		if err := d.skip(typ, 1); err != nil {
-			return 0, err
-		}
+	if err := d.find(tagCompound, "Data", 1); err != nil {
+		return 0, err
 	}
-	for {
-		typ, name, err := d.tagHeader()
-		if err != nil {
-			return 0, err
-		}
-		if typ == tagEnd {
-			return 0, errNoDataVersion
-		}
-		if name == "DataVersion" && typ == tagInt {
-			var v int32
-			if err := binary.Read(d.r, binary.BigEndian, &v); err != nil {
-				return 0, fmt.Errorf("level.dat: %w", err)
-			}
-			return v, nil
-		}
-		if err := d.skip(typ, 2); err != nil {
-			return 0, err
-		}
+	if err := d.find(tagInt, "DataVersion", 2); err != nil {
+		return 0, err
 	}
+	return d.i32()
 }
 
 type decoder struct {
 	r *bufio.Reader
 }
 
+// find skips the tags of a compound up to the payload of the named one.
+func (d *decoder) find(typ byte, name string, depth int) error {
+	for {
+		t, n, err := d.tagHeader()
+		if err != nil {
+			return err
+		}
+		if t == tagEnd {
+			return errNoDataVersion
+		}
+		if t == typ && n == name {
+			return nil
+		}
+		if err := d.skip(t, depth); err != nil {
+			return err
+		}
+	}
+}
+
 func (d *decoder) tagHeader() (byte, string, error) {
 	typ, err := d.r.ReadByte()
 	if err != nil {
-		return 0, "", fmt.Errorf("level.dat: %w", unexpected(err))
+		return 0, "", unexpected(err)
 	}
 	if typ == tagEnd {
 		return tagEnd, "", nil
@@ -112,16 +104,9 @@ func (d *decoder) tagHeader() (byte, string, error) {
 	if err != nil {
 		return 0, "", err
 	}
-	if n > 1024 {
-		// Skipped without allocating; the names looked for are short.
-		if _, err := d.r.Discard(int(n)); err != nil {
-			return 0, "", fmt.Errorf("level.dat: %w", unexpected(err))
-		}
-		return typ, "", nil
-	}
 	buf := make([]byte, n)
 	if _, err := io.ReadFull(d.r, buf); err != nil {
-		return 0, "", fmt.Errorf("level.dat: %w", unexpected(err))
+		return 0, "", unexpected(err)
 	}
 	return typ, string(buf), nil
 }
@@ -129,7 +114,7 @@ func (d *decoder) tagHeader() (byte, string, error) {
 func (d *decoder) u16() (uint16, error) {
 	var b [2]byte
 	if _, err := io.ReadFull(d.r, b[:]); err != nil {
-		return 0, fmt.Errorf("level.dat: %w", unexpected(err))
+		return 0, unexpected(err)
 	}
 	return binary.BigEndian.Uint16(b[:]), nil
 }
@@ -137,14 +122,14 @@ func (d *decoder) u16() (uint16, error) {
 func (d *decoder) i32() (int32, error) {
 	var b [4]byte
 	if _, err := io.ReadFull(d.r, b[:]); err != nil {
-		return 0, fmt.Errorf("level.dat: %w", unexpected(err))
+		return 0, unexpected(err)
 	}
 	return int32(binary.BigEndian.Uint32(b[:])), nil
 }
 
 func (d *decoder) discard(n int64) error {
 	if _, err := io.CopyN(io.Discard, d.r, n); err != nil {
-		return fmt.Errorf("level.dat: %w", unexpected(err))
+		return unexpected(err)
 	}
 	return nil
 }
@@ -163,7 +148,7 @@ func (d *decoder) length() (int64, error) {
 		return 0, err
 	}
 	if n < 0 {
-		return 0, fmt.Errorf("level.dat: negative length %d", n)
+		return 0, fmt.Errorf("negative length %d", n)
 	}
 	return int64(n), nil
 }
@@ -194,7 +179,7 @@ func scalarSize(typ byte) int64 {
 
 func (d *decoder) skip(typ byte, depth int) error {
 	if depth > maxDepth {
-		return errors.New("level.dat: nesting too deep")
+		return errors.New("nesting too deep")
 	}
 	if size := scalarSize(typ); size > 0 {
 		return d.discard(size)
@@ -211,7 +196,7 @@ func (d *decoder) skip(typ byte, depth int) error {
 	case tagList:
 		elem, err := d.r.ReadByte()
 		if err != nil {
-			return fmt.Errorf("level.dat: %w", unexpected(err))
+			return unexpected(err)
 		}
 		if size := scalarSize(elem); size > 0 {
 			return d.skipArray(size)
@@ -240,7 +225,7 @@ func (d *decoder) skip(typ byte, depth int) error {
 			}
 		}
 	default:
-		return fmt.Errorf("level.dat: unknown tag type %d", typ)
+		return fmt.Errorf("unknown tag type %d", typ)
 	}
 }
 

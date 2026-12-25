@@ -32,7 +32,7 @@ type fillBuild struct {
 func (c *Client) resolvePaperMC(ctx context.Context, vj *versionJSON, sw Software, version, build string) (*Artifact, error) {
 	fillURL := cmp.Or(c.FillURL, defaultFillURL)
 	if sw == Leaf {
-		fillURL = cmp.Or(c.LeafURL, defaultLeafURL)
+		fillURL = defaultLeafURL
 	}
 	var fv fillVersion
 	if _, err := c.getJSON(ctx, fmt.Sprintf("%s/projects/%s/versions/%s", fillURL, sw, version), &fv); err != nil {
@@ -63,9 +63,7 @@ func (c *Client) resolvePaperMC(ctx context.Context, vj *versionJSON, sw Softwar
 	}
 	a := &Artifact{Software: sw, Version: version, Build: strconv.Itoa(chosen.ID), URL: dl.URL, Algorithm: "sha256", Digest: sha,
 		JavaMajor: max(floor, vj.JavaVersion.MajorVersion, fv.Version.Java.Version.Minimum)}
-	if server := vj.Downloads.Server; server != nil {
-		a.GameURL, a.GameSHA1 = server.URL, server.SHA1
-	}
+	a.GameURL, a.GameSHA1 = vj.Downloads.Server.URL, vj.Downloads.Server.SHA1
 	return a, nil
 }
 

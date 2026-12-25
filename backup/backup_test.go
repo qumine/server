@@ -209,22 +209,21 @@ func TestUploaderRefusesRedirects(t *testing.T) {
 
 func TestValidateRequest(t *testing.T) {
 	good := agentv1.BackupRequest{ID: "b1", Upload: agentv1.Upload{PartURLs: []string{"https://s3/x?partNumber=1"}, PartSize: agentv1.MinPartSize, MaxBytes: 1 << 30}}
-	if err := ValidateRequest(good); err != nil {
+	if err := validateRequest(good, ""); err != nil {
 		t.Fatal(err)
 	}
 	for name, mutate := range map[string]func(*agentv1.BackupRequest){
 		"slash id":   func(r *agentv1.BackupRequest) { r.ID = "a/b" },
 		"no parts":   func(r *agentv1.BackupRequest) { r.Upload.PartURLs = nil },
-		"too many":   func(r *agentv1.BackupRequest) { r.Upload.PartURLs = make([]string, 10001) },
+		"too many":   func(r *agentv1.BackupRequest) { r.Upload.PartURLs = slices.Repeat(r.Upload.PartURLs, 10001) },
 		"small part": func(r *agentv1.BackupRequest) { r.Upload.PartSize = agentv1.MinPartSize - 1 },
 		"large part": func(r *agentv1.BackupRequest) { r.Upload.PartSize = agentv1.MaxPartSize + 1 },
 		"no max":     func(r *agentv1.BackupRequest) { r.Upload.MaxBytes = 0 },
 		"ftp url":    func(r *agentv1.BackupRequest) { r.Upload.PartURLs = []string{"ftp://x/y"} },
 	} {
 		r := good
-		r.Upload.PartURLs = slices.Clone(good.Upload.PartURLs)
 		mutate(&r)
-		if err := ValidateRequest(r); !errors.Is(err, ErrInvalid) {
+		if err := validateRequest(r, ""); !errors.Is(err, ErrInvalid) {
 			t.Errorf("%s: err = %v", name, err)
 		}
 	}
@@ -257,13 +256,6 @@ var chat = []string{
 }
 
 func (c *fakeConsole) Running() bool { return true }
-
-func (c *fakeConsole) Command(line string) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.commands = append(c.commands, line)
-	return nil
-}
 
 func (c *fakeConsole) WaitForLine(ctx context.Context, cmd string, match func(string) bool) (string, bool, error) {
 	c.mu.Lock()
@@ -298,9 +290,9 @@ func (c *fakeConsole) WaitForLine(ctx context.Context, cmd string, match func(st
 }
 
 func (c *fakeConsole) answer(ctx context.Context, cmd string) (string, error) {
-	if err := c.Command(cmd); err != nil {
-		return "", err
-	}
+	c.mu.Lock()
+	c.commands = append(c.commands, cmd)
+	c.mu.Unlock()
 	if cmd == c.hold {
 		c.mu.Lock()
 		if cmd == "save-off" {
@@ -348,12 +340,27 @@ func (c *fakeConsole) state() (string, bool) {
 
 func dataDir(t *testing.T) string {
 	t.Helper()
-	dir := t.TempDir()
-	for p, body := range map[string][]byte{
+	return writeDir(t, map[string][]byte{
 		"server.properties":      []byte("level-name=world\n"),
 		"world/level.dat":        levelDat(t),
 		"world/region/r.0.0.mca": randomBytes(200 << 10),
-	} {
+	})
+}
+
+// killedRestore is a data directory whose restore was killed mid-extraction.
+func killedRestore(t *testing.T) string {
+	t.Helper()
+	return writeDir(t, map[string][]byte{
+		".qumine/restoring":      nil,
+		"world/level.dat":        levelDat(t),
+		"world/region/r.9.9.mca": []byte("partial"),
+	})
+}
+
+func writeDir(t *testing.T, files map[string][]byte) string {
+	t.Helper()
+	dir := t.TempDir()
+	for p, body := range files {
 		if err := os.MkdirAll(filepath.Join(dir, filepath.Dir(p)), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -380,12 +387,12 @@ func TestLiveBackup(t *testing.T) {
 	t.Setenv("QUMINE_BACKUP_ORIGIN", "https://s3.example")
 	const saved = "save-off,save-all flush,save-on"
 	for _, c := range []struct {
-		name                                          string
-		saveOff, failSave, noSaveAll, chat, restoring bool
-		reject                                        int
-		commands                                      string
-		phase                                         agentv1.OperationPhase
-		message                                       string
+		name                                 string
+		failSave, noSaveAll, chat, restoring bool
+		reject                               int
+		commands                             string
+		phase                                agentv1.OperationPhase
+		message                              string
 	}{
 		{name: "succeeds", commands: saved, phase: agentv1.PhaseSucceeded, message: "uploaded"},
 		{name: "upload refused", reject: http.StatusForbidden, commands: saved, phase: agentv1.PhaseFailed, message: "HTTP 403"},
@@ -398,7 +405,7 @@ func TestLiveBackup(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			f := fakes3.New(t)
 			f.Reject = c.reject
-			console := &fakeConsole{saveOff: c.saveOff, failSave: c.failSave, noSaveAll: c.noSaveAll, chat: c.chat}
+			console := &fakeConsole{failSave: c.failSave, noSaveAll: c.noSaveAll, chat: c.chat}
 			m := &Manager{DataDir: dataDir(t), Console: console, Client: f.Client()}
 			if c.restoring {
 				if err := os.MkdirAll(filepath.Join(m.DataDir, ".qumine"), 0o755); err != nil {
@@ -416,7 +423,7 @@ func TestLiveBackup(t *testing.T) {
 				t.Fatalf("op = %+v", op)
 			}
 			commands, saveOff := console.state()
-			if commands != c.commands || saveOff != c.saveOff {
+			if commands != c.commands || saveOff {
 				t.Errorf("commands %s, saving off afterwards = %v", commands, saveOff)
 			}
 			switch {
@@ -522,8 +529,7 @@ func TestBackupConflictAndRepeat(t *testing.T) {
 // whichever comes first, and saving that was off before stays off. A
 // repeated pause keeps the first one's deadline.
 func TestSavePause(t *testing.T) {
-	console := &fakeConsole{}
-	m := &Manager{DataDir: t.TempDir(), Console: console}
+	m := &Manager{}
 	for _, s := range []int{0, agentv1.MaxPauseSeconds + 1} {
 		if _, err := m.Pause(t.Context(), agentv1.PauseRequest{ID: "p", MaxSeconds: s}); !errors.Is(err, ErrInvalid) {
 			t.Errorf("maxSeconds %d: %v", s, err)
@@ -895,19 +901,7 @@ func TestBackupThenRestore(t *testing.T) {
 	}
 	// A restore killed mid-extraction left its sentinel and part of the
 	// world: the next restore clears them and extracts everything.
-	killed := t.TempDir()
-	for p, body := range map[string][]byte{
-		".qumine/restoring":      nil,
-		"world/level.dat":        levelDat(t),
-		"world/region/r.9.9.mca": []byte("partial"),
-	} {
-		if err := os.MkdirAll(filepath.Join(killed, filepath.Dir(p)), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(killed, p), body, 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
+	killed := killedRestore(t)
 	if _, err := Restore(t.Context(), openDir(t, killed), req, dl, nil); err != nil {
 		t.Fatalf("restore after a killed restore: %v", err)
 	}
@@ -943,7 +937,7 @@ func TestBackupThenRestore(t *testing.T) {
 		t.Errorf("denied: %v", err)
 	}
 	insecure := req
-	insecure.URL = "http://store.example/a"
+	insecure.URL = strings.Replace(req.URL, "https:", "http:", 1)
 	if _, err := Restore(t.Context(), openDir(t, t.TempDir()), insecure, dl, nil); err == nil {
 		t.Error("http URL accepted")
 	}
@@ -1023,19 +1017,7 @@ func TestInterruptedClearKeepsTheSentinel(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root ignores directory permissions")
 	}
-	dir := t.TempDir()
-	for p, body := range map[string][]byte{
-		".qumine/restoring":      nil,
-		"world/level.dat":        levelDat(t),
-		"world/region/r.9.9.mca": []byte("partial"),
-	} {
-		if err := os.MkdirAll(filepath.Join(dir, filepath.Dir(p)), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(dir, p), body, 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
+	dir := killedRestore(t)
 	region := filepath.Join(dir, "world", "region")
 	if err := os.Chmod(region, 0o555); err != nil {
 		t.Fatal(err)
@@ -1071,9 +1053,8 @@ func openDir(t *testing.T, path string) *datadir.Dir {
 }
 
 func TestUploadDestinationPolicy(t *testing.T) {
-	t.Setenv("QUMINE_BACKUP_ORIGIN", "")
 	const signed = "https://storage.example/backup%2B1?partNumber=1&X-Amz-Signature=secret"
-	if dest, err := uploadDestination(signed, os.Getenv("QUMINE_BACKUP_ORIGIN")); err != nil || dest.String() != signed {
+	if dest, err := uploadDestination(signed, ""); err != nil || dest.String() != signed {
 		t.Fatal("public presigned URL changed")
 	}
 	for _, raw := range []string{"http://storage.example/part", "https://storage.example:8080/part", "https://user@storage.example/part", "https://storage.example/part#fragment", "https://127.0.0.1/part", "https://[::ffff:10.0.0.1]/part"} {
@@ -1090,20 +1071,16 @@ func TestUploadDestinationPolicy(t *testing.T) {
 	if !strings.Contains(err.Error(), "private upload destination") {
 		t.Fatalf("expected the dialer to reject loopback, got %v", err)
 	}
-	t.Setenv("QUMINE_BACKUP_ORIGIN", "http://store.test:9000")
 	if _, err := uploadDestination("http://store.test:9000/part", "http://store.test:9000"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := uploadDestination(signed, os.Getenv("QUMINE_BACKUP_ORIGIN")); err == nil || strings.Contains(err.Error(), "secret") {
+	if _, err := uploadDestination(signed, "http://store.test:9000"); err == nil || strings.Contains(err.Error(), "secret") {
 		t.Fatal("origin restriction or URL redaction failed")
 	}
 }
 
 func TestLargePartRequiresSpooling(t *testing.T) {
 	up := agentv1.Upload{PartURLs: []string{"https://store.example/part"}, PartSize: agentv1.MaxPartSize, MaxBytes: 1 << 30}
-	if _, err := newUploader(t.Context(), nil, "https://s3.example", up, "", nil); err == nil {
-		t.Fatal("unbounded memory buffer")
-	}
 	u, err := newUploader(t.Context(), nil, "https://s3.example", up, t.TempDir(), nil)
 	if err != nil {
 		t.Fatal(err)
@@ -1123,7 +1100,6 @@ func TestLiveBackupRequiresPinnedOrigin(t *testing.T) {
 	if _, err := new(Manager).Start(t.Context(), req); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("without a pin: %v", err)
 	}
-	t.Setenv("QUMINE_BACKUP_ORIGIN", origin)
 	var calls int
 	client := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
 		calls++

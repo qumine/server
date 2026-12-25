@@ -73,7 +73,7 @@ func (s *Server) Handler() http.Handler {
 		_, _ = io.WriteString(w, "ok\n")
 	})
 	mux.HandleFunc("GET "+agentv1.PathReadyz, func(w http.ResponseWriter, _ *http.Request) {
-		if s.Agent != nil && s.Agent.Ready() {
+		if s.Agent.Ready() {
 			_, _ = io.WriteString(w, "ok\n")
 			return
 		}

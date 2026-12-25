@@ -102,7 +102,7 @@ func run(ctx context.Context, opts JobOptions, log *slog.Logger) (string, agentv
 }
 
 func runBackup(ctx context.Context, opts JobOptions, req agentv1.BackupRequest, log *slog.Logger) agentv1.JobResult {
-	if err := ValidateRequest(req); err != nil {
+	if err := validateRequest(req, os.Getenv("QUMINE_BACKUP_ORIGIN")); err != nil {
 		return failed(err)
 	}
 	log.Info("archiving the stopped data directory", "backup", req.ID)

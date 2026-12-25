@@ -4,13 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"os"
-	"syscall"
 	"time"
 
 	runtimev1 "github.com/qumine/server/api/runtime/v1"
+	"github.com/qumine/server/datadir"
 	"github.com/qumine/server/dist"
 )
 
@@ -33,12 +32,7 @@ func copyFloodgateKey(ctx context.Context, dir string) error {
 			return errors.New("invalid Floodgate key file")
 		}
 		if err == nil && info.Size() == size {
-			f, err := root.OpenFile("key.pem", os.O_RDONLY|syscall.O_NONBLOCK, 0)
-			if err != nil {
-				return err
-			}
-			data, err := io.ReadAll(io.LimitReader(f, size+1))
-			f.Close()
+			data, err := datadir.ReadRegular(root, "key.pem", size)
 			if err != nil {
 				return err
 			}

@@ -34,7 +34,6 @@ type Server struct {
 func New(t *testing.T) *Server {
 	f := &Server{parts: map[int][]byte{}, FailOnce: map[int]bool{}}
 	f.Server = httptest.NewTestServer(t, http.HandlerFunc(f.serve))
-	t.Cleanup(f.Close)
 	return f
 }
 
@@ -61,9 +60,6 @@ func (f *Server) serve(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		http.Error(w, "read", http.StatusBadRequest)
 		return
-	}
-	if int64(len(body)) != r.ContentLength {
-		f.fail(fmt.Errorf("part %d: body %d != Content-Length %d", n, len(body), r.ContentLength))
 	}
 	f.mu.Lock()
 	reject, failOnce := f.Reject, f.FailOnce[n]

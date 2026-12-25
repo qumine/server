@@ -40,7 +40,8 @@ for line in git("log", "--first-parent", "--format=%h %s", f"{previous}..HEAD" i
     groups[category].append(f"* {prefix}{title} ({sha})")
 
 print("[Install](https://server.qumine.io/docs/) · [Upgrade](https://server.qumine.io/docs/compatibility/) · "
-      "[Verify](https://server.qumine.io/docs/releases/#verify-delivery)")
+      "[Verify](https://server.qumine.io/docs/releases/#verify-delivery) · "
+      f"[Changelog]({repo}/blob/{tag}/CHANGELOG.md)")
 for heading, changes in groups.items():
     if changes:
         print(f"\n### {heading}\n")

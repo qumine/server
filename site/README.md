@@ -14,7 +14,7 @@ npm run dev
 - Keep [Helm defaults](../charts/server/values.yaml), [release pins](../charts/server/versions.json) and the [release list](../catalog/release.txt) in their original files. The [homepage](src/components/Hero.astro) uses the defaults and pins to generate starter values.
 - Edit the security policy, changelog and contributor guide at the repository root.
 
-Register new guides in [guides.mjs](guides.mjs) under both the source map and the appropriate section. The build loads the original Markdown, rewrites relative links and checks the generated HTML and links from all three READMEs. The section order drives the tabs, sidebar and page links. Keep the [values tables](../docs/values.md) in sync with the chart. The checker compares each dotted key and JSON-formatted default. Restart the development server after changing imported documentation.
+Register new guides in [guides.mjs](guides.mjs) with their section. The build loads the original Markdown, rewrites relative links and checks the generated HTML and links from all three READMEs. The guide order drives the tabs, sidebar and page links. Keep the [values tables](../docs/values.md) in sync with the chart. The checker compares each dotted key and JSON-formatted default. Restart the development server after changing imported documentation.
 
 ## Publish
 

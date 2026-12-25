@@ -55,13 +55,10 @@ func (p *Plan) Close() {
 }
 
 // Check validates every archive and its dependencies before modifying the
-// volume. Pass nil for d when running the pre-upgrade Job.
+// volume. A nil d, as in a Job without a volume, skips the archive cache.
 func Check(ctx context.Context, d *datadir.Dir, dl *fetch.Downloader, game string, spec []runtimev1.BedrockPack) (*Plan, error) {
 	if len(spec) == 0 {
 		return nil, nil
-	}
-	if len(spec) > maxArchives {
-		return nil, errors.New("too many Bedrock archives")
 	}
 	p := &Plan{ids: map[string]bool{}, downloads: map[string]string{}}
 	parts := strings.Split(game, ".")
@@ -294,10 +291,10 @@ func readActivations(root *os.Root, rel string) ([]byte, []json.RawMessage, erro
 	if err != nil {
 		return nil, nil, err
 	}
-	if !info.Mode().IsRegular() || info.Size() > maxJSON {
+	if !info.Mode().IsRegular() {
 		return nil, nil, fmt.Errorf("invalid activation file %s", rel)
 	}
-	data, err := root.ReadFile(rel)
+	data, err := datadir.ReadRegular(root, rel, maxJSON)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -322,17 +319,10 @@ func checkLocal(root *os.Root, folder string, desired map[string]version) error 
 			continue
 		}
 		name := dir + "/" + entry.Name() + "/manifest.json"
-		info, err := root.Lstat(name)
+		b, err := datadir.ReadRegular(root, name, maxJSON)
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
-		if err != nil {
-			return err
-		}
-		if !info.Mode().IsRegular() || info.Size() > maxJSON {
-			return fmt.Errorf("invalid local pack manifest %s", name)
-		}
-		b, err := root.ReadFile(name)
 		if err != nil {
 			return err
 		}

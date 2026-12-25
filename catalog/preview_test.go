@@ -1,7 +1,6 @@
 package catalog
 
 import (
-	"archive/zip"
 	"bytes"
 	"crypto/sha512"
 	"encoding/json"
@@ -20,13 +19,7 @@ import (
 // Two equivalent worlds need one pack request. A transient failure must
 // not be reported as an incompatible version, or remembered on a retry.
 func TestPreview(t *testing.T) {
-	var archive bytes.Buffer
-	z := zip.NewWriter(&archive)
-	w, _ := z.Create("modrinth.index.json")
-	fmt.Fprint(w, `{"formatVersion":1,"game":"minecraft","versionId":"1","name":"Trial","dependencies":{"minecraft":"1.21.1","fabric-loader":"0.20.1"},"files":[]}`)
-	if err := z.Close(); err != nil {
-		t.Fatal(err)
-	}
+	_, archive := pinFixture(t, "trial.mrpack", "modrinth.index.json", pinIndex)
 	var downloads atomic.Int32
 	host := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/down" {
@@ -34,7 +27,7 @@ func TestPreview(t *testing.T) {
 			return
 		}
 		downloads.Add(1)
-		_, _ = w.Write(archive.Bytes())
+		_, _ = w.Write(archive)
 	}))
 	defer host.Close()
 	build := func(name string) input {
@@ -44,7 +37,7 @@ func TestPreview(t *testing.T) {
 		item.Server.TimeZone = "UTC"
 		item.Server.ProxyProtocol = runtimev1.ProxyProtocolNone
 		item.Server.JVM = runtimev1.JVM{GarbageCollector: runtimev1.GarbageCollectorG1, HeapPercentage: 75}
-		item.Server.Modpack = &runtimev1.Modpack{URL: host.URL + "/test", Checksum: fmt.Sprintf("sha512:%x", sha512.Sum512(archive.Bytes()))}
+		item.Server.Modpack = &runtimev1.Modpack{URL: host.URL + "/test", Checksum: fmt.Sprintf("sha512:%x", sha512.Sum512(archive))}
 		return item
 	}
 	items := []input{build("one"), build("two"), build("wrong-game"), build("retry"), build("older-world")}

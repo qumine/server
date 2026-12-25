@@ -15,9 +15,9 @@ import (
 // server keeps knowing which files the runtime installed.
 const StateDir = ".qumine"
 
-// SoftwareMarker records the software that last ran on the data directory
-// ({type, version, loaderVersion}), relative to it. The agent writes it at
-// every start; detection reads it.
+// SoftwareMarker records the software that last ran on the data directory,
+// relative to it. The agent writes it at every start; detection, restart
+// pins, downgrade checks and backup verification read it.
 const SoftwareMarker = StateDir + "/software.json"
 
 // MaxConfigBytes bounds both reads and writes of runtime-managed configuration.
@@ -62,31 +62,12 @@ func WriteFileAtomic(path string, data []byte, perm os.FileMode) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	f, err := os.CreateTemp(dir, "."+filepath.Base(path)+".tmp-*")
+	d, err := Open(dir)
 	if err != nil {
 		return err
 	}
-	tmp := f.Name()
-	defer os.Remove(tmp)
-	if _, err := f.Write(data); err != nil {
-		f.Close()
-		return err
-	}
-	if err := f.Chmod(perm); err != nil {
-		f.Close()
-		return err
-	}
-	if err := f.Sync(); err != nil {
-		f.Close()
-		return err
-	}
-	if err := f.Close(); err != nil {
-		return err
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		return err
-	}
-	return SyncDir(dir)
+	defer d.Close()
+	return d.WriteFile(filepath.Base(path), data, perm)
 }
 
 // SyncDir makes the creations, renames and removals in dir durable. A

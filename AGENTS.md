@@ -49,16 +49,13 @@ go test ./api/... ./catalog ./dist
 
 Use temporary directories and fake server processes for normal tests. Run `make fuzz FUZZTIME=30s` for parser changes. The [smoke suite](docs/development.md#tests) is separate and requires suitable local images.
 
-CI runs the full suite. To reproduce it locally use Go 1.27.5 or later, Make, Helm 3.8+ and [golangci-lint v2.16.0](https://github.com/golangci/golangci-lint/releases/tag/v2.16.0).
+The commands below reproduce the Go and chart checks from [CI](docs/ci.md). Use Go 1.27.5 or later, Make, Helm 3.8+ and [golangci-lint v2.16.0](https://github.com/golangci/golangci-lint/releases/tag/v2.16.0). See [what the targets check](CONTRIBUTING.md#running-checks). After changing `hack/`, also run `bash hack/check-release-test.sh` and `bash hack/release-registry-test.sh`.
 
 ```sh
-go mod tidy -diff
 go mod verify
 make lint verify vet server-build chart
 make test
 ```
-
-`make test` uses the Go race detector and fixtures. `make chart` renders for Kubernetes 1.35, 1.36 and 1.37 and checks that Helm rejects 1.34. `make chart` checks the EULA gate and all [release image tags](catalog/release.txt), then parses the rendered runtime configuration with the agent's own reader. A real server image and external downloads are only needed for image or smoke tests.
 
 ## Release examples
 

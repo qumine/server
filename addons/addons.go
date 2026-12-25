@@ -111,15 +111,11 @@ func (s *Syncer) log() *slog.Logger {
 
 // Check verifies the exact files and loader compatibility using scratch
 // storage only. Discard each download before checking the next one, so a
-// large collection needs room for just one addon.
-func Check(ctx context.Context, dl fetch.Downloader, target runtimev1.Software, list []runtimev1.Addon) error {
-	return CheckWithDiagnostics(ctx, dl, target, list, nil, nil, nil)
-}
-
-// CheckWithDiagnostics also checks destinations against an optional read-only
-// snapshot, where freed lists the paths the modpack will remove before
-// installation, and collects Fabric metadata into an optional scan.
-func CheckWithDiagnostics(ctx context.Context, dl fetch.Downloader, target runtimev1.Software, list []runtimev1.Addon, snapshot *datadir.Dir, freed map[string]bool, scan *FabricScan) error {
+// large collection needs room for just one addon. It also checks destinations
+// against an optional read-only snapshot, where freed lists the paths the
+// modpack will remove before installation, and collects Fabric metadata into
+// an optional scan.
+func Check(ctx context.Context, dl fetch.Downloader, target runtimev1.Software, list []runtimev1.Addon, snapshot *datadir.Dir, freed map[string]bool, scan *FabricScan) error {
 	if len(list) == 0 {
 		return nil
 	}
@@ -141,26 +137,21 @@ func CheckWithDiagnostics(ctx context.Context, dl fetch.Downloader, target runti
 	}
 	defer d.Close()
 	syncer := Syncer{Dir: d, Downloader: dl, Software: target.Type, GameVersion: target.Version, LoaderVersion: target.LoaderVersion}
-	for _, a := range list {
-		sum, err := fetch.ParseChecksum(a.Checksum)
-		if err != nil {
-			return &Error{Reason: agentv1.ReasonAddonChecksumMismatch, Addon: a.Name, Err: err}
-		}
-		p, err := addonPath(a)
-		if err != nil {
-			return &Error{Reason: agentv1.ReasonAddonDownloadFailed, Addon: a.Name, Err: err}
-		}
-		w := want{addon: a, path: p, sum: sum}
-		if snapshot != nil && !freed[p] {
+	wanted, err := syncer.wanted(list)
+	if err != nil {
+		return err
+	}
+	for _, w := range wanted {
+		if snapshot != nil && !freed[w.path] {
 			check := Syncer{Dir: snapshot}
 			if err := check.checkDestination(w, recorded); err != nil {
 				return err
 			}
 		}
-		if err := syncer.fetch(ctx, a, sum); err != nil {
+		if err := syncer.fetch(ctx, w.addon, w.sum); err != nil {
 			return err
 		}
-		file := syncer.cachePath(sum)
+		file := syncer.cachePath(w.sum)
 		if err := syncer.checkMod(w, file, scan); err != nil {
 			return err
 		}

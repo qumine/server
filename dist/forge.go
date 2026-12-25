@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/url"
 	"os"
 	"os/exec"
@@ -31,7 +32,7 @@ func (c *Client) resolveForge(ctx context.Context, a *Artifact, pin string) erro
 		var releases struct {
 			Promos map[string]string `json:"promos"`
 		}
-		if _, err := c.getJSON(ctx, cmp.Or(c.ForgePromotionsURL, forgePromotions), &releases); err != nil {
+		if _, err := c.getJSON(ctx, forgePromotions, &releases); err != nil {
 			return err
 		}
 		pin = cmp.Or(releases.Promos[a.Version+"-recommended"], releases.Promos[a.Version+"-latest"])
@@ -43,7 +44,7 @@ func (c *Client) resolveForge(ctx context.Context, a *Artifact, pin string) erro
 	if a.Version == "1.8.9" {
 		v += "-1.8.9"
 	}
-	installer := fmt.Sprintf("%s/%s/forge-%s-installer.jar", cmp.Or(c.ForgeURL, forgeMaven), v, v)
+	installer := fmt.Sprintf("%s/%s/forge-%s-installer.jar", forgeMaven, v, v)
 	alg, digest, err := c.sidecar(ctx, installer)
 	if err != nil {
 		return fmt.Errorf("Forge %s installer: %w", v, err)
@@ -76,7 +77,7 @@ func forgeArgs(a *Artifact, loader, libs, raw string) (string, int, error) {
 	scanner := bufio.NewScanner(list)
 	for scanner.Scan() {
 		fields := strings.Split(scanner.Text(), "\t")
-		if len(fields) != 3 || !hex64.MatchString(fields[0]) || !isLocal(fields[2]) || !argToken(fields[2]) || strings.Contains(fields[2], ":") {
+		if len(fields) != 3 || !hex64.MatchString(fields[0]) || !fs.ValidPath(fields[2]) || !argToken(fields[2]) || strings.Contains(fields[2], ":") {
 			return "", 0, errors.New("invalid Forge library entry")
 		}
 		path := filepath.Join(libs, filepath.FromSlash(fields[2]))

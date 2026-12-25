@@ -3,7 +3,6 @@ package agent
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -61,7 +60,7 @@ func prepare(ctx context.Context, opts Options, cfg *runtimev1.Config, acc *runt
 	if err := bootstrap(ctx, d, srv.Bootstrap, &opts.Downloader, log); err != nil {
 		return false, fail(agentv1.ReasonBootstrapFailed, err)
 	}
-	if err := world.CheckUpgrade(d.Path, srv.Software.Type, ri.DataVersion); err != nil {
+	if _, err := world.CheckUpgrade(d.Path, srv.Software.Type, ri.DataVersion); err != nil {
 		return false, fail(agentv1.ReasonInvalidConfig, err)
 	}
 	if err := checkPumpkinWorld(d, ri); err != nil {
@@ -116,7 +115,7 @@ func installRuntime(ctx context.Context, c *dist.Client, opts Options, r dist.Re
 		return nil, fail(agentv1.ReasonInvalidConfig, fmt.Errorf("installed data version %d differs from requested %d", installed.DataVersion, r.DataVersion))
 	}
 	if r.DataVersion == 0 && !native {
-		if err := world.CheckUpgrade(d.Path, configured, installed.DataVersion); err != nil {
+		if _, err := world.CheckUpgrade(d.Path, configured, installed.DataVersion); err != nil {
 			return nil, fail(agentv1.ReasonInvalidConfig, err)
 		}
 	}
@@ -147,8 +146,7 @@ func applyNative(opts Options, srv runtimev1.ServerConfig, ri *config.RuntimeInf
 	return nil
 }
 
-// applyJava writes the settings, addons and managed configs, in this order:
-// a config can set a file an addon ships.
+// applyJava writes the settings, addons and managed configs, in this order.
 func applyJava(ctx context.Context, opts Options, srv runtimev1.ServerConfig, acc *runtimev1.Access, ri *config.RuntimeInfo, d *datadir.Dir) error {
 	log := opts.Log
 	if err := setup.WriteEULA(d); err != nil {
@@ -222,15 +220,11 @@ type softwareMarker struct {
 // of a modded world names its loader even when the loader's own files are
 // missing.
 func writeSoftwareMarker(d *datadir.Dir, srv runtimev1.ServerConfig, ri *config.RuntimeInfo) error {
-	data, err := json.Marshal(softwareMarker{
+	return d.SaveState("software.json", softwareMarker{
 		Type:          cmp.Or(ri.Type, srv.Software.Type),
 		Version:       cmp.Or(ri.Version, srv.Software.Version),
 		LoaderVersion: ri.LoaderVersion, Build: ri.Build,
 	})
-	if err != nil {
-		return err
-	}
-	return d.WriteFile(datadir.SoftwareMarker, append(data, '\n'), 0o644)
 }
 
 // checkPumpkinWorld refuses to open a world with an older game than last
@@ -280,7 +274,7 @@ func bootstrap(ctx context.Context, d *datadir.Dir, b *runtimev1.Bootstrap, dl *
 	if err := backup.CheckEmpty(dataDir); err != nil {
 		return fmt.Errorf("cannot extract the bootstrap archive: %w", err)
 	}
-	// A zero limit would disable the extraction cap.
+	// Restore requires a positive limit, also on a full volume.
 	limit := max(datadir.FreeBytes(dataDir), 1)
 	log.Info("bootstrapping the data directory from an archive", "url", fetch.Redact(b.Archive.URL))
 	res, err := backup.Restore(ctx, d, agentv1.RestoreRequest{

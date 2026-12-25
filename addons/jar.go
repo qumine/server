@@ -25,9 +25,9 @@ const (
 )
 
 // checkMod refuses a mod, at name relative to the data directory, that the
-// server's loader cannot load: a file that is not a jar, or a jar built
-// only for the other loader. Jars for several loaders and library jars
-// pass; the loader itself checks game versions and dependencies.
+// server's loader cannot load: not a jar, built only for another loader,
+// or a Fabric mod that excludes the selected loader or Minecraft version.
+// Multi-loader and library jars pass; the loader checks other dependencies.
 func (s *Syncer) checkMod(w want, name string, scan *FabricScan) error {
 	if w.addon.Kind != runtimev1.AddonMod {
 		return nil

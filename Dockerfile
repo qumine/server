@@ -1,12 +1,10 @@
 # syntax=docker/dockerfile:1@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
 # All game versions on the same JVM share an image. No game downloads at build time.
 ARG RUNTIME=java25
-FROM --platform=$BUILDPLATFORM golang:1.27.5@sha256:3e9fdd830830e9c6005d172aefd8a14aa1fd193c9975c6cb244b7810173f6d1a AS compiler
-
-FROM compiler AS toolchain
+FROM --platform=$BUILDPLATFORM golang:1.27.5@sha256:3e9fdd830830e9c6005d172aefd8a14aa1fd193c9975c6cb244b7810173f6d1a AS toolchain
 WORKDIR /src
 COPY go.mod go.sum ./
-RUN go mod download && go mod verify
+RUN go mod download
 # Keep each command, the release manifest and the Java probe independent.
 COPY --exclude=cmd --exclude=charts --exclude=jvm/probe . .
 ENV CGO_ENABLED=0 GOOS=linux

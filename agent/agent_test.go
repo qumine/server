@@ -354,7 +354,7 @@ func TestRunLifecycle(t *testing.T) {
 	if st := h.status(); st.State != agentv1.StateRunning || st.Players.Max != 7 || st.Players.Online != 1 || st.StartedAt.IsZero() {
 		t.Errorf("unexpected status: %+v", st)
 	}
-	// The bootstrap is done, so file writes are open again.
+	// Preparation is done, so file writes are open again.
 	if code, body := h.request("PUT", "/v1/files/notes.txt", "hello"); code != 204 {
 		t.Errorf("PUT on a running server = %d %s, want 204", code, body)
 	}
@@ -677,7 +677,6 @@ func TestStartFailures(t *testing.T) {
 	}{
 		{"unknown world policy", strings.Replace(paperServer, "{", `{"worldPolicy":"Existing",`, 1), "InvalidConfig: server.worldPolicy"},
 		{"addon checksum", strings.Replace(paperServer, "ADDON_SUM", "sha256:"+strings.Repeat("0", 64), 1), "AddonChecksumMismatch: "},
-		{"unsupported software", `{"software": {"type": "Forge"}}`, "InvalidConfig: "},
 		// The harness serves the same bytes for every URL, not a jar.
 		{"mod not a jar", strings.NewReplacer(`"Paper"`, `"Fabric"`, `"Plugin"`, `"Mod"`, `"V2"`, `"None"`).Replace(paperServer), "AddonIncompatible: "},
 		{"EULA not accepted", `{"eulaAccepted":false,"software":{"type":"Vanilla","version":"26.3"},"game":{"maxPlayers":5},"jvm":{"garbageCollector":"G1","heapPercentage":75},"timeZone":"UTC","proxyProtocol":"None"}`, "InvalidConfig: "},
@@ -1014,11 +1013,7 @@ func TestServeNoServer(t *testing.T) {
 // Pumpkin worlds have no data version, so the marker of the last start is
 // what keeps an older game away from them.
 func TestPumpkinDowngrade(t *testing.T) {
-	d, err := datadir.Open(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer d.Close()
+	d := openDir(t, t.TempDir())
 	check := func(version string) error {
 		return checkPumpkinWorld(d, &config.RuntimeInfo{Type: runtimev1.SoftwarePumpkin, Version: version})
 	}

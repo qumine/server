@@ -20,7 +20,9 @@ const (
 	directory64EndLen  = 56
 )
 
-// CheckJar bounds loader detection to the same directory budget as modpacks.
+// CheckJar applies the budget JARs and modpacks share. archive/zip loads
+// the whole directory, about 200 bytes an entry plus its name, which must
+// fit the runtime's 96 MiB memory limit.
 func CheckJar(r io.ReaderAt, size int64) error {
 	return Check(r, size, 150_000, 32<<20)
 }

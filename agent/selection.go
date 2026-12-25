@@ -29,7 +29,7 @@ func loadImage(cfg *runtimev1.Config, versions, infoPath string, log *slog.Logge
 		if !runtimev1.ValidPin(sw.Version) || rt.Type != "" && rt.Type != sw.Type || rt.Version != "" && rt.Version != sw.Version {
 			return nil, nil, fail(agentv1.ReasonInvalidConfig, errors.New("choose an exact game and version matching the configured runtime"))
 		}
-		return &config.RuntimeInfo{Type: sw.Type, Version: sw.Version, DataVersion: rt.DataVersion, LoaderVersion: rt.LoaderVersion, Build: rt.Build}, rs, nil
+		return &config.RuntimeInfo{Type: sw.Type, Version: sw.Version, LoaderVersion: rt.LoaderVersion}, rs, nil
 	}
 	if sw.Type.Native() || rt.Type.Native() {
 		return nil, nil, fail(agentv1.ReasonInvalidConfig, errors.New("use the native runtime image for Bedrock and Pumpkin"))

@@ -54,11 +54,8 @@ func inspect(ctx context.Context, paths config.Paths, versions, volume string, d
 	return checkConfig(ctx, cfg, ri, rs, volume, dl, prepare)
 }
 
-// Preview evaluates an exported runtime config against a candidate release.
+// Preview evaluates cfg, already validated, against a candidate release.
 func Preview(ctx context.Context, cfg *runtimev1.Config, rs dist.Releases, dl fetch.Downloader) (*CheckReport, error) {
-	if err := config.Validate(cfg); err != nil {
-		return nil, fail(agentv1.ReasonInvalidConfig, err)
-	}
 	sw := cfg.Server.Software
 	return checkConfig(ctx, cfg, &config.RuntimeInfo{Type: sw.Type, Version: sw.Version, LoaderVersion: cfg.Runtime.LoaderVersion}, rs, "", dl, false)
 }
@@ -86,7 +83,7 @@ func checkConfig(ctx context.Context, cfg *runtimev1.Config, ri *config.RuntimeI
 		}
 	}
 	if d != nil {
-		report.SavedDataVersion, err = world.CheckUpgradeFrom(volume, ri.Type, ri.DataVersion)
+		report.SavedDataVersion, err = world.CheckUpgrade(volume, ri.Type, ri.DataVersion)
 		if err != nil {
 			return nil, fail(agentv1.ReasonInvalidConfig, err)
 		}
@@ -101,7 +98,7 @@ func checkConfig(ctx context.Context, cfg *runtimev1.Config, ri *config.RuntimeI
 	}
 	freed := report.ModpackChanges.FreedPaths(addonPath)
 	target := runtimev1.Software{Type: ri.Type, Version: ri.Version, LoaderVersion: ri.LoaderVersion}
-	if err := addons.CheckWithDiagnostics(ctx, dl, target, cfg.Server.Addons, d, freed, report.Fabric); err != nil {
+	if err := addons.Check(ctx, dl, target, cfg.Server.Addons, d, freed, report.Fabric); err != nil {
 		return nil, addonFailure(err)
 	}
 	if report.Fabric != nil {

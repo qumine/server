@@ -88,8 +88,7 @@ func (s *Syncer) stageFile(ctx context.Context, plan *Plan, p string, urls []str
 			if err != nil {
 				return err
 			}
-			// Fetch takes 0 for no limit: an empty file gets one byte.
-			if _, err := s.Downloader.FetchTo(ctx, u, f, sum, max(size, 1)); err != nil {
+			if _, err := s.Downloader.FetchTo(ctx, u, f, sum, size); err != nil {
 				_ = root.Remove(n)
 				return err
 			}

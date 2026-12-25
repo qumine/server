@@ -4,7 +4,7 @@
 
 The [release list](../catalog/release.txt) identifies games and upstream builds. The [manifest](../charts/server/versions.json) records which runtime each game uses. One release publishes `java8`, `java11`, `java17`, `java21`, `java25` and `native` images. See the [version table](helm.md#software-and-versions).
 
-Choose the image for your [chart release](helm.md#choosing-a-release). The installer requires writable, executable temporary storage at `/tmp` and a persistent volume at `/data`. Neither image needs a writable root filesystem. The native image contains no JVM. The game is selected by `server.software.type` and `server.software.version` in the runtime config.
+Choose the image for your [chart release](helm.md#choosing-a-release). The installer requires writable, executable temporary storage at `/tmp` and a persistent volume at `/data`. No runtime image needs a writable root filesystem. The native image contains no JVM. The game is selected by `server.software.type` and `server.software.version` in the runtime config.
 
 The server runs as UID and GID 10001 on a minimal Wolfi filesystem assembled with [Chainguard's Wolfi base](https://images.chainguard.dev/directory/image/wolfi-base/overview). The package manager stays in the build stage. All six runtime images include Bash and use BusyBox for `/bin/sh`, `tar` and common shell commands. Run `busybox --list` to see the available commands. Check scripts that depend on GNU-specific flags.
 

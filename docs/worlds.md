@@ -5,7 +5,7 @@ The game writes to `/data`. By default the standalone chart creates a 10 GiB per
 ```sh
 kubectl -n games get pvc
 kubectl -n games get pod survival-server-0 \
-  -o jsonpath='{.spec.volumes[?(@.name=="data")].persistentVolumeClaim.claimName}{"\\n"}'
+  -o jsonpath='{.spec.volumes[?(@.name=="data")].persistentVolumeClaim.claimName}{"\n"}'
 ```
 
 ## Stop and restart
@@ -42,7 +42,7 @@ The standalone chart retains its generated claim when uninstalled. Reinstalling 
 
 For a standalone world, stop the server and use a snapshot or an independent copy supplied by your storage provider. Keep a copy outside the source volume. Prove that you can open it before you rely on it.
 
-The agent can also create a tar.zst archive using a pre-signed multipart upload. The [backup API](api.md#http-api) describes the request and save sequence. Folia, native Bedrock and Pumpkin require a stopped-volume backup. The chart does not schedule backups for you.
+The agent can also create a tar.zst archive using a pre-signed multipart upload. The [backup API](api.md#live-uploads-and-save-control) describes the request and save sequence. Folia, native Bedrock and Pumpkin require a stopped-volume backup. The chart does not schedule backups for you.
 
 ## Restore to an empty claim
 

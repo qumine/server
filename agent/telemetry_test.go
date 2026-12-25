@@ -11,7 +11,7 @@ func TestProbeWindow(t *testing.T) {
 	if ticks == nil || ticks.TPS != 16 || ticks.MSPT == nil || *ticks.MSPT != 10 || roster == nil || !roster.Complete || len(roster.Names) != 2 {
 		t.Fatalf("probe: %+v, %+v", ticks, roster)
 	}
-	for _, msg := range []string{"0 0 0", "3 5000000000 6000000000", "100 1 0", "invalid"} {
+	for _, msg := range []string{"0 5000000000 0", "3 5000000000 6000000000", "100 4000000000 0", "100 61000000000 0", "6000 5000000000 0", "invalid"} {
 		if ticks, _ := parseTicks(msg); ticks != nil {
 			t.Fatal(msg)
 		}

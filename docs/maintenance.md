@@ -10,9 +10,9 @@ Publishing from [Dev Release](../.github/workflows/dev-release.yml) is opt-in. S
 
 ## Prepare a version
 
-Check for Temurin digest updates within each supported Java major before tagging, including the build JDK. Confirm the selected image indexes support both Linux amd64 and arm64. Review the pinned Docker frontend, BuildKit and QEMU images when upgrading release tooling.
+Check for Temurin digest updates within each supported Java major before tagging, including the build JDK. Confirm the selected image indexes support both Linux amd64 and arm64. Review the pinned Docker frontend and BuildKit images when upgrading release tooling.
 
-Before rollout, confirm that every installation using live backups pins the correct object-store origin on its game Pods. For managed installations confirm the Operator projects the backup-specific pin into the agent Secret. Run a backup on a disposable server and verify the resulting archive. See [backup configuration](api.md#http-api).
+Before rollout, confirm that every installation using live backups pins the correct object-store origin on its game Pods. For managed installations confirm the Operator projects the backup-specific pin into the agent Secret. Run a backup on a disposable server and verify the resulting archive. See [backup configuration](api.md#uploads).
 
 1. Pick an unused version. Set `version` and `appVersion` in [Chart.yaml](../charts/server/Chart.yaml) to the same version without the leading `v`. Keep `appVersion` quoted.
 2. Smoke-test the [quickstart](quickstart.md) and [chart guide](helm.md). Move the relevant [Unreleased](../CHANGELOG.md#unreleased) entries under a dated version heading. Leave a new Unreleased section at the top.
@@ -85,7 +85,7 @@ Stop and investigate incomplete drafts, digest conflicts or a release that is al
 
 The **Announce** job in **Release** runs after
 the approved publication succeeds. It checks that GitHub lists the exact
-tag as published and stable, then sends the first three changelog bullets and
+tag as published and stable, then sends the first three release note bullets and
 a link to all notes. Rehearsals and drafts never announce a release.
 
 With no webhook configured, published releases skip delivery. Set the repository Actions secret `DISCORD_RELEASE_WEBHOOK` to the channel's

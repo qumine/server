@@ -40,7 +40,6 @@ func serverZip(t testing.TB, entries ...string) []byte {
 func TestPackRejectsLinkedParents(t *testing.T) {
 	ctx := t.Context()
 	r := newRepo(t)
-	defer r.srv.Close()
 	b := serverZip(t, "mods/a.jar", "mod", "config/level.dat", "override")
 	spec := &runtimev1.Modpack{Format: runtimev1.ModpackServerZip, URL: r.put("pack.zip", b), Checksum: "sha512:" + sha512hex(b)}
 	for _, link := range []string{"config", "mods", "cache/qumine/modpack"} {
@@ -102,7 +101,6 @@ func TestServerZip(t *testing.T) {
 	imports := t.TempDir()
 	t.Setenv(runtimev1.EnvPackImports, imports)
 	r := newRepo(t)
-	defer r.srv.Close()
 	s, dir := newSyncer(t, r)
 	pack := serverZip(t,
 		"Pack/mods/a.jar", "jar-a",
@@ -223,7 +221,6 @@ func TestServerPackCreatorWrapper(t *testing.T) {
 	wrap := func(b []byte) []byte { return serverZip(t, "readme.txt", "instructions", "Server pack.zip", string(b)) }
 	b := wrap(inner)
 	r := newRepo(t)
-	defer r.srv.Close()
 	s, dir := newSyncer(t, r)
 	spec := &runtimev1.Modpack{Format: runtimev1.ModpackServerZip, URL: r.put("wrapped.zip", b), Checksum: "sha512:" + sha512hex(b)}
 	wrong := fabric
@@ -248,12 +245,11 @@ func TestServerPackCreatorWrapper(t *testing.T) {
 
 func TestServerZipRejectsUnsafeOrIncompletePacks(t *testing.T) {
 	r := newRepo(t)
-	defer r.srv.Close()
 	s := Syncer{Downloader: fetch.Downloader{Client: r.srv.Client()}}
 	for name, entries := range map[string][]string{
 		"installer only":     {"install.sh", "installer", "config/settings", "value"},
 		"client export":      {"manifest.json", `{"manifestType":"minecraftModpack"}`, "mods/a.jar", "data"},
-		"ambiguous wrapper":  {"first.zip", "a", "second.zip", "b"},
+		"ambiguous wrapper":  {"first.zip", string(serverZip(t, "mods/a.jar", "a")), "second.zip", string(serverZip(t, "mods/b.jar", "b"))},
 		"escape":             {"mods/a.jar", "data", "config/../evil", "bad"},
 		"absolute":           {"mods/a.jar", "data", "/config/file", "bad"},
 		"symlink":            {"mods/a.jar", "data", "config/link", "symlink"},

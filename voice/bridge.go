@@ -7,7 +7,6 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/binary"
-	"encoding/hex"
 	"errors"
 	"maps"
 	"net"
@@ -15,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"uuid"
 
 	agentv1 "github.com/qumine/server/api/agent/v1"
 )
@@ -86,18 +86,11 @@ func (b *Bridge) Observe(line string) {
 	}
 	next := make(map[id]bool, len(ids))
 	for _, value := range ids {
-		if len(value) != 36 {
+		key, err := uuid.Parse(value)
+		if err != nil || len(value) != 36 || key == uuid.Nil() {
 			return
 		}
-		var key id
-		raw := strings.ReplaceAll(value, "-", "")
-		if len(raw) != 32 {
-			return
-		}
-		if _, err := hex.Decode(key[:], []byte(raw)); err != nil || key == (id{}) {
-			return
-		}
-		next[key] = true
+		next[id(key)] = true
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()

@@ -26,7 +26,6 @@ type Plan struct {
 	ServerFiles   int    `json:"serverFiles"`
 	Overrides     int    `json:"overrides"`
 	DownloadBytes int64  `json:"downloadBytes"`
-	Cached        bool   `json:"cached,omitempty"`
 	sw            Software
 	sum           fetch.Checksum
 	exclude       []string
@@ -35,6 +34,7 @@ type Plan struct {
 	archive       *os.File
 	embedded      map[string]*zip.File // mod JARs supplied by a server ZIP
 	identity      string
+	cached        bool // already installed; files and overrides may be empty
 }
 
 func (p *Plan) Close() {
@@ -58,9 +58,6 @@ func (s *Syncer) Check(ctx context.Context, spec *runtimev1.Modpack, sw Software
 	p := &Plan{sw: sw, sum: sum, exclude: exclude, identity: sum.String()}
 	serverZip := spec.Format == runtimev1.ModpackServerZip
 	if serverZip {
-		if !sw.Type.ModLoader() || !runtimev1.ValidPin(sw.LoaderVersion) {
-			return nil, modpackError(agentv1.ReasonModpackIncompatible, "", "server ZIPs need an exact loader version")
-		}
 		p.identity = "serverzip:v2:" + sw.LoaderVersion + ":" + sum.String()
 	}
 	if s.Dir != nil && !datadir.Exists(path.Join(s.Dir.Path, datadir.Restoring)) {
@@ -73,7 +70,7 @@ func (s *Syncer) Check(ctx context.Context, spec *runtimev1.Modpack, sw Software
 		}
 		// A cached server ZIP is only reopened for missing JARs. It is
 		// still a cached install, so deleted overrides must stay deleted.
-		if p.Cached && (!serverZip || !s.needsArchive(st.Files)) {
+		if p.cached && (!serverZip || !s.needsArchive(st.Files)) {
 			return p, nil
 		}
 	}
@@ -111,7 +108,7 @@ func (p *Plan) matchInstalled(st *state, owned func(string) bool) error {
 			return modpackError(agentv1.ReasonAddonConflict, "", "%s is installed by the modpack; remove the addon or add an exclude", name)
 		}
 	}
-	p.Name, p.VersionID, p.Cached = st.Name, st.VersionID, true
+	p.Name, p.VersionID, p.cached = st.Name, st.VersionID, true
 	p.ServerFiles, p.Overrides = len(st.Files), len(st.Overrides)
 	return nil
 }
@@ -199,7 +196,7 @@ func (p *Plan) checkLoader(ix *mrpack.Index) error {
 	if err != nil {
 		return &Error{Reason: agentv1.ReasonModpackIncompatible, Err: err}
 	}
-	if string(loader) != string(sw.Type) {
+	if loader != sw.Type {
 		return modpackError(agentv1.ReasonModpackIncompatible, "", "the pack is for %s, the server runs %s", loader, sw.Type)
 	}
 	if mc := ix.Dependencies["minecraft"]; mc != sw.Version {

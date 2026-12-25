@@ -44,44 +44,34 @@ const (
 	NeoForge Software = "neoforge"
 )
 
+var softwareTypes = map[Software]runtimev1.SoftwareType{
+	Vanilla:  runtimev1.SoftwareVanilla,
+	Paper:    runtimev1.SoftwarePaper,
+	Purpur:   runtimev1.SoftwarePurpur,
+	Leaf:     runtimev1.SoftwareLeaf,
+	Quilt:    runtimev1.SoftwareQuilt,
+	Forge:    runtimev1.SoftwareForge,
+	Bedrock:  runtimev1.SoftwareBedrock,
+	Pumpkin:  runtimev1.SoftwarePumpkin,
+	Folia:    runtimev1.SoftwareFolia,
+	Fabric:   runtimev1.SoftwareFabric,
+	NeoForge: runtimev1.SoftwareNeoForge,
+}
+
 func ParseSoftware(s string) (Software, error) {
-	switch v := Software(strings.ToLower(s)); v {
-	case Vanilla, Paper, Purpur, Leaf, Folia, Fabric, Quilt, Forge, NeoForge, Bedrock, Pumpkin:
+	v := Software(strings.ToLower(s))
+	if _, ok := softwareTypes[v]; ok {
 		return v, nil
 	}
 	return "", fmt.Errorf("unknown software %q (vanilla, paper, purpur, leaf, folia, fabric, quilt, forge, neoforge, bedrock, pumpkin)", s)
 }
 
-// TypeName is the API's SoftwareType.
-func (s Software) TypeName() string {
-	switch s {
-	case Leaf:
-		return "Leaf"
-	case Quilt:
-		return "Quilt"
-	case Purpur:
-		return "Purpur"
-	case Forge:
-		return "Forge"
-	case Bedrock:
-		return "Bedrock"
-	case Pumpkin:
-		return "Pumpkin"
-	case Paper:
-		return "Paper"
-	case Folia:
-		return "Folia"
-	case Fabric:
-		return "Fabric"
-	case NeoForge:
-		return "NeoForge"
-	}
-	return "Vanilla"
-}
+// Type is the API's name for s.
+func (s Software) Type() runtimev1.SoftwareType { return softwareTypes[s] }
 
 // IsLoader reports whether s is a mod loader, whose build is a loader
 // version.
-func (s Software) IsLoader() bool { return s == Fabric || s == Quilt || s == Forge || s == NeoForge }
+func (s Software) IsLoader() bool { return s.Type().ModLoader() }
 
 type Artifact struct {
 	Software Software `json:"software"`
@@ -96,8 +86,10 @@ type Artifact struct {
 	// NeoForge installers (whichever their Maven serves), else sha256.
 	Algorithm string `json:"algorithm,omitempty"`
 	Digest    string `json:"digest,omitempty"`
-	// JavaMajor is the Java version the game requires: Mojang's
-	// javaVersion.majorVersion, raised to PaperMC's minimum if higher.
+	// JavaMajor selects the runtime image: at least the game's and PaperMC's
+	// required version, and at least 17 for the agent's JVM flags. Paper-like
+	// servers through 1.16 may use 11. Classic Forge needs exactly 8. Zero for
+	// native servers.
 	JavaMajor int `json:"javaMajor"`
 	// The Mojang input used by Paperclip, Forge and NeoForge.
 	GameSHA1 string `json:"gameSHA1,omitempty"`
@@ -153,20 +145,16 @@ type Client struct {
 	ManifestURL string
 	// Purpur publishes no strong checksum through its build API. The
 	// administrator can supply one for an exact build from the official host.
-	PurpurSHA256       string
-	FillURL            string
-	LeafURL            string
-	QuiltURL           string
-	ForgeURL           string
-	ForgePromotionsURL string
-	FabricURL          string // Fabric meta
-	NeoForgeURL        string // NeoForge's Maven
-	PumpkinURL         string // Pumpkin's release downloads
-	PumpkinAPIURL      string // Pumpkin's list of releases
-	UserAgent          string
-	DownloadProxy      string         // optional reverse proxy for verified downloads
-	Observe            func(Progress) // synchronous events during Install
-	sources            *sourceCache   // per-install verified inputs for an unpinned build
+	PurpurSHA256  string
+	FillURL       string
+	FabricURL     string // Fabric meta
+	NeoForgeURL   string // NeoForge's Maven
+	PumpkinURL    string // Pumpkin's release downloads
+	PumpkinAPIURL string // Pumpkin's list of releases
+	UserAgent     string
+	DownloadProxy string         // optional reverse proxy for verified downloads
+	Observe       func(Progress) // synchronous events during Install
+	sources       *sourceCache   // per-install verified inputs for an unpinned build
 }
 
 func (c *Client) httpClient() *http.Client {
@@ -183,7 +171,8 @@ func (c *Client) httpClient() *http.Client {
 
 func (c *Client) userAgent() string { return cmp.Or(c.UserAgent, defaultUserAgent) }
 
-func (c *Client) getJSON(ctx context.Context, url string, v any) ([]byte, error) {
+// get reads a metadata response of at most limit bytes.
+func (c *Client) get(ctx context.Context, url string, limit int64) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, err
@@ -194,12 +183,23 @@ func (c *Client) getJSON(ctx context.Context, url string, v any) ([]byte, error)
 		return nil, err
 	}
 	defer resp.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 64<<20))
+	if resp.StatusCode != http.StatusOK {
+		return nil, upstreamError(url, resp.StatusCode)
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	if err != nil {
 		return nil, err
 	}
-	if resp.StatusCode != http.StatusOK {
-		return nil, upstreamError(url, resp.StatusCode)
+	if int64(len(body)) > limit {
+		return nil, fmt.Errorf("%w: GET %s: larger than %d bytes", ErrMetadata, url, limit)
+	}
+	return body, nil
+}
+
+func (c *Client) getJSON(ctx context.Context, url string, v any) ([]byte, error) {
+	body, err := c.get(ctx, url, 64<<20)
+	if err != nil {
+		return nil, err
 	}
 	if err := json.Unmarshal(body, v); err != nil {
 		return nil, fmt.Errorf("%w: GET %s: %w", ErrMetadata, url, err)
@@ -231,16 +231,16 @@ func (c *Client) Resolve(ctx context.Context, sw Software, version, build string
 	if err != nil {
 		return nil, err
 	}
+	server := vj.Downloads.Server
+	if server == nil {
+		return nil, fmt.Errorf("version %s has no server download", version)
+	}
 	switch sw {
 	case Purpur:
 		return c.resolvePurpur(vj, version, build)
 	case Vanilla, Fabric, Quilt, Forge, NeoForge:
 	default:
 		return c.resolvePaperMC(ctx, vj, sw, version, build)
-	}
-	server := vj.Downloads.Server
-	if server == nil {
-		return nil, fmt.Errorf("version %s has no server download", version)
 	}
 	a := &Artifact{Software: sw, Version: version, URL: server.URL, Algorithm: "sha1", Digest: server.SHA1,
 		// The agent's unified GC log and loader argfiles require a modern JVM.
@@ -269,15 +269,12 @@ func (c *Client) resolvePurpur(vj *versionJSON, version, build string) (*Artifac
 		if !purpurBuild.MatchString(build) || !hex64.MatchString(c.PurpurSHA256) {
 			return nil, fmt.Errorf("Purpur %s requires an explicit build and buildSHA256 outside the bundled releases", version)
 		}
-		a = &Artifact{Software: Purpur, Version: version, Build: build, Algorithm: "sha256", Digest: c.PurpurSHA256,
-			JavaMajor: (runtimev1.Software{Type: runtimev1.SoftwarePurpur, Version: version}).JavaMajor(),
-			URL:       fmt.Sprintf("https://api.purpurmc.org/v2/purpur/%s/%s/download", version, build)}
+		a = &Artifact{Software: Purpur, Version: version, Build: build, Algorithm: "sha256", Digest: c.PurpurSHA256}
 	} else if c.PurpurSHA256 != "" && a.Digest != c.PurpurSHA256 {
 		return nil, fmt.Errorf("Purpur %s build %s checksum conflicts with the bundled pin", version, build)
 	}
-	if vj.Downloads.Server == nil {
-		return nil, fmt.Errorf("no Mojang server for %s", version)
-	}
+	a.JavaMajor = (runtimev1.Software{Type: runtimev1.SoftwarePurpur, Version: version}).JavaMajor()
+	a.URL = fmt.Sprintf("https://api.purpurmc.org/v2/purpur/%s/%s/download", version, a.Build)
 	a.GameURL, a.GameSHA1 = vj.Downloads.Server.URL, vj.Downloads.Server.SHA1
 	return a, nil
 }

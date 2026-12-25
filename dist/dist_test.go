@@ -1,9 +1,6 @@
 package dist
 
 import (
-	"crypto/sha1"
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
 	"io"
 	"net/http"
@@ -14,37 +11,13 @@ import (
 	"testing"
 )
 
-func fakeAPIs(t *testing.T, jar []byte) (*httptest.Server, *Client) {
-	jarSHA1 := sha1.Sum(jar)
-	jarSHA256 := sha256.Sum256(jar)
-	var srv *httptest.Server
-	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		versionJSON := fmt.Sprintf(`{"javaVersion":{"majorVersion":21},"downloads":{"server":{"sha1":"%x","url":"%s/server.jar"}}}`, jarSHA1, srv.URL)
-		vsum := sha1.Sum([]byte(versionJSON))
-		switch r.URL.Path {
-		case "/manifest":
-			fmt.Fprintf(w, `{"versions":[{"id":"1.21.4","url":"%s/v/1.21.4.json","sha1":"%x"}]}`, srv.URL, vsum)
-		case "/v/1.21.4.json":
-			_, _ = w.Write([]byte(versionJSON))
-		case "/server.jar", "/paper.jar":
-			_, _ = w.Write(jar)
-		case "/fill/projects/paper/versions/1.21.4":
-			_, _ = w.Write([]byte(`{"version":{"java":{"version":{"minimum":22}}}}`))
-		case "/fill/projects/paper/versions/1.21.4/builds":
-			fmt.Fprintf(w, `[{"id":7,"channel":"BETA","downloads":{"server:default":{"checksums":{"sha256":"%x"},"url":"%s/paper.jar"}}},
-			{"id":5,"channel":"STABLE","downloads":{"server:default":{"checksums":{"sha256":"%x"},"url":"%s/paper.jar"}}},
-			{"id":6,"channel":"STABLE","downloads":{"server:default":{"checksums":{"sha256":"%x"},"url":"%s/paper.jar"}}}]`,
-				jarSHA256, srv.URL, jarSHA256, srv.URL, jarSHA256, srv.URL)
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	t.Cleanup(srv.Close)
-	return srv, &Client{ManifestURL: srv.URL + "/manifest", FillURL: srv.URL + "/fill"}
-}
-
 func TestResolve(t *testing.T) {
-	_, c := fakeAPIs(t, []byte("jar"))
+	f, c := newLoaderFake(t, []byte("jar"), "1.21.4")
+	c.FillURL = f.srv.URL + "/fill"
+	const paper = "/fill/projects/paper/versions/1.21.4"
+	download := fmt.Sprintf(`"downloads":{"server:default":{"checksums":{"sha256":%q},"url":"%s/paper.jar"}}`, hexSHA256([]byte("jar")), f.srv.URL)
+	f.files[paper] = `{"version":{"java":{"version":{"minimum":22}}}}`
+	f.files[paper+"/builds"] = fmt.Sprintf(`[{"id":7,"channel":"BETA",%s},{"id":5,"channel":"STABLE",%[1]s},{"id":6,"channel":"STABLE",%[1]s}]`, download)
 	a, err := c.Resolve(t.Context(), Vanilla, "1.21.4", "")
 	if err != nil || a.Algorithm != "sha1" || a.JavaMajor != 21 || a.Build != "" {
 		t.Fatalf("vanilla: %+v %v", a, err)
@@ -71,18 +44,12 @@ var vanillaReleases = map[string]struct {
 	world          int32
 	protocol, java int
 }{
-	"1.18.2":  {2975, 758, 17},
-	"1.19.4":  {3337, 762, 17},
-	"1.20.4":  {3700, 765, 17},
-	"1.20.5":  {3837, 766, 21},
-	"1.21.1":  {3955, 767, 21},
-	"1.21.9":  {4554, 773, 21},
-	"1.21.11": {4671, 774, 21},
-	"26.1":    {4786, 775, 25},
-	"26.1.2":  {4790, 775, 25},
-	"26.2":    {4903, 776, 25},
-	"26.3":    {5023, 777, 25},
-	"26.4":    {5136, 778, 25},
+	"1.18.2": {2975, 758, 17},
+	"1.20.5": {3837, 766, 21},
+	"1.21.1": {3955, 767, 21},
+	"26.1":   {4786, 775, 25},
+	"26.3":   {5023, 777, 25},
+	"26.4":   {5136, 778, 25},
 }
 
 func TestPrepareVanilla(t *testing.T) {
@@ -90,7 +57,7 @@ func TestPrepareVanilla(t *testing.T) {
 	for _, game := range []string{"1.18.2", "1.20.5", "26.1", "26.4"} {
 		want := vanillaReleases[game]
 		t.Run(game, func(t *testing.T) {
-			jar := bundlerJar(t, filepath.Join(t.TempDir(), "game.jar"), game)
+			jar := bundlerJar(game)
 			_, c := newLoaderFake(t, jar, game)
 			a, err := c.Resolve(t.Context(), Vanilla, game, "")
 			if err != nil {
@@ -125,18 +92,17 @@ func TestPrepareVanilla(t *testing.T) {
 }
 
 func TestDownloadVerifies(t *testing.T) {
-	srv, _ := fakeAPIs(t, []byte("the jar"))
+	f, c := newLoaderFake(t, []byte("the jar"))
+	plain := httptest.NewServer(f.srv.Config.Handler)
+	defer plain.Close()
 	dir := t.TempDir()
-	tls := httptest.NewTLSServer(srv.Config.Handler)
-	defer tls.Close()
-	c := &Client{HTTP: tls.Client()}
+	good := hexSHA1([]byte("the jar"))
 	// Only https is accepted.
-	if err := c.fetchVerified(t.Context(), srv.URL+"/server.jar", "sha1", "", filepath.Join(dir, "x"), 1<<20); err == nil {
+	if err := c.fetchVerified(t.Context(), plain.URL+"/server.jar", "sha1", good, filepath.Join(dir, "x"), 1<<20); err == nil {
 		t.Error("http accepted")
 	}
-	good := sha1.Sum([]byte("the jar"))
-	origin := tls.URL + "/server.jar"
-	if err := c.fetchVerified(t.Context(), origin, "sha1", hex.EncodeToString(good[:]), filepath.Join(dir, "server.jar"), 1<<20); err != nil {
+	origin := f.srv.URL + "/server.jar"
+	if err := c.fetchVerified(t.Context(), origin, "sha1", good, filepath.Join(dir, "server.jar"), 1<<20); err != nil {
 		t.Fatal(err)
 	}
 	if err := c.fetchVerified(t.Context(), origin, "sha1", strings.Repeat("0", 40), filepath.Join(dir, "bad.jar"), 1<<20); err == nil || !strings.Contains(err.Error(), "mismatch") {
@@ -160,10 +126,10 @@ func TestMetadataRedirects(t *testing.T) {
 	}))
 	defer origin.Close()
 	c := Client{HTTP: origin.Client()}
-	if got, err := c.getText(t.Context(), origin.URL+"/moved"); err != nil || got != "digest" {
+	if got, err := c.get(t.Context(), origin.URL+"/moved", 64); err != nil || string(got) != "digest" {
 		t.Fatalf("secure redirect: %q %v", got, err)
 	}
-	if _, err := c.getText(t.Context(), origin.URL+"/plain"); err == nil || !strings.Contains(err.Error(), "non-https") {
+	if _, err := c.get(t.Context(), origin.URL+"/plain", 64); err == nil || !strings.Contains(err.Error(), "non-https") {
 		t.Fatalf("insecure redirect: %v", err)
 	}
 }

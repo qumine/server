@@ -31,6 +31,7 @@ func TestValidateConfig(t *testing.T) {
 	for _, c := range []struct{ name, old, new, want string }{
 		{"bad checksum", `"sha512:` + strings.Repeat("ab", 64) + `"`, `"sha512:aa"`, "invalid checksum"},
 		{"http addon", `"https://cdn.modrinth.com/x.jar"`, `"http://cdn.modrinth.com/x.jar"`, "url must be https"},
+		{"unknown software", `"software": {"type": "Paper"`, `"software": {"type": "Spigot"`, `type "Spigot" is not supported`},
 		{"proxy on vanilla", `"software": {"type": "Paper"`, `"software": {"type": "Vanilla"`, "proxyProtocol V2 needs Paper"},
 		{"control chars", `"value": "0"`, `"value": "0\u0000"`, "contains control characters"},
 		// The operator sends defaulted fields as effective values.

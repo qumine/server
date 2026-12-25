@@ -72,11 +72,15 @@ func TestDataVersionMalformed(t *testing.T) {
 	neg.name(tagList, "x")
 	neg.WriteByte(tagInt)
 	neg.i32(-1)
+	neg.name(tagInt, "DataVersion") // valid but for the length
+	neg.i32(1)
 	cases["negative length"] = neg.Bytes()
 	var unk w
 	unk.name(tagCompound, "")
 	unk.name(tagCompound, "Data")
 	unk.name(99, "x")
+	unk.name(tagInt, "DataVersion") // valid but for the tag
+	unk.i32(1)
 	cases["unknown tag"] = unk.Bytes()
 	var huge w
 	huge.name(tagCompound, "")

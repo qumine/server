@@ -188,14 +188,8 @@ func cpuQuota(s string) (uint64, uint64, error) {
 }
 
 func parseInt(s string) (int64, error) {
-	n, err := strconv.ParseInt(s, 10, 64)
-	if err != nil {
-		return 0, err
-	}
-	if n < 0 {
-		return 0, fmt.Errorf("negative %d", n)
-	}
-	return n, nil
+	n, err := strconv.ParseUint(s, 10, 63)
+	return int64(n), err
 }
 
 func clampInt(v uint64) int64 {

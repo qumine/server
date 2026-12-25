@@ -9,11 +9,10 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
-	"path"
 	"path/filepath"
 	"strings"
 )
@@ -116,7 +115,7 @@ func ExtractBundle(jar, repoDir string) (int, error) {
 				continue
 			}
 			sum, rel := fields[0], fields[2]
-			if !isLocal(rel) {
+			if !fs.ValidPath(rel) {
 				list.Close()
 				return n, fmt.Errorf("unsafe bundle path %q", rel)
 			}
@@ -132,11 +131,6 @@ func ExtractBundle(jar, repoDir string) (int, error) {
 		}
 	}
 	return n, nil
-}
-
-func isLocal(p string) bool {
-	c := path.Clean(p)
-	return c == p && !strings.HasPrefix(c, "/") && c != ".." && !strings.HasPrefix(c, "../")
 }
 
 func extractVerified(zr *zip.Reader, name, dst, sum string) error {
@@ -164,13 +158,4 @@ func extractVerified(zr *zip.Reader, name, dst, sum string) error {
 		return fmt.Errorf("bundle entry %s: sha256 mismatch", name)
 	}
 	return nil
-}
-
-// FindMojangJar finds the vanilla jar Paperclip downloaded into its cache.
-func FindMojangJar(repoDir string) (string, error) {
-	matches, _ := filepath.Glob(filepath.Join(repoDir, "cache", "mojang_*.jar"))
-	if len(matches) == 0 {
-		return "", errors.New("no cache/mojang_*.jar in the bundle; did Paperclip run?")
-	}
-	return matches[0], nil
 }

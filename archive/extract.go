@@ -57,7 +57,7 @@ func detect(r io.ReaderAt) (Format, error) {
 }
 
 type Options struct {
-	// MaxBytes caps the total size of extracted file contents (0: none).
+	// MaxBytes caps the total size of extracted file contents.
 	MaxBytes int64
 }
 
@@ -105,7 +105,7 @@ func Extract(ctx context.Context, f *os.File, dst string, opts Options) (Result,
 	// checked against what pass 2 wrote.
 	var names []entryInfo
 	var budget archiveBudget
-	err = iterate(ctx, f, st.Size(), opts.MaxBytes, format, false, func(e *entry, _ io.Reader) error {
+	err = iterate(ctx, f, st.Size(), opts.MaxBytes, format, func(e *entry, _ io.Reader) error {
 		if err := budget.add(e.name, e.linkname); err != nil {
 			return err
 		}
@@ -128,7 +128,7 @@ func Extract(ctx context.Context, f *os.File, dst string, opts Options) (Result,
 	}
 	defer root.Close()
 	x := &extractor{root: root, layout: m, targets: targets, maxBytes: opts.MaxBytes, buf: make([]byte, 32<<10)}
-	err = iterate(ctx, f, st.Size(), opts.MaxBytes, format, true, func(e *entry, content io.Reader) error {
+	err = iterate(ctx, f, st.Size(), opts.MaxBytes, format, func(e *entry, content io.Reader) error {
 		return x.extract(ctx, e, content)
 	})
 	res.Files, res.Bytes = x.files, x.bytes
@@ -218,7 +218,7 @@ func (x *extractor) writeFile(ctx context.Context, name string, e *entry, conten
 		return err
 	}
 	limit := int64(math.MaxInt64)
-	if x.maxBytes > 0 && x.maxBytes-x.bytes < math.MaxInt64 {
+	if x.maxBytes-x.bytes < math.MaxInt64 {
 		limit = x.maxBytes - x.bytes + 1 // one byte over shows an oversized file
 	}
 	n, err := writeFile(ctx, x.root, name, e, content, limit, x.buf)
@@ -226,7 +226,7 @@ func (x *extractor) writeFile(ctx context.Context, name string, e *entry, conten
 	if err != nil {
 		return err
 	}
-	if x.maxBytes > 0 && x.bytes > x.maxBytes {
+	if x.bytes > x.maxBytes {
 		return fmt.Errorf("%w of %d bytes", errTooLarge, x.maxBytes)
 	}
 	return nil

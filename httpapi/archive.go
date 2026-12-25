@@ -79,10 +79,7 @@ func (s *Server) zipDir(ctx context.Context, zw *zip.Writer, name string) error 
 			s.log().Warn("folder download skips a directory", "path", p, "err", err)
 			return nil
 		}
-		rel := p
-		if name != "." {
-			rel = strings.TrimPrefix(p, name+"/")
-		}
+		rel := strings.TrimPrefix(p, name+"/")
 		switch {
 		case d.IsDir():
 			if name == "." && rel == datadir.StateDir {

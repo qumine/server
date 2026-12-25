@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"syscall"
 
@@ -20,17 +21,7 @@ import (
 	"github.com/qumine/server/props"
 )
 
-// maxConfigFile bounds a configuration file the runtime edits.
 const maxConfigFile = datadir.MaxConfigBytes
-
-// ConfigError is a configuration file whose keys cannot be set.
-type ConfigError struct {
-	Path string
-	Err  error
-}
-
-func (e *ConfigError) Error() string { return e.Path + ": " + e.Err.Error() }
-func (e *ConfigError) Unwrap() error { return e.Err }
 
 // ApplyConfigs sets the keys of files in d, in order, under the volume's
 // write lock. A missing file is created; the other keys, their order and
@@ -39,12 +30,12 @@ func (e *ConfigError) Unwrap() error { return e.Err }
 // one runtimev1.ConfigPathAllowed allows, not in the runtime's state
 // directory, not through a symbolic link, and not a file owned reports
 // (files the runtime installs, such as addons and modpack files). The
-// first file that fails stops with a *ConfigError.
+// first file that fails stops with an error that names it.
 func ApplyConfigs(d *datadir.Dir, files []runtimev1.ConfigFile, owned func(path string) bool) error {
 	return d.Update(func() error {
 		for _, f := range files {
 			if err := applyConfig(d, f, owned); err != nil {
-				return &ConfigError{Path: f.Path, Err: err}
+				return fmt.Errorf("%s: %w", f.Path, err)
 			}
 		}
 		return nil
@@ -146,7 +137,7 @@ func setProperties(data []byte, keys []runtimev1.ConfigKey) []byte {
 	}
 	set := make([]bool, len(keys))
 	var out bytes.Buffer
-	lines := physicalLines(data)
+	lines := props.Lines(string(data))
 	for i := 0; i < len(lines); i++ {
 		group := lines[i]
 		body := strings.TrimLeft(trimEOL(group), " \t\f")
@@ -154,12 +145,12 @@ func setProperties(data []byte, keys []runtimev1.ConfigKey) []byte {
 			// A logical line continues while it ends in an odd number of
 			// backslashes.
 			start := i
-			for endsInBackslash(trimEOL(lines[i])) && i+1 < len(lines) {
+			for props.Continues(trimEOL(lines[i])) && i+1 < len(lines) {
 				i++
 			}
 			group = strings.Join(lines[start:i+1], "")
 			parsed := props.Parse([]byte(group))
-			if j := indexKey(parsed, keys); j >= 0 {
+			if j := slices.IndexFunc(keys, func(k runtimev1.ConfigKey) bool { _, ok := parsed.Get(k.Key); return ok }); j >= 0 {
 				out.WriteString(entry(keys[j]) + eolOf(group))
 				set[j] = true
 				continue
@@ -179,52 +170,9 @@ func setProperties(data []byte, keys []runtimev1.ConfigKey) []byte {
 	return out.Bytes()
 }
 
-// indexKey returns the index of the key in keys that the one-entry p sets,
-// or -1.
-func indexKey(p *props.Properties, keys []runtimev1.ConfigKey) int {
-	for j, k := range keys {
-		if _, ok := p.Get(k.Key); ok {
-			return j
-		}
-	}
-	return -1
-}
-
-// physicalLines splits data after each "\n", "\r\n" or "\r", keeping the
-// line endings.
-func physicalLines(data []byte) []string {
-	var out []string
-	s, start := string(data), 0
-	for i := 0; i < len(s); i++ {
-		switch s[i] {
-		case '\n':
-			out = append(out, s[start:i+1])
-			start = i + 1
-		case '\r':
-			if i+1 < len(s) && s[i+1] == '\n' {
-				i++
-			}
-			out = append(out, s[start:i+1])
-			start = i + 1
-		}
-	}
-	if start < len(s) {
-		out = append(out, s[start:])
-	}
-	return out
-}
-
 func trimEOL(line string) string { return strings.TrimRight(line, "\r\n") }
 
 func eolOf(line string) string { return line[len(trimEOL(line)):] }
-
-func endsInBackslash(line string) bool {
-	n := 0
-	for i := len(line) - 1; i >= 0 && line[i] == '\\'; i-- {
-		n++
-	}
-	return n%2 == 1
-}
 
 // scalarNumber is a number as configs read it: an integer or a decimal
 // fraction, no exponent or other notation, so that YAML 1.1 (SnakeYAML),
