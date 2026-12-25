@@ -90,6 +90,23 @@ func TestHelmConfig(t *testing.T) {
 			}
 		}
 	})
+	// helm upgrade --reuse-values from v0.1.0 or v0.2.0 lacks these keys. A
+	// null removes a key like that.
+	t.Run("reused values", func(t *testing.T) {
+		args := []string{"template", "test", "../charts/server", "--kube-version", "1.35.0", "--set", "eulaAccepted=true,geyser.enabled=true"}
+		want, err := exec.Command(helm, args...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("%v: %s", err, want)
+		}
+		for _, missing := range []string{
+			"unresponsiveTimeoutSeconds=null,liveBackupTimeoutSeconds=null,worldPolicy=null,geyser.authType=null,geyser.url=null,geyser.checksum=null",
+			"startupProbe=null,terminationGracePeriodSeconds=null,unresponsiveTimeoutSeconds=null,liveBackupTimeoutSeconds=null,worldPolicy=null,configs=null,service.extraPorts=null",
+		} {
+			if out, err := exec.Command(helm, append(args, "--set", missing)...).CombinedOutput(); err != nil || !bytes.Equal(out, want) {
+				t.Errorf("%s changed the defaults: %v\n%s", missing, err, out)
+			}
+		}
+	})
 	t.Run("metrics stay off Services", func(t *testing.T) {
 		for chart, values := range map[string]string{"server": "eulaAccepted=true", "mirror": "image=local/mirror"} {
 			for _, port := range []string{"9091", "0"} {
