@@ -195,7 +195,7 @@ port: 30002
 		if err := applyOne(t, dir, name, runtimev1.ConfigFormatHOCON, "a", "x", "c", "3"); err != nil {
 			t.Fatal(err)
 		}
-		if got, want := read(t, filepath.Join(dir, name)), "# c\n{\n  a: \"x\"\n  b {\n    a: 2\n  }\nc: 3\n}\n"; got != want {
+		if got, want := read(t, filepath.Join(dir, name)), "# c\n{\n  a: \"x\" // one\n  b {\n    a: 2\n  }\nc: 3\n}\n"; got != want {
 			t.Errorf("file = %q, want %q", got, want)
 		}
 	})
@@ -208,6 +208,24 @@ port: 30002
 			t.Errorf("got %q, want %q", got, want)
 		}
 	})
+	for _, c := range []struct{ name, in, want string }{
+		{"other keys on the line", "a: 1, b: 2\n", "a: 5, b: 2\n"},
+		{"in root braces", "{\n a: 1, b: \"x, y\" }\n", "{\n a: 5, b: \"x, y\" }\n"},
+		{"trailing comment", "a: 1 # note, a: 2\r\nb: 2\n", "a: 5 # note, a: 2\r\nb: 2\n"},
+		{"triple quotes ending in a quote", "a: \"\"\"x\"\"\"\", b: 2\n", "a: 5, b: 2\n"},
+		{"value on the next line", "a: # note\n  1\nb: 2\n", "a: 5 # note\n\nb: 2\n"},
+		{"no value", "a:\nb: 2\n", "a: 5\nb: 2\n"},
+		{"last entry wins", "a: 1\na: 2\n", "a: 1\na: 5\n"},
+		{"last entry shares a line", "a: 1\nb: 2, a: 3\n", "a: 1\nb: 2, a: 5\n"},
+		{"later object wins", "a: 1\na { x: 2 }\n", "a: 1\na { x: 2 }\na: 5\n"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			got, err := setHOCON([]byte(c.in), keys("a", "5"))
+			if err != nil || string(got) != c.want {
+				t.Errorf("got %q, %v, want %q", got, err, c.want)
+			}
+		})
+	}
 	for _, bad := range []string{"a {\n", "a: \"\"\"x\n", "}\n", "[1]\n", "{ a: 1 }\nb: 2\n"} {
 		if _, err := setHOCON([]byte(bad), keys("a", "1")); err == nil {
 			t.Errorf("%q: want an error", bad)
