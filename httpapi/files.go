@@ -1,7 +1,6 @@
 package httpapi
 
 import (
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -73,6 +72,8 @@ func fileError(w http.ResponseWriter, err error) {
 	// os.Root's escape error is unexported; its text is all there is.
 	case isPath && strings.Contains(pe.Err.Error(), "escapes"):
 		writeError(w, http.StatusBadRequest, "path escapes the data directory")
+	case errors.Is(err, syscall.ENAMETOOLONG):
+		writeError(w, http.StatusBadRequest, "a file or folder name is too long")
 	case errors.Is(err, syscall.ELOOP):
 		writeError(w, http.StatusBadRequest, "too many levels of symbolic links")
 	default:
@@ -249,16 +250,18 @@ func (s *Server) putFile(w http.ResponseWriter, r *http.Request) {
 	}
 	// Keep network I/O outside the volume lock. Check admission at both
 	// mutations because the destination can change during a long upload.
-	var rnd [6]byte
-	_, _ = rand.Read(rnd[:])
 	dir := path.Dir(name)
-	tmp := path.Join(dir, "."+path.Base(name)+".upload-"+hex.EncodeToString(rnd[:]))
+	tmp := path.Join(dir, datadir.UploadTemp(path.Base(name)))
 	var f *os.File
 	err = s.Data.Update(func() error {
 		if err := s.Data.Admit(name); err != nil {
 			return err
 		}
-		if fi, err := s.Data.Root().Stat(name); err == nil && fi.IsDir() && !ifNoneMatch {
+		fi, err := s.Data.Root().Stat(name)
+		if errors.Is(err, syscall.ENAMETOOLONG) {
+			return err // before the upload, not at its rename
+		}
+		if err == nil && fi.IsDir() && !ifNoneMatch {
 			return syscall.EISDIR
 		}
 		if dir != "." {
@@ -266,7 +269,6 @@ func (s *Server) putFile(w http.ResponseWriter, r *http.Request) {
 				return err
 			}
 		}
-		var err error
 		f, err = s.Data.Root().OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
 		return err
 	})

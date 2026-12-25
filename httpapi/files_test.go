@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -91,6 +92,26 @@ func TestFiles(t *testing.T) {
 			t.Errorf("upload onto a full volume (%v) = %d %s", full, rec.Code, rec.Body)
 		}
 	}
+}
+
+// A file system limits a name to 255 bytes, also the longer one of the
+// upload's temporary file.
+func TestPutLongNames(t *testing.T) {
+	e := newEnv(t)
+	longest := strings.Repeat("a", 255)
+	for name, want := range map[string]int{
+		longest:                        http.StatusNoContent,
+		"a" + strings.Repeat("é", 127): http.StatusNoContent, // cut inside a character
+		longest + "a":                  http.StatusBadRequest,
+	} {
+		if resp, b := e.do(t, "PUT", "/v1/files/"+url.PathEscape(name), strings.NewReader("a"), token); resp.StatusCode != want {
+			t.Errorf("PUT of a %d byte name = %d %s, want %d", len(name), resp.StatusCode, b, want)
+		}
+	}
+	if b, err := os.ReadFile(filepath.Join(e.data, longest)); err != nil || string(b) != "a" {
+		t.Errorf("file = %q %v", b, err)
+	}
+	noTemp(t, e.data)
 }
 
 func TestFilesConfinement(t *testing.T) {

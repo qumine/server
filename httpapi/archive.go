@@ -93,7 +93,7 @@ func (s *Server) zipDir(ctx context.Context, zw *zip.Writer, name string) error 
 			h.SetMode(info.Mode())
 			_, err = zw.CreateHeader(h)
 			return err
-		case d.Type().IsRegular() && !isUploadTemp(d.Name()):
+		case d.Type().IsRegular() && !datadir.IsUploadTemp(d.Name()):
 			// A file swapped for a FIFO since the listing would block the
 			// open; the descriptor's type is checked in zipFile.
 			f, err := s.Data.Root().OpenFile(p, os.O_RDONLY|syscall.O_NONBLOCK, 0)
@@ -138,11 +138,4 @@ func zipFile(ctx context.Context, zw *zip.Writer, name string, f *os.File, fi fs
 	}
 	_, err = io.CopyBuffer(ew, zipSource{ctx, f}, buf)
 	return err
-}
-
-// isUploadTemp reports whether base is the temporary file of a PUT:
-// "." + name + ".upload-" + 12 hex digits.
-func isUploadTemp(base string) bool {
-	prefix, suffix, ok := strings.CutLast(base, ".upload-")
-	return ok && strings.HasPrefix(prefix, ".") && isLowerHex(suffix, 12)
 }

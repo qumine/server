@@ -69,7 +69,7 @@ Submit a single command of 1–1024 characters. Omit the leading slash, control 
 
 ### Files and directories
 
-Use URL-encoded paths relative to `/data`. Absolute paths, empty segments, backslashes, `.` and `..` return 400, including in a rename destination. Symlinks cannot escape the volume. Writes at or under `.qumine/` return 403 even through symlinks. Only the agent may change its own state.
+Use URL-encoded paths relative to `/data`. Absolute paths, empty segments, backslashes, `.` and `..` return 400, including in a rename destination. So do names longer than the file system allows, usually 255 bytes. Symlinks cannot escape the volume. Writes at or under `.qumine/` return 403 even through symlinks. Only the agent may change its own state.
 
 Directory entries report `name`, `size` and `modTime`. Optional fields include `dir`, `symlink` and `managed`. Files owned by the runtime may be marked `addon` or `modpack`. Overwriting one may block the next start. Overrides are unmarked, and missing state can hide ownership. Special files such as FIFOs return 409.
 
