@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"sort"
 	"strings"
 	"time"
 
@@ -66,14 +67,17 @@ func EncodeResult(res agentv1.JobResult) []byte {
 		res.Backup = &op
 		data, _ = json.Marshal(res)
 	}
-	for len(data) > maxResultBytes && res.Message != "" {
-		over := len(data) - maxResultBytes
-		n := max(len(res.Message)-over-8, 0)
-		res.Message = strings.ToValidUTF8(res.Message[:n], "") + "…"
-		data, _ = json.Marshal(res)
-		if n == 0 {
-			break
+	if len(data) > maxResultBytes && res.Message != "" {
+		// Escaping makes the encoded size of a cut unpredictable: search for
+		// the longest one that fits.
+		message := res.Message
+		encode := func(n int) []byte {
+			res.Message = strings.ToValidUTF8(message[:n], "") + "…"
+			data, _ := json.Marshal(res)
+			return data
 		}
+		n := sort.Search(min(len(message), maxResultBytes), func(n int) bool { return len(encode(n+1)) > maxResultBytes })
+		data = encode(n)
 	}
 	return data
 }
