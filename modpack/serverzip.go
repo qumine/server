@@ -55,7 +55,7 @@ func importArchive(name string, sum fetch.Checksum) (string, error) {
 		err = fetch.ErrTooLarge
 	}
 	if err == nil && !sum.Matches(h.Sum(nil)) {
-		err = &fetch.MismatchError{Want: sum.String(), Got: hex.EncodeToString(h.Sum(nil))}
+		err = &fetch.MismatchError{Want: sum.String(), Got: sum.Algorithm + ":" + hex.EncodeToString(h.Sum(nil))}
 	}
 	if err != nil {
 		os.Remove(dst.Name())

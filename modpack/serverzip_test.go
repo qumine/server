@@ -3,6 +3,7 @@ package modpack
 import (
 	"archive/zip"
 	"bytes"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -167,7 +168,12 @@ func TestServerZip(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	_ = wantReason(t, syncPack(), agentv1.ReasonModpackChecksumMismatch)
+	err = syncPack()
+	_ = wantReason(t, err, agentv1.ReasonModpackChecksumMismatch)
+	// The reported value can be pasted into the configuration.
+	if m, ok := errors.AsType[*fetch.MismatchError](err); !ok || m.Got != "sha512:"+sha512hex([]byte("different")) {
+		t.Fatalf("mismatch = %v", err)
+	}
 	write(t, file, string(pack))
 	if err := syncPack(); err != nil {
 		t.Fatal(err)
