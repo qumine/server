@@ -5,7 +5,7 @@ Follow the [backup walkthrough](backups.md) for complete requests and Kubernetes
 ## Upload and archive limits
 
 - Provide 1–10,000 part URLs in order, with a positive byte cap. The agent never uploads more than `maxBytes` or `len(partURLs) × partSize`.
-- Set `partSize` between 5 and 512 MiB. The last part can be smaller. Parts up to 16 MiB are buffered in memory. Larger parts use a spool file in `/data/.qumine/tmp`. Reserve up to one part of free space.
+- Set `partSize` between 5 and 512 MiB. The last part can be smaller. Parts up to 16 MiB are buffered in memory. Larger parts use a spool file in `/data/.qumine/tmp`. Reserve up to one part of free space. The file is unlinked as soon as it is created, so it never shows up in a listing and its space is freed even if the agent is killed.
 - Each part gets four attempts. The timeout per attempt is two minutes plus four seconds per MiB. Redirects fail the upload.
 
 ### What the archive contains

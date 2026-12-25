@@ -1080,14 +1080,34 @@ func TestUploadDestinationPolicy(t *testing.T) {
 }
 
 func TestLargePartRequiresSpooling(t *testing.T) {
+	// Older releases left their file behind when they were killed.
+	spool := t.TempDir()
+	for name, age := range map[string]time.Duration{"backup-part-1": 25 * time.Hour, "backup-part-2": 0, "download": 25 * time.Hour} {
+		p := filepath.Join(spool, name)
+		if err := os.WriteFile(p, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(p, time.Time{}, time.Now().Add(-age)); err != nil {
+			t.Fatal(err)
+		}
+	}
 	up := agentv1.Upload{PartURLs: []string{"https://store.example/part"}, PartSize: agentv1.MaxPartSize, MaxBytes: 1 << 30}
-	u, err := newUploader(t.Context(), nil, "https://s3.example", up, t.TempDir(), nil)
+	u, err := newUploader(t.Context(), nil, "https://s3.example", up, spool, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer u.Abort()
 	if _, ok := u.part.(*fileBuffer); !ok {
 		t.Fatal("large part did not spool")
+	}
+	// The new file has no name, so a kill cannot leave it behind.
+	var names []string
+	entries, err := os.ReadDir(spool)
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+	if err != nil || !slices.Equal(names, []string{"backup-part-2", "download"}) {
+		t.Errorf("spool directory = %q %v", names, err)
 	}
 }
 

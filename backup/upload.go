@@ -12,6 +12,8 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"path/filepath"
+	"strings"
 	"time"
 
 	agentv1 "github.com/qumine/server/api/agent/v1"
@@ -224,8 +226,14 @@ func newFileBuffer(dir string) (*fileBuffer, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, err
 	}
+	removeLeakedParts(dir)
 	f, err := os.CreateTemp(dir, "backup-part-*")
 	if err != nil {
+		return nil, err
+	}
+	// Only the descriptor is used, so the space is freed even after a kill.
+	if err := os.Remove(f.Name()); err != nil {
+		f.Close()
 		return nil, err
 	}
 	return &fileBuffer{f: f}, nil
@@ -239,7 +247,19 @@ func (b *fileBuffer) Append(p []byte) error {
 func (b *fileBuffer) Len() int64        { return b.size }
 func (b *fileBuffer) Reader() io.Reader { return io.NewSectionReader(b.f, 0, b.size) }
 func (b *fileBuffer) Reset() error      { b.size = 0; return b.f.Truncate(0) }
-func (b *fileBuffer) Release() {
-	b.f.Close()
-	os.Remove(b.f.Name())
+func (b *fileBuffer) Release()          { b.f.Close() }
+
+// removeLeakedParts removes what releases up to v0.5.0 left behind when they
+// were killed. A backup writes or uploads each part within hours, so a file
+// untouched for a day is not one of a backup that still runs.
+func removeLeakedParts(dir string) {
+	entries, _ := os.ReadDir(dir)
+	for _, e := range entries {
+		if !e.Type().IsRegular() || !strings.HasPrefix(e.Name(), "backup-part-") {
+			continue
+		}
+		if fi, err := e.Info(); err == nil && time.Since(fi.ModTime()) > 24*time.Hour {
+			_ = os.Remove(filepath.Join(dir, e.Name()))
+		}
+	}
 }
