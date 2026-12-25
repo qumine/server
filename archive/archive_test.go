@@ -435,6 +435,34 @@ func TestCreateRoundTrip(t *testing.T) {
 	}
 }
 
+// Plugins keep creating and removing their own files during a live backup.
+func TestCreateSkipsWhatVanished(t *testing.T) {
+	src := t.TempDir()
+	if err := os.WriteFile(filepath.Join(src, "kept"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	dir, link := filepath.Join(src, "dir"), filepath.Join(src, "link")
+	stop, done := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(done)
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+				_, _ = os.Mkdir(dir, 0o755), os.Symlink("kept", link)
+				_, _ = os.Remove(dir), os.Remove(link)
+			}
+		}
+	}()
+	defer func() { close(stop); <-done }()
+	for range 500 {
+		if err := Create(t.Context(), src, io.Discard); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 // cancelWriter runs onHeader at its first write, cancels once it has been
 // given more than a tar header and counts what it was given.
 type cancelWriter struct {

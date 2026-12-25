@@ -85,14 +85,14 @@ func Create(ctx context.Context, dir string, w io.Writer) error {
 	buf := make([]byte, 32<<10)
 
 	err = fs.WalkDir(root.FS(), ".", func(name string, d fs.DirEntry, err error) error {
-		if err != nil {
+		if name == "." {
 			return err
+		}
+		if err != nil {
+			return unlessGone(err)
 		}
 		if cerr := ctx.Err(); cerr != nil {
 			return cerr
-		}
-		if name == "." {
-			return nil
 		}
 		if excluded(name, d.IsDir()) {
 			if d.IsDir() {
@@ -104,18 +104,18 @@ func Create(ctx context.Context, dir string, w io.Writer) error {
 		case t.IsDir():
 			fi, err := d.Info()
 			if err != nil {
-				return err
+				return unlessGone(err)
 			}
 			return tw.WriteHeader(&tar.Header{Typeflag: tar.TypeDir, Name: name + "/", Mode: int64(fi.Mode().Perm()),
 				ModTime: fi.ModTime(), Format: tar.FormatPAX})
 		case t&fs.ModeSymlink != 0:
 			target, err := root.Readlink(name)
 			if err != nil {
-				return err
+				return unlessGone(err)
 			}
 			fi, err := d.Info()
 			if err != nil {
-				return err
+				return unlessGone(err)
 			}
 			return tw.WriteHeader(&tar.Header{Typeflag: tar.TypeSymlink, Name: name, Linkname: target, Mode: 0o777,
 				ModTime: fi.ModTime(), Format: tar.FormatPAX})
@@ -139,16 +139,22 @@ func Create(ctx context.Context, dir string, w io.Writer) error {
 	return zw.Close()
 }
 
+// unlessGone drops the error of reading an entry that a running server
+// removed after it was listed.
+func unlessGone(err error) error {
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	return err
+}
+
 // addFile opens the file non-blocking and checks it is still regular, so a
 // file swapped for a FIFO cannot hang the backup. A file that shrinks while
 // it is read is padded with zeros; one that grows is cut.
 func addFile(ctx context.Context, root *os.Root, tw *backupWriter, name string, buf []byte) error {
 	f, err := root.OpenFile(name, os.O_RDONLY|syscall.O_NONBLOCK|syscall.O_NOFOLLOW, 0)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil // removed meanwhile
-	}
 	if err != nil {
-		return err
+		return unlessGone(err)
 	}
 	defer f.Close()
 	fi, err := f.Stat()
