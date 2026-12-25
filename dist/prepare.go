@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -17,15 +18,13 @@ import (
 	"strconv"
 	"strings"
 
-	runtimev1 "github.com/qumine/server/api/runtime/v1"
-
 	"github.com/qumine/server/config"
 )
 
 var javaVersionEnv = regexp.MustCompile(`^(?:jdk-?)?(\d+)`)
 
 // imageJavaMajor reads the Java feature version from $JAVA_VERSION, which
-// the eclipse-temurin images set (for example "jdk-25.0.1+8").
+// the Dockerfile sets for each Java runtime stage.
 func imageJavaMajor() (int, error) {
 	m := javaVersionEnv.FindStringSubmatch(os.Getenv("JAVA_VERSION"))
 	if m == nil {
@@ -51,16 +50,10 @@ func Prepare(ctx context.Context, dir, java string, stdout, stderr io.Writer) er
 	if err := json.Unmarshal(data, &a); err != nil {
 		return err
 	}
-	if a.Runtime() == "native" {
-		return fmt.Errorf("use the native agent to prepare %s", a.Software)
-	}
 	jar := filepath.Join(dir, "server.jar")
 	bundle := filepath.Join(dir, "bundle")
 	argFile := ""
 	if a.Software.IsLoader() {
-		if a.LoaderVersion == "" {
-			return fmt.Errorf("%s %s: no loader version", a.Software, a.Version)
-		}
 		// The argfile names paths under dir unquoted.
 		if !argToken(dir) {
 			return fmt.Errorf("directory %q cannot appear in a Java argfile", dir)
@@ -110,7 +103,7 @@ func Prepare(ctx context.Context, dir, java string, stdout, stderr io.Writer) er
 			return err
 		}
 		defer os.RemoveAll(work)
-		if unbundled(a.Version) && a.GameURL != "" {
+		if unbundled(a.Version) {
 			if err := os.Rename(filepath.Join(bundle, "cache"), filepath.Join(work, "cache")); err != nil {
 				return err
 			}
@@ -139,8 +132,8 @@ func Prepare(ctx context.Context, dir, java string, stdout, stderr io.Writer) er
 			if err := copyJar(jar, from); err != nil {
 				return err
 			}
-		} else if mojangJar, err = FindMojangJar(bundle); err != nil {
-			return err
+		} else {
+			mojangJar = filepath.Join(bundle, "cache", "mojang_"+a.Version+".jar")
 		}
 	}
 	var gv *GameVersion
@@ -161,10 +154,10 @@ func Prepare(ctx context.Context, dir, java string, stdout, stderr io.Writer) er
 		return err
 	}
 	if have < required {
-		return fmt.Errorf("%s %s needs Java %d, the image has Java %d (set JAVA_VERSION=%d)", a.Software, a.Version, required, have, required)
+		return fmt.Errorf("%s %s needs Java %d, the image has Java %d", a.Software, a.Version, required, have)
 	}
 	ri := config.RuntimeInfo{
-		Type:           runtimev1.SoftwareType(a.Software.TypeName()),
+		Type:           a.Software.Type(),
 		Version:        a.Version,
 		Build:          a.Build,
 		JavaMajor:      have,
@@ -209,7 +202,7 @@ func writeKnotArgs(a *Artifact, dir, jar, bundle, argFile string) error {
 	}
 	cp := make([]string, 0, len(a.Libraries))
 	for _, l := range a.Libraries {
-		if !isLocal(l.Path) {
+		if !fs.ValidPath(l.Path) {
 			return fmt.Errorf("unsafe library path %q", l.Path)
 		}
 		p := filepath.Join(dir, filepath.FromSlash(libraryDir), filepath.FromSlash(l.Path))
@@ -284,9 +277,6 @@ func installForge(ctx context.Context, a *Artifact, dir, java, argFile string, s
 	}
 	fmt.Fprintf(stdout, "wrote %s (%d library paths made absolute)\n", argFile, n)
 	jar := filepath.Join(libs, "net", "minecraft", "server", a.Version, jarName)
-	if _, err := os.Stat(jar); a.Software == Forge && errors.Is(err, os.ErrNotExist) {
-		jar = filepath.Join(libs, "net", "minecraft", "server", a.Version, "server-"+a.Version+".jar")
-	}
 	if err := verifyFile(jar, a.GameSHA1); err != nil {
 		return "", err
 	}

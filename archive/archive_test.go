@@ -25,7 +25,6 @@ type member struct {
 	body     string
 	typ      byte // tar type flag; 0 = regular
 	linkname string
-	mode     int64
 }
 
 func tarBytes(t *testing.T, members []member) []byte {
@@ -34,9 +33,6 @@ func tarBytes(t *testing.T, members []member) []byte {
 	tw := tar.NewWriter(&buf)
 	for _, m := range members {
 		h := &tar.Header{Name: m.name, Mode: 0o644, ModTime: time.Unix(1700000000, 0), Typeflag: m.typ, Linkname: m.linkname}
-		if m.mode != 0 {
-			h.Mode = m.mode
-		}
 		switch m.typ {
 		case 0, tar.TypeReg:
 			h.Typeflag = tar.TypeReg
@@ -172,7 +168,7 @@ func TestExtractFormats(t *testing.T) {
 		"zip":     zipBytes(t, serverTree),
 	} {
 		t.Run(name, func(t *testing.T) {
-			dst, res, err := extract(t, data, 0)
+			dst, res, err := extract(t, data, 1<<30)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -207,7 +203,7 @@ func TestExtractRejectsUnsafeEntries(t *testing.T) {
 	}
 	for name, members := range cases {
 		t.Run(name, func(t *testing.T) {
-			dst, _, err := extract(t, tarBytes(t, members), 0)
+			dst, _, err := extract(t, tarBytes(t, members), 1<<30)
 			if !errors.Is(err, errUnsafe) {
 				t.Fatalf("err = %v, want errUnsafe", err)
 			}
@@ -224,7 +220,7 @@ func TestExtractRejectsUnsafeZip(t *testing.T) {
 		"zip fifo":        {{name: "p", typ: tar.TypeFifo}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			_, _, err := extract(t, zipBytes(t, members), 0)
+			_, _, err := extract(t, zipBytes(t, members), 1<<30)
 			if !errors.Is(err, errUnsafe) {
 				t.Fatalf("err = %v, want errUnsafe", err)
 			}
@@ -242,7 +238,7 @@ func TestExtractAllowsInternalLinks(t *testing.T) {
 		{name: "data/replaced.txt", typ: tar.TypeSymlink, linkname: "real.txt"},
 		{name: "data/replaced.txt", body: "replacement"},
 	}
-	dst, _, err := extract(t, tarBytes(t, members), 0)
+	dst, _, err := extract(t, tarBytes(t, members), 1<<30)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -264,7 +260,7 @@ func TestExtractLeavesTheRestoreAlone(t *testing.T) {
 		t.Fatal(err)
 	}
 	link := tarBytes(t, []member{{name: "copy", typ: tar.TypeLink, linkname: "existing"}})
-	if _, err := Extract(t.Context(), writeTemp(t, link), dst, Options{}); !errors.Is(err, errUnsafe) {
+	if _, err := Extract(t.Context(), writeTemp(t, link), dst, Options{MaxBytes: 1 << 30}); !errors.Is(err, errUnsafe) {
 		t.Fatalf("link to a file outside this archive: %v", err)
 	}
 	for p, body := range map[string]string{".qumine/restoring": "", ".qumine/tmp/download": "archive"} {
@@ -281,7 +277,7 @@ func TestExtractLeavesTheRestoreAlone(t *testing.T) {
 		{name: ".qumine/restoring", body: "from the archive"},
 		{name: ".qumine/tmp/download", body: "from the archive"},
 	})
-	if _, err := Extract(t.Context(), writeTemp(t, data), dst, Options{}); err != nil {
+	if _, err := Extract(t.Context(), writeTemp(t, data), dst, Options{MaxBytes: 1 << 30}); err != nil {
 		t.Fatal(err)
 	}
 	for p, want := range map[string]string{".qumine/restoring": "", ".qumine/tmp/download": "archive", ".qumine/addons.json": "{}"} {
@@ -321,7 +317,7 @@ func TestExtractSizeLimit(t *testing.T) {
 	tb := tarBytes(t, []member{{name: "a", body: "a"}})
 	block := len(tb)<<3 | 1
 	wide := append([]byte{0x28, 0xb5, 0x2f, 0xfd, 0x00, (27 - 10) << 3, byte(block), byte(block >> 8), byte(block >> 16)}, tb...)
-	if _, _, err := extract(t, wide, 0); !errors.Is(err, errTooLarge) {
+	if _, _, err := extract(t, wide, 1<<30); !errors.Is(err, errTooLarge) {
 		t.Fatalf("128 MiB window err = %v", err)
 	}
 }
@@ -360,7 +356,7 @@ func TestLayouts(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			dst, _, err := extract(t, zipBytes(t, c.members), 0)
+			dst, _, err := extract(t, zipBytes(t, c.members), 1<<30)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -421,7 +417,7 @@ func TestCreateRoundTrip(t *testing.T) {
 	if err := Create(t.Context(), src, &buf); err != nil {
 		t.Fatal(err)
 	}
-	dst, res, err := extract(t, buf.Bytes(), 0)
+	dst, res, err := extract(t, buf.Bytes(), 1<<30)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -505,7 +501,7 @@ func TestCreateSkipsSpecialFiles(t *testing.T) {
 	if err := Create(t.Context(), src, &buf); err != nil {
 		t.Fatal(err)
 	}
-	dst, _, err := extract(t, buf.Bytes(), 0)
+	dst, _, err := extract(t, buf.Bytes(), 1<<30)
 	if err != nil {
 		t.Fatal(err)
 	}

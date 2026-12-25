@@ -90,16 +90,7 @@ func Serve(ctx context.Context, opts Options) int {
 	}
 	defer d.Close()
 	st := &state{dataDir: opts.Paths.Data}
-	stopCtx, stop := context.WithCancel(ctx)
-	defer stop()
-	go func() {
-		select {
-		case <-opts.Stop:
-			stop()
-		case <-stopCtx.Done():
-		}
-	}()
-	done, err := startAPI(stopCtx, opts, d, st, nil, nil, nil)
+	done, err := startAPI(ctx, opts, d, st, nil, nil, nil)
 	if err != nil {
 		opts.Log.Error("serving", "err", err)
 		return 1

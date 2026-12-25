@@ -1,5 +1,6 @@
-// Package catalog builds runtime images, pushes them and writes the
-// MinecraftRuntimeCatalog that publishes them, pinned by registry digest.
+// Package catalog pins content and game versions, previews upgrades and builds
+// the runtime images with the MinecraftRuntimeCatalog that lists them by
+// registry digest. Only Build pushes images.
 package catalog
 
 import (
@@ -11,7 +12,6 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -62,8 +62,6 @@ type Options struct {
 	Repository   string
 	Out          string
 	Name         string
-	Context      string
-	Dockerfile   string // default <Context>/Dockerfile
 	Platform     string // with buildx, pushed directly
 	AgentVersion string
 	// ReleaseVersion selects the versioned tag used by the standalone chart.
@@ -118,8 +116,7 @@ func Build(ctx context.Context, opts Options, targets []Target) error {
 	if opts.ReleaseVersion != "" && !releaseVersion.MatchString(opts.ReleaseVersion) {
 		return fmt.Errorf("release version %q must be MAJOR.MINOR.PATCH", opts.ReleaseVersion)
 	}
-	opts.Dockerfile = cmp.Or(opts.Dockerfile, filepath.Join(opts.Context, "Dockerfile"))
-	releases, err := dist.LoadReleases(filepath.Join(opts.Context, VersionsFile))
+	releases, err := dist.LoadReleases(VersionsFile)
 	if err != nil {
 		return err
 	}
@@ -235,7 +232,7 @@ func selectTargets(releases dist.Releases, targets []Target) ([]dist.Release, er
 		if err != nil {
 			return nil, err
 		}
-		if t.Build != "" && t.Build != cmp.Or(r.Build, r.LoaderVersion) {
+		if t.Build != "" && t.Build != r.Selection() {
 			return nil, fmt.Errorf("%s: %s is not the locked build, run catalog lock first", key, t.Build)
 		}
 		selected = append(selected, r)
@@ -246,7 +243,7 @@ func selectTargets(releases dist.Releases, targets []Target) ([]dist.Release, er
 func publish(ctx context.Context, opts Options, group string) (string, error) {
 	repo := opts.Registry + "/" + opts.Repository
 	tag := imageTag(repo, group, opts.ReleaseVersion)
-	buildArgs := []string{"--build-arg", "RUNTIME=" + group, "--build-arg", "AGENT_VERSION=" + opts.AgentVersion, "-f", opts.Dockerfile, "-t", tag}
+	buildArgs := []string{"--build-arg", "RUNTIME=" + group, "--build-arg", "AGENT_VERSION=" + opts.AgentVersion, "-t", tag}
 	var digest string
 	if opts.Platform != "" {
 		f, err := os.CreateTemp("", "catalog-*.json")
@@ -257,7 +254,7 @@ func publish(ctx context.Context, opts Options, group string) (string, error) {
 		f.Close()
 		defer os.Remove(meta)
 		args := append([]string{"buildx", "build", "--platform", opts.Platform, "--push", "--sbom=true", "--metadata-file", meta}, buildArgs...)
-		if _, err := docker(ctx, opts.Stderr, append(args, opts.Context)...); err != nil {
+		if _, err := docker(ctx, opts.Stderr, append(args, ".")...); err != nil {
 			return "", err
 		}
 		b, err := os.ReadFile(meta)
@@ -273,7 +270,7 @@ func publish(ctx context.Context, opts Options, group string) (string, error) {
 			return "", fmt.Errorf("buildx metadata has no image digest (got %q)", digest)
 		}
 	} else {
-		if _, err := docker(ctx, opts.Stderr, append(append([]string{"build"}, buildArgs...), opts.Context)...); err != nil {
+		if _, err := docker(ctx, opts.Stderr, append(append([]string{"build"}, buildArgs...), ".")...); err != nil {
 			return "", err
 		}
 		pushOut, err := docker(ctx, opts.Stderr, "push", tag)
@@ -300,8 +297,8 @@ func entryFor(ri config.RuntimeInfo, ref string) imageEntry {
 
 var releaseVersion = regexp.MustCompile(`^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$`)
 
-// Release images carry the QuMine version so updating the agent never
-// overwrites a previous release of the same Minecraft build.
+// Release images carry the QuMine version so a new agent never overwrites an
+// earlier release's image for the same runtime.
 func imageTag(repo, group, release string) string {
 	tag := repo + ":" + group
 	if release != "" {
@@ -311,15 +308,13 @@ func imageTag(repo, group, release string) string {
 }
 
 func docker(ctx context.Context, stderr io.Writer, args ...string) (string, error) {
-	const name = "docker"
-	fmt.Fprintf(stderr, "+ %s %s\n", name, strings.Join(args, " "))
-	cmd := exec.CommandContext(ctx, name, args...)
+	fmt.Fprintf(stderr, "+ docker %s\n", strings.Join(args, " "))
+	cmd := exec.CommandContext(ctx, "docker", args...)
 	var outBuf strings.Builder
 	cmd.Stdout = &outBuf
 	cmd.Stderr = stderr
-	err := cmd.Run()
-	if err != nil {
-		return outBuf.String(), fmt.Errorf("%s %s: %w", name, args[0], err)
+	if err := cmd.Run(); err != nil {
+		return "", fmt.Errorf("docker %s: %w", args[0], err)
 	}
 	return outBuf.String(), nil
 }

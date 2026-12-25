@@ -5,12 +5,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
-	"net/http"
 	"net/url"
 	"regexp"
 	"slices"
 	"strings"
+
+	runtimev1 "github.com/qumine/server/api/runtime/v1"
 )
 
 // Fabric and Quilt start from Mojang's bundler jar as is: Fabric Loader runs the
@@ -38,12 +38,9 @@ type fabricProfile struct {
 }
 
 var (
-	// loaderVersionRE is the API's RuntimeImage.loaderVersion pattern; it
-	// also keeps pins out of URL paths' structure.
-	loaderVersionRE = regexp.MustCompile(`^[0-9A-Za-z][0-9A-Za-z._+-]{0,63}$`)
-	mainClassRE     = regexp.MustCompile(`^[A-Za-z_$][A-Za-z0-9_$]*(\.[A-Za-z_$][A-Za-z0-9_$]*)*$`)
-	hex40           = regexp.MustCompile(`^[0-9a-f]{40}$`)
-	hex64           = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	mainClassRE = regexp.MustCompile(`^[A-Za-z_$][A-Za-z0-9_$]*(\.[A-Za-z_$][A-Za-z0-9_$]*)*$`)
+	hex40       = regexp.MustCompile(`^[0-9a-f]{40}$`)
+	hex64       = regexp.MustCompile(`^[0-9a-f]{64}$`)
 )
 
 // Fabric and Quilt publish compatible server profiles for the Knot launcher.
@@ -51,7 +48,7 @@ var (
 func (c *Client) resolveKnot(ctx context.Context, a *Artifact, pin string) error {
 	meta := cmp.Or(c.FabricURL, defaultFabricURL) + "/v2/versions/loader"
 	if a.Software == Quilt {
-		meta = cmp.Or(c.QuiltURL, defaultQuiltURL) + "/v3/versions/loader"
+		meta = defaultQuiltURL + "/v3/versions/loader"
 	}
 	game := url.PathEscape(a.Version)
 	loader := pin
@@ -73,8 +70,8 @@ func (c *Client) resolveKnot(ctx context.Context, a *Artifact, pin string) error
 			return fmt.Errorf("%s %s has no stable loader; pin one explicitly", a.Software, a.Version)
 		}
 	}
-	if !loaderVersionRE.MatchString(loader) {
-		return fmt.Errorf("invalid %s loader version %q", a.Software.TypeName(), loader)
+	if !runtimev1.ValidPin(loader) {
+		return fmt.Errorf("invalid %s loader version %q", a.Software.Type(), loader)
 	}
 	var p fabricProfile
 	if _, err := c.getJSON(ctx, fmt.Sprintf("%s/%s/%s/server/json", meta, game, url.PathEscape(loader)), &p); err != nil {
@@ -122,39 +119,18 @@ func (c *Client) sidecar(ctx context.Context, u string) (algorithm, digest strin
 		name string
 		re   *regexp.Regexp
 	}{{"sha256", hex64}, {"sha1", hex40}} {
-		body, err := c.getText(ctx, u+"."+alg.name)
+		body, err := c.get(ctx, u+"."+alg.name, 4<<10)
 		if err != nil {
 			errs = append(errs, err)
 			continue
 		}
-		fields := strings.Fields(strings.ToLower(body))
+		fields := strings.Fields(strings.ToLower(string(body)))
 		if len(fields) > 0 && alg.re.MatchString(fields[0]) {
 			return alg.name, fields[0], nil
 		}
 		errs = append(errs, fmt.Errorf("%s.%s: not a checksum", u, alg.name))
 	}
 	return "", "", fmt.Errorf("no checksum: %w", errors.Join(errs...))
-}
-
-func (c *Client) getText(ctx context.Context, u string) (string, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
-	if err != nil {
-		return "", err
-	}
-	req.Header.Set("User-Agent", c.userAgent())
-	resp, err := c.httpClient().Do(req)
-	if err != nil {
-		return "", err
-	}
-	defer resp.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 4<<10))
-	if err != nil {
-		return "", err
-	}
-	if resp.StatusCode != http.StatusOK {
-		return "", upstreamError(u, resp.StatusCode)
-	}
-	return string(body), nil
 }
 
 var mavenPart = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+-]*$`)

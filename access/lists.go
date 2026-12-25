@@ -32,18 +32,14 @@ const maxMergeBytes = 16 << 20
 // readJSONList reads ops.json or whitelist.json. The caller replaces the
 // file, so one that cannot be read is first moved to <name>.bak.
 func readJSONList[T any](d *datadir.Dir, name string, log *slog.Logger) ([]T, error) {
-	data, err := datadir.ReadRegular(d.Root(), name, maxMergeBytes)
-	if errors.Is(err, os.ErrNotExist) {
+	list, err := readLimitedList[T](d, name, maxMergeBytes)
+	switch {
+	case err == nil:
+		return list, nil
+	case errors.Is(err, os.ErrNotExist):
 		return nil, nil
-	}
-	if errors.Is(err, datadir.ErrChanged) || errors.Is(err, datadir.ErrReadLimit) {
+	case errors.Is(err, datadir.ErrChanged), errors.Is(err, datadir.ErrReadLimit):
 		return nil, err
-	}
-	var out []T
-	if err == nil {
-		if err = json.Unmarshal(data, &out); err == nil {
-			return out, nil
-		}
 	}
 	log.Warn("moving unreadable list aside", "file", name, "to", name+".bak", "err", err)
 	if err := d.Root().Rename(name, name+".bak"); err != nil {

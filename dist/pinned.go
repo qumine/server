@@ -18,14 +18,10 @@ func pinnedFor(sw Software, version, build, arch string) (*Artifact, error) {
 	a := &Artifact{Software: sw, Version: version, Algorithm: "sha256"}
 	switch {
 	case sw == Purpur && version == "1.21.11":
-		a.JavaMajor = 21
 		a.Build = "2568"
-		a.URL = "https://api.purpurmc.org/v2/purpur/1.21.11/2568/download"
 		a.Digest = "ee199511bf0a970ee8459fe3a351703fec37293f00bc2de1c5cb746c7e4acc34"
 	case sw == Purpur && version == "26.3":
-		a.JavaMajor = 25
 		a.Build = "2662"
-		a.URL = "https://api.purpurmc.org/v2/purpur/26.3/2662/download"
 		a.Digest = "7de4b76859d6611764c250833d5f658166f8a756440c01a27904d2400cf7a1d3"
 	case sw == Pumpkin && version == "26.4":
 		a.Build = "0.3.0"

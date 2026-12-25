@@ -98,18 +98,15 @@ func diskUsage(ctx context.Context, dir string) (int64, error) {
 			}
 			return err
 		}
-		if sys, ok := info.Sys().(*syscall.Stat_t); ok {
-			if !info.IsDir() && sys.Nlink > 1 {
-				key := inode{int64(sys.Dev), sys.Ino}
-				if seen[key] {
-					return nil
-				}
-				seen[key] = true
+		sys := info.Sys().(*syscall.Stat_t)
+		if !info.IsDir() && sys.Nlink > 1 {
+			key := inode{int64(sys.Dev), sys.Ino}
+			if seen[key] {
+				return nil
 			}
-			total += sys.Blocks * 512
-		} else {
-			total += info.Size()
+			seen[key] = true
 		}
+		total += sys.Blocks * 512
 		return nil
 	})
 	return total, err

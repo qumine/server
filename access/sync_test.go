@@ -156,7 +156,7 @@ func TestPrepareSameGenerationKeepsInGameChanges(t *testing.T) {
 
 func TestPrepareReassertsAtGenerationZero(t *testing.T) {
 	dir := t.TempDir()
-	// Generation 0 (an older operator), twice: re-asserted each time.
+	// Generation 0 (the standalone chart), twice: re-asserted each time.
 	for range 2 {
 		if _, err := (&Manager{Dir: openDir(t, dir)}).Prepare(t.Context(), spec(0)); err != nil {
 			t.Fatal(err)
@@ -223,26 +223,23 @@ func TestApplyLiveReassertsOnlyANewGeneration(t *testing.T) {
 			if _, err := m.Prepare(t.Context(), first); err != nil {
 				t.Fatal(err)
 			}
-			setWhitelist(t, dir, "true")
 			c := &gameConsole{t: t, dir: dir, opLevel: 4}
 			// In game: /deop Notch, /whitelist remove jeb_, /whitelist off.
 			inGame(t, dir, without[operator](uNotch), without[player](uJeb))
 			setWhitelist(t, dir, "false")
 
-			if tc.gen == 2 {
-				// Valid empty lists can exceed the status report's read budget.
-				for _, name := range []string{opsFile, whitelistFile} {
-					if err := os.WriteFile(filepath.Join(dir, name), []byte("[]"+strings.Repeat(" ", maxListBytes)), 0o644); err != nil {
-						t.Fatal(err)
-					}
-				}
-			}
 			if tc.gen != 0 {
 				if err := m.ApplyLive(t.Context(), spec(1), c, 4); err != nil {
 					t.Fatal(err)
 				}
 				if len(c.cmds) != 0 {
 					t.Errorf("same generation sent %v", c.cmds)
+				}
+				// Valid empty lists can exceed the status report's read budget.
+				for _, name := range []string{opsFile, whitelistFile} {
+					if err := os.WriteFile(filepath.Join(dir, name), []byte("[]"+strings.Repeat(" ", maxListBytes)), 0o644); err != nil {
+						t.Fatal(err)
+					}
 				}
 			}
 			if err := m.ApplyLive(t.Context(), spec(tc.gen), c, 4); err != nil {

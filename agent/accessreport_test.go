@@ -8,7 +8,6 @@ import (
 	"github.com/qumine/server/console"
 )
 
-// accessReporterFunc is an accessReporter.
 type accessReporterFunc func() *agentv1.AccessReport
 
 func (f accessReporterFunc) Report() *agentv1.AccessReport { return f() }

@@ -5,7 +5,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"flag"
 	"fmt"
 	"log/slog"
@@ -87,27 +86,23 @@ func run(args []string) int {
 	case "bedrock-check":
 		return bedrockCheck(args)
 	case "check":
-		fs := flag.NewFlagSet("check", flag.ContinueOnError)
+		fs := flag.NewFlagSet("check", flag.ExitOnError)
 		fs.StringVar(&paths.Config, "config", paths.Config, "runtime configuration JSON")
 		versions := fs.String("versions", "", "release manifest (defaults to the image manifest)")
 		volume := fs.String("data", "", "optional existing volume to check read-only")
 		prepare := fs.Bool("prepare-runtime", false, "prepare unbundled Java software in this disposable image and report a reusable SHA-256 pin")
 		termination := fs.String("termination-log", "", "optional path for the result of an upgrade Job")
-		if err := fs.Parse(args); err != nil {
-			return flagExit(err)
-		}
+		_ = fs.Parse(args)
 		ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 		defer cancel()
 		return agent.CheckJob(ctx, paths, *versions, *volume, *termination, userAgent, *prepare)
 	case "run":
-		fs := flag.NewFlagSet("run", flag.ContinueOnError)
+		fs := flag.NewFlagSet("run", flag.ExitOnError)
 		liveTimeout := fs.Duration("live-backup-timeout", backup.DefaultLiveTimeout, "total live backup deadline before save-on cleanup")
 		timeout := fs.Duration("unresponsive-timeout", 0, "request stop after continuous status ping failures following readiness (0 disables)")
 		metrics := fs.String("metrics-bind-address", "0", "private Prometheus listener (0 disables)")
 		listen := fs.String("listen-address", listenDefault, "address of the agent API")
-		if err := fs.Parse(args); err != nil {
-			return flagExit(err)
-		}
+		_ = fs.Parse(args)
 		if *liveTimeout <= 0 {
 			fmt.Fprintln(os.Stderr, "--live-backup-timeout must be positive")
 			return 2
@@ -121,27 +116,22 @@ func run(args []string) int {
 		defer signal.Stop(stop)
 		return agent.Run(context.Background(), agent.Options{Paths: paths, ListenAddr: *listen, MetricsAddr: *metrics, LiveBackupTimeout: *liveTimeout, UnresponsiveTimeout: *timeout, UserAgent: userAgent, Log: log, Stop: stop})
 	case "serve":
-		fs := flag.NewFlagSet("serve", flag.ContinueOnError)
+		fs := flag.NewFlagSet("serve", flag.ExitOnError)
 		listen := fs.String("listen-address", listenDefault, "address of the agent API")
 		noServer := fs.Bool("no-server", false, "serve the API without starting the server (required)")
-		if err := fs.Parse(args); err != nil {
-			return flagExit(err)
-		}
+		_ = fs.Parse(args)
 		if !*noServer {
 			fmt.Fprintln(os.Stderr, "serve needs --no-server (use run to start the server)")
 			return 2
 		}
-		stop := make(chan os.Signal, 4)
-		signal.Notify(stop, syscall.SIGTERM, syscall.SIGINT)
-		defer signal.Stop(stop)
-		return agent.Serve(context.Background(), agent.Options{Paths: paths, ListenAddr: *listen, Log: log, Stop: stop})
+		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+		defer stop()
+		return agent.Serve(ctx, agent.Options{Paths: paths, ListenAddr: *listen, Log: log})
 	case "job":
-		fs := flag.NewFlagSet("job", flag.ContinueOnError)
+		fs := flag.NewFlagSet("job", flag.ExitOnError)
 		request := fs.String("request", paths.JobRequest, "job request file")
 		termination := fs.String("termination-log", paths.Termination, "where the JobResult is written")
-		if err := fs.Parse(args); err != nil {
-			return flagExit(err)
-		}
+		_ = fs.Parse(args)
 		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 		defer stop()
 		return backup.RunJob(ctx, backup.JobOptions{RequestPath: *request, DataDir: paths.Data, TerminationPath: *termination, UserAgent: userAgent, Log: log})
@@ -168,12 +158,4 @@ func runSidecar(args []string, name string, run func(context.Context) error, log
 		return 1
 	}
 	return 0
-}
-
-// flagExit is the exit code flag.ExitOnError would use.
-func flagExit(err error) int {
-	if errors.Is(err, flag.ErrHelp) {
-		return 0
-	}
-	return 2
 }

@@ -17,7 +17,6 @@ import (
 	"github.com/qumine/server/fetch"
 )
 
-// A server override wins when both override directories supply the same path.
 type override struct {
 	rel string
 	f   *zip.File
@@ -41,7 +40,7 @@ func (s *Syncer) extract(o override, limit int64, buf []byte) (string, []byte, i
 		return "", nil, 0, fmt.Errorf("installing %s: %w", o.rel, err)
 	}
 	h := sha256.New()
-	n, err := io.CopyBuffer(io.MultiWriter(out, h), io.LimitReader(rc, max(limit, 0)+1), buf)
+	n, err := io.CopyBuffer(io.MultiWriter(out, h), io.LimitReader(rc, limit+1), buf)
 	if err == nil {
 		err = out.Chmod(0o644)
 	}

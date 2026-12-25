@@ -26,9 +26,9 @@ type PropertiesInput struct {
 	Access      *runtimev1.Access
 	Version     string
 	WorldExists bool
-	// PreviouslyManaged are the keys set from the spec last time; those no
+	// previouslyManaged are the keys set from the spec last time; those no
 	// longer set are removed, so the game's default applies again.
-	PreviouslyManaged []string
+	previouslyManaged []string
 
 	// keepAllowlist: Access was asserted already (access.Unchanged), so an
 	// in-game /whitelist on|off stands.
@@ -87,9 +87,8 @@ func render(p *props.Properties, in PropertiesInput) PropertiesResult {
 		setManaged(sp.Name, sp.Value)
 	}
 
-	// Enforced keys are set below, so they are never deleted here.
-	for _, k := range in.PreviouslyManaged {
-		if !managed[k] && (!runtimev1.ReservedProperty(k) || isOptionalTyped(k)) {
+	for _, k := range in.previouslyManaged {
+		if !managed[k] {
 			p.Delete(k)
 		}
 	}
@@ -154,10 +153,6 @@ func setNewWorld(p *props.Properties, version string, nw *runtimev1.NewWorld) {
 	}
 }
 
-func isOptionalTyped(k string) bool {
-	return k == "motd" || k == "difficulty" || k == "gamemode" || k == "hardcore"
-}
-
 func setOrDelete(p *props.Properties, k, v string) {
 	if v == "" {
 		p.Delete(k)
@@ -211,13 +206,13 @@ func WriteServerProperties(d *datadir.Dir, in PropertiesInput) (PropertiesResult
 		case err == nil:
 			existing = props.Parse(data)
 		case !errors.Is(err, os.ErrNotExist):
-			return fmt.Errorf("reading server.properties: %w", err)
+			return err
 		}
 		var st propertiesStateFile
 		if err := d.LoadState(propertiesState, &st); err != nil {
 			return err
 		}
-		in.PreviouslyManaged = st.Managed
+		in.previouslyManaged = st.Managed
 		if in.keepAllowlist, err = access.Unchanged(d, in.Access); err != nil {
 			return err
 		}
@@ -231,10 +226,10 @@ func WriteServerProperties(d *datadir.Dir, in PropertiesInput) (PropertiesResult
 	return res, err
 }
 
-// WriteEULA records the acceptance in the MinecraftServer's
-// spec.eula.accepted. The caller checks it.
+// WriteEULA records the acceptance in the server configuration. The caller
+// checks it.
 func WriteEULA(d *datadir.Dir) error {
-	content := "# Accepted in the MinecraftServer's spec.eula (https://aka.ms/MinecraftEULA)\neula=true\n"
+	content := "# Accepted in the server configuration (https://aka.ms/MinecraftEULA)\neula=true\n"
 	return d.Update(func() error { return d.WriteFile("eula.txt", []byte(content), 0o644) })
 }
 
@@ -244,20 +239,12 @@ func WorldExists(dataDir string) bool {
 
 // OpPermissionLevel returns op-permission-level from server.properties
 // (default 4).
-func OpPermissionLevel(dataDir string) int32 {
-	root, err := os.OpenRoot(dataDir)
+func OpPermissionLevel(d *datadir.Dir) int32 {
+	data, err := datadir.ReadRegular(d.Root(), "server.properties", maxConfigFile)
 	if err != nil {
 		return 4
 	}
-	defer root.Close()
-	data, err := datadir.ReadRegular(root, "server.properties", maxConfigFile)
-	if err != nil {
-		return 4
-	}
-	v, ok := props.Parse(data).Get("op-permission-level")
-	if !ok {
-		return 4
-	}
+	v, _ := props.Parse(data).Get("op-permission-level")
 	n, err := strconv.Atoi(strings.TrimSpace(v))
 	if err != nil || n < 1 || n > 4 {
 		return 4

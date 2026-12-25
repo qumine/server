@@ -2,6 +2,7 @@ package dist
 
 import (
 	"archive/zip"
+	"bytes"
 	"crypto/sha1"
 	"crypto/sha256"
 	"encoding/hex"
@@ -23,14 +24,10 @@ import (
 func hexSHA1(b []byte) string   { s := sha1.Sum(b); return hex.EncodeToString(s[:]) }
 func hexSHA256(b []byte) string { s := sha256.Sum256(b); return hex.EncodeToString(s[:]) }
 
-// bundlerJar writes a minimal Mojang bundler jar for game.
-func bundlerJar(t *testing.T, path, game string) []byte {
-	t.Helper()
-	f, err := os.Create(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	zw := zip.NewWriter(f)
+// bundlerJar returns a minimal Mojang bundler jar for game.
+func bundlerJar(game string) []byte {
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
 	lib, ver := []byte("library"), []byte("version jar")
 	add := func(name string, b []byte) { w, _ := zw.Create(name); _, _ = w.Write(b) }
 	v := vanillaReleases[game]
@@ -40,9 +37,7 @@ func bundlerJar(t *testing.T, path, game string) []byte {
 	add("META-INF/libraries/com/example/lib/1/lib-1.jar", lib)
 	add("META-INF/versions/"+game+"/server-"+game+".jar", ver)
 	zw.Close()
-	f.Close()
-	b, _ := os.ReadFile(path)
-	return b
+	return buf.Bytes()
 }
 
 // loaderFake serves Mojang, Fabric meta, Fabric's Maven and NeoForge's
@@ -84,8 +79,8 @@ var (
 	fabricLoaderJar = "fabric-loader jar"
 )
 
-// fabricProfileJSON is Fabric meta's server profile; intermediary and
-// fabric-loader carry no checksum, as on the real meta.
+// fabric serves Fabric meta's server profile and its libraries. As on the
+// real meta, intermediary and fabric-loader carry no checksum.
 func (f *loaderFake) fabric(game, loader string, intermediary bool) {
 	libs := []string{fmt.Sprintf(`{"name":"org.ow2.asm:asm:9.10.1","url":"%s/maven/","sha1":%q,"sha256":%q,"size":7}`, f.srv.URL, hexSHA1([]byte(asmJar)), hexSHA256([]byte(asmJar)))}
 	if intermediary {
@@ -140,8 +135,8 @@ func TestResolveFabric(t *testing.T) {
 	if _, err := c.Resolve(t.Context(), Fabric, "1.21.1", "0.99.0"); err == nil {
 		t.Error("an unknown pin was accepted")
 	}
-	if _, err := c.Resolve(t.Context(), Fabric, "1.21.1", "../../x"); err == nil {
-		t.Error("an unsafe pin was accepted")
+	if _, err := c.Resolve(t.Context(), Fabric, "1.21.1", "../../x"); err == nil || !strings.Contains(err.Error(), "invalid game version") {
+		t.Errorf("unsafe pin: %v", err)
 	}
 
 	t.Run("no stable loader", func(t *testing.T) {
@@ -252,7 +247,7 @@ func TestResolveNeoForge(t *testing.T) {
 	}
 }
 
-// The two formats of unix_args.txt, from the C0 spike (shortened).
+// The two formats of unix_args.txt, shortened from NeoForge 21.1.268 and 26.3.0.119.
 const (
 	unixArgs1211 = `-p libraries/cpw/mods/bootstraplauncher/2.0.2/bootstraplauncher-2.0.2.jar:libraries/cpw/mods/securejarhandler/3.0.8/securejarhandler-3.0.8.jar
 --add-modules ALL-MODULE-PATH
@@ -319,7 +314,7 @@ func readRuntime(t *testing.T, dir string) config.RuntimeInfo {
 func TestPrepareFabric(t *testing.T) {
 	t.Setenv("JAVA_VERSION", "jdk-25.0.1+8")
 	dir := t.TempDir()
-	game := bundlerJar(t, filepath.Join(t.TempDir(), "game.jar"), "1.21.1")
+	game := bundlerJar("1.21.1")
 	f, c := newLoaderFake(t, game, "1.21.1")
 	f.fabric("1.21.1", "0.20.1", true)
 	a, err := c.Resolve(t.Context(), Fabric, "1.21.1", "0.20.1")
@@ -328,10 +323,6 @@ func TestPrepareFabric(t *testing.T) {
 	}
 	if err := c.Download(t.Context(), a, dir, io.Discard); err != nil {
 		t.Fatal(err)
-	}
-	// The image must satisfy the Java requirement in the downloaded jar.
-	if gv, err := ReadGameVersion(filepath.Join(dir, "server.jar")); err != nil || gv.JavaVersion != 21 {
-		t.Fatalf("game version = %+v, %v", gv, err)
 	}
 	if err := Prepare(t.Context(), dir, "java-is-not-run", io.Discard, io.Discard); err != nil {
 		t.Fatal(err)
@@ -399,7 +390,10 @@ func TestPrepareNeoForge(t *testing.T) {
 	if err := os.WriteFile(java, []byte(fakeInstaller), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	gameJar := bundlerJar(t, filepath.Join(tools, "game.jar"), "26.3")
+	gameJar := bundlerJar("26.3")
+	if err := os.WriteFile(filepath.Join(tools, "game.jar"), gameJar, 0o644); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(filepath.Join(tools, "args"), []byte(unixArgs263), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -413,7 +407,7 @@ func TestPrepareNeoForge(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(dir, installerJar), []byte("installer"), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		writeArtifact(t, dir, &Artifact{Software: NeoForge, Version: "26.3", LoaderVersion: "26.3.0.119", JavaMajor: 25, GameSHA1: sha})
+		writeArtifact(t, dir, &Artifact{Software: NeoForge, Version: "26.3", LoaderVersion: "26.3.0.119", JavaMajor: 21, GameSHA1: sha})
 		return dir, Prepare(t.Context(), dir, java, io.Discard, io.Discard)
 	}
 	dir, err := prepare(hexSHA1(gameJar))
@@ -440,9 +434,14 @@ func TestPrepareNeoForge(t *testing.T) {
 	if _, err := prepare(strings.Repeat("0", 40)); err == nil || !strings.Contains(err.Error(), "SHA-1") {
 		t.Errorf("wrong game jar: %v", err)
 	}
+	// The image must satisfy the jar's Java requirement, not only the artifact's.
+	t.Setenv("JAVA_VERSION", "21")
+	if _, err := prepare(hexSHA1(gameJar)); err == nil || !strings.Contains(err.Error(), "needs Java 25") {
+		t.Errorf("old Java: %v", err)
+	}
 	// A failing installer fails the build.
 	t.Setenv("NEO_ARGS", filepath.Join(tools, "missing"))
-	if _, err := prepare(hexSHA1(gameJar)); err == nil || !strings.Contains(err.Error(), "installer") {
+	if _, err := prepare(hexSHA1(gameJar)); err == nil || !strings.Contains(err.Error(), "exit status") {
 		t.Errorf("failing installer: %v", err)
 	}
 }

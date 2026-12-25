@@ -68,14 +68,13 @@ type uploader struct {
 	uploaded  int64 // bytes of the parts stored so far
 	sha       hash.Hash
 	progress  func(uploaded int64, parts int)
-	closed    bool
 }
 
 // maxMemoryPart is the largest part buffered in memory.
 const maxMemoryPart = 16 << 20
 
 // newUploader calls progress, if set, after every part. Large parts spool
-// to spoolDir, if set. client never follows redirects: a 302 would turn
+// to spoolDir. client never follows redirects: a 302 would turn
 // the PUT into a GET whose 200 stores nothing, so a 3xx fails the attempt.
 func newUploader(ctx context.Context, client *http.Client, origin string, up agentv1.Upload, spoolDir string, progress func(int64, int)) (*uploader, error) {
 	limit := min(up.MaxBytes, int64(len(up.PartURLs))*up.PartSize)
@@ -89,9 +88,6 @@ func newUploader(ctx context.Context, client *http.Client, origin string, up age
 		return nil, errors.New("invalid upload part size")
 	}
 	if up.PartSize > maxMemoryPart {
-		if spoolDir == "" {
-			return nil, errors.New("large upload parts require a spool directory")
-		}
 		fb, err := newFileBuffer(spoolDir)
 		if err != nil {
 			return nil, err
@@ -104,9 +100,6 @@ func newUploader(ctx context.Context, client *http.Client, origin string, up age
 }
 
 func (u *uploader) Write(p []byte) (int, error) {
-	if u.closed {
-		return 0, errors.New("uploader is closed")
-	}
 	if u.total+int64(len(p)) > u.limit {
 		return 0, fmt.Errorf("%w (%d bytes, %d parts of %d bytes)", errTooLarge, u.up.MaxBytes, len(u.up.PartURLs), u.up.PartSize)
 	}
@@ -131,10 +124,6 @@ func (u *uploader) Write(p []byte) (int, error) {
 
 // Close uploads the last part and releases the buffer.
 func (u *uploader) Close() error {
-	if u.closed {
-		return nil
-	}
-	u.closed = true
 	defer u.part.Release()
 	if u.part.Len() > 0 || u.parts == 0 {
 		return u.flush()
@@ -144,10 +133,7 @@ func (u *uploader) Close() error {
 
 // Abort releases the buffer without uploading.
 func (u *uploader) Abort() {
-	if !u.closed {
-		u.closed = true
-		u.part.Release()
-	}
+	u.part.Release()
 }
 
 func (u *uploader) flush() error {

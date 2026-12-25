@@ -12,7 +12,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 
 	agentv1 "github.com/qumine/server/api/agent/v1"
@@ -32,14 +31,9 @@ func (*fakeAgent) Status() agentv1.Status {
 	return agentv1.Status{State: agentv1.StateRunning, Players: agentv1.Players{Online: 2, Max: 10}}
 }
 
-type fakeConsole struct {
-	mu       sync.Mutex
-	commands []string
-}
+type fakeConsole struct{ commands []string }
 
 func (c *fakeConsole) Command(l string) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
 	c.commands = append(c.commands, l)
 	return nil
 }
@@ -144,7 +138,7 @@ func TestAuth(t *testing.T) {
 		}
 	}
 	req, _ := http.NewRequest(http.MethodGet, "http://agent/v1/status", nil)
-	req.Header.Set("Authorization", "Basic czNjcmV0LXRva2Vu")
+	req.Header.Set("Authorization", "Basic "+token)
 	resp, err := e.srv.Client().Do(req)
 	if err != nil {
 		t.Fatal(err)

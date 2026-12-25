@@ -65,13 +65,13 @@ func (c *Client) resolvePumpkin(ctx context.Context, game, build string) (*Artif
 	} else if m[2] != game {
 		return nil, fmt.Errorf("Pumpkin %s is not for Minecraft %s", build, game)
 	}
-	sums, err := c.getText(ctx, c.pumpkinFile(tag, pumpkinChecksums))
+	sums, err := c.get(ctx, c.pumpkinFile(tag, pumpkinChecksums), maxPumpkinChecksums)
 	if err != nil {
 		return nil, fmt.Errorf("Pumpkin %s: %w", tag, err)
 	}
-	sum := sha256.Sum256([]byte(sums))
+	sum := sha256.Sum256(sums)
 	a := &Artifact{Software: Pumpkin, Version: game, Build: tag, ReleaseSHA256: hex.EncodeToString(sum[:])}
-	return a, c.pumpkinExecutable(a, sums, runtime.GOARCH)
+	return a, c.pumpkinExecutable(a, string(sums), runtime.GOARCH)
 }
 
 func (c *Client) pumpkinFile(tag, name string) string {

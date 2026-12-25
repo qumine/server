@@ -183,15 +183,15 @@ func (s *Server) precondition(name, ifMatch string, ifNoneMatch bool) error {
 	if ifMatch == "" {
 		return nil
 	}
-	f, err := s.Data.Root().OpenFile(name, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	f, size, err := datadir.OpenRegular(s.Data.Root(), name)
 	if err != nil {
 		return errPrecondition
 	}
 	defer f.Close()
-	if fi, err := f.Stat(); err != nil || !fi.Mode().IsRegular() || fi.Size() > agentv1.MaxHashedFile {
+	if size > agentv1.MaxHashedFile {
 		return errPrecondition
 	}
-	if tag, err := hashFile(f); err != nil || tag == "" || tag != ifMatch {
+	if tag, err := hashFile(f); err != nil || tag != ifMatch {
 		return errPrecondition
 	}
 	return nil
@@ -217,14 +217,12 @@ func copyUpload(dst io.Writer, r *http.Request) (string, error) {
 		return "", err
 	}
 	h := sha256.New()
-	buf := make([]byte, 32<<10)
-	out := struct{ io.Writer }{dst}
-	n, err := io.CopyBuffer(out, io.LimitReader(io.TeeReader(r.Body, h), agentv1.MaxHashedFile+1), buf)
+	n, err := io.Copy(dst, io.LimitReader(io.TeeReader(r.Body, h), agentv1.MaxHashedFile+1))
 	if err != nil {
 		return "", err
 	}
 	if n > agentv1.MaxHashedFile {
-		_, err = io.CopyBuffer(out, r.Body, buf)
+		_, err = io.Copy(dst, r.Body)
 		return "", err
 	}
 	return hex.EncodeToString(h.Sum(nil)), nil

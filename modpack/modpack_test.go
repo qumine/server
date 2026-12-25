@@ -12,6 +12,7 @@ import (
 	"hash/crc32"
 	"io"
 	"io/fs"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -147,14 +148,7 @@ func (r *repo) zip(t *testing.T, d packDef) []byte {
 	zw := zip.NewWriter(&buf)
 	w, _ := zw.Create(mrpack.IndexName)
 	_, _ = w.Write(ix)
-	names := slices.Sorted(func(yield func(string) bool) {
-		for k := range d.entries {
-			if !yield(k) {
-				return
-			}
-		}
-	})
-	for _, n := range names {
+	for _, n := range slices.Sorted(maps.Keys(d.entries)) {
 		w, _ := zw.Create(n)
 		_, _ = io.WriteString(w, d.entries[n])
 	}
@@ -273,23 +267,25 @@ func TestSyncFreshInstall(t *testing.T) {
 		t.Fatal(err)
 	}
 	for p, want := range map[string]string{
-		"mods/a.jar":                   "mod a",
-		"mods/optional.jar":            "optional",
-		"mods/client.jar":              "<missing>",
-		"server.properties":            "<missing>",
-		"config/same.toml":             "same content",
-		"config/a.toml":                "server",
-		"config/b.toml":                "b",
-		"world/level.dat":              "<missing>",
-		"world/datapacks/d.zip":        "datapack",
-		"eula.txt":                     "<missing>",
-		"options.txt":                  "<missing>",
-		"kubejs/server_scripts/x.js":   "x",
-		".qumine/modpack-replaced/foo": "<missing>",
+		"mods/a.jar":                 "mod a",
+		"mods/optional.jar":          "optional",
+		"mods/client.jar":            "<missing>",
+		"server.properties":          "<missing>",
+		"config/same.toml":           "same content",
+		"config/a.toml":              "server",
+		"config/b.toml":              "b",
+		"world/level.dat":            "<missing>",
+		"world/datapacks/d.zip":      "datapack",
+		"eula.txt":                   "<missing>",
+		"options.txt":                "<missing>",
+		"kubejs/server_scripts/x.js": "x",
 	} {
 		if got := read(t, filepath.Join(dir, p)); got != want {
 			t.Errorf("%s = %q, want %q", p, got, want)
 		}
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".qumine/modpack-replaced")); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("a fresh install saved originals: %v", err)
 	}
 	st := loadState(t, dir)
 	if st.Pack != spec.Checksum || st.Name != "Test Pack" || st.VersionID != "v" || st.Software != "Fabric 1.21.1" {
@@ -551,7 +547,7 @@ func TestSyncConflicts(t *testing.T) {
 			s, dir := newSyncer(t, r)
 			owned := c.setup(t, s, dir)
 			me := wantReason(t, s.Sync(t.Context(), r.build(t, def), fabric, owned), agentv1.ReasonModpackConflict)
-			if !strings.HasPrefix(c.path, me.Path) {
+			if me.Path == "" || !strings.HasPrefix(c.path, me.Path) {
 				t.Errorf("path = %q", me.Path)
 			}
 			if got := read(t, filepath.Join(dir, c.path)); got != c.left {
@@ -578,37 +574,23 @@ func TestSyncConflicts(t *testing.T) {
 func TestSyncDownloadFailures(t *testing.T) {
 	r := newRepo(t)
 	good := r.build(t, packDef{files: []pf{file("mods/a.jar", "mod a")}})
+	notZip := []byte("not a zip")
 	for _, c := range []struct {
 		name   string
-		spec   func() *runtimev1.Modpack
+		spec   *runtimev1.Modpack
 		reason string
 	}{
-		{"pack checksum mismatch", func() *runtimev1.Modpack {
-			return &runtimev1.Modpack{URL: good.URL, Checksum: "sha512:" + sha512hex([]byte("other"))}
-		}, agentv1.ReasonModpackChecksumMismatch},
-		{"pack missing", func() *runtimev1.Modpack {
-			return &runtimev1.Modpack{URL: "https://cdn.example/nope.mrpack", Checksum: good.Checksum}
-		}, agentv1.ReasonModpackDownloadFailed},
-		{"pack not a zip", func() *runtimev1.Modpack {
-			b := []byte("not a zip")
-			return &runtimev1.Modpack{URL: r.put("bad.mrpack", b), Checksum: "sha512:" + sha512hex(b)}
-		}, agentv1.ReasonModpackInvalid},
-		{"bad checksum", func() *runtimev1.Modpack {
-			return &runtimev1.Modpack{URL: good.URL, Checksum: "md5:00"}
-		}, agentv1.ReasonModpackInvalid},
-		{"file checksum mismatch", func() *runtimev1.Modpack {
-			return r.build(t, packDef{files: []pf{{path: "mods/a.jar", body: "mod a", urls: []string{r.put("tampered.jar", []byte("mod b"))}, size: -1}}})
-		}, agentv1.ReasonModpackChecksumMismatch},
-		{"file missing everywhere", func() *runtimev1.Modpack {
-			return r.build(t, packDef{files: []pf{{path: "mods/a.jar", body: "mod a", urls: []string{"https://cdn.example/x", "https://mirror.example/y"}, size: -1}}})
-		}, agentv1.ReasonModpackDownloadFailed},
-		{"file larger than declared", func() *runtimev1.Modpack {
-			return r.build(t, packDef{files: []pf{{path: "mods/a.jar", body: "mod a", size: 3}}})
-		}, agentv1.ReasonModpackInvalid},
+		{"pack checksum mismatch", &runtimev1.Modpack{URL: good.URL, Checksum: "sha512:" + sha512hex([]byte("other"))}, agentv1.ReasonModpackChecksumMismatch},
+		{"pack missing", &runtimev1.Modpack{URL: "https://cdn.example/nope.mrpack", Checksum: good.Checksum}, agentv1.ReasonModpackDownloadFailed},
+		{"pack not a zip", &runtimev1.Modpack{URL: r.put("bad.mrpack", notZip), Checksum: "sha512:" + sha512hex(notZip)}, agentv1.ReasonModpackInvalid},
+		{"bad checksum", &runtimev1.Modpack{URL: good.URL, Checksum: "md5:00"}, agentv1.ReasonModpackInvalid},
+		{"file checksum mismatch", r.build(t, packDef{files: []pf{{path: "mods/a.jar", body: "mod a", urls: []string{r.put("tampered.jar", []byte("mod b"))}, size: -1}}}), agentv1.ReasonModpackChecksumMismatch},
+		{"file missing everywhere", r.build(t, packDef{files: []pf{{path: "mods/a.jar", body: "mod a", urls: []string{"https://cdn.example/x", "https://mirror.example/y"}, size: -1}}}), agentv1.ReasonModpackDownloadFailed},
+		{"file larger than declared", r.build(t, packDef{files: []pf{{path: "mods/a.jar", body: "mod a", size: 3}}}), agentv1.ReasonModpackInvalid},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			s, dir := newSyncer(t, r)
-			_ = wantReason(t, s.Sync(t.Context(), c.spec(), fabric, nil), c.reason)
+			_ = wantReason(t, s.Sync(t.Context(), c.spec, fabric, nil), c.reason)
 			if got := read(t, filepath.Join(dir, "mods/a.jar")); got != "<missing>" {
 				t.Errorf("installed: %q", got)
 			}
@@ -653,8 +635,8 @@ func TestSyncRefusesRedirectToHTTP(t *testing.T) {
 	}
 }
 
-// rawZip writes a pack whose one override declares fewer bytes than it
-// holds.
+// lyingOverridePack returns a pack whose one override declares fewer
+// bytes than it holds.
 func lyingOverridePack(t *testing.T) []byte {
 	ix := []byte(`{"formatVersion":1,"game":"minecraft","files":[],"dependencies":{"minecraft":"1.21.1","fabric-loader":"0.16.10"}}`)
 	var buf bytes.Buffer
@@ -717,14 +699,13 @@ func TestSyncIncompatible(t *testing.T) {
 	for _, c := range []struct {
 		name string
 		def  packDef
-		sw   Software
 	}{
-		{"NeoForge pack on Fabric", packDef{loader: "neoforge", loaderVersion: "21.1.77"}, fabric},
-		{"other game version", packDef{game: "1.20.1"}, fabric},
+		{"NeoForge pack on Fabric", packDef{loader: "neoforge", loaderVersion: "21.1.77"}},
+		{"other game version", packDef{game: "1.20.1"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			s, _ := newSyncer(t, r)
-			_ = wantReason(t, s.Sync(t.Context(), r.build(t, c.def), c.sw, nil), agentv1.ReasonModpackIncompatible)
+			_ = wantReason(t, s.Sync(t.Context(), r.build(t, c.def), fabric, nil), agentv1.ReasonModpackIncompatible)
 		})
 	}
 
@@ -891,12 +872,11 @@ func TestSyncChecksDestinationAtInstall(t *testing.T) {
 	r := newRepo(t)
 	ctx := t.Context()
 	for _, c := range []struct {
-		name    string
-		before  []pf // installed first
-		changed string
+		name   string
+		before []pf // installed first
 	}{
-		{"uploaded where nothing was", nil, "mods/a.jar"},
-		{"installed file changed by hand", []pf{file("mods/a.jar", "old")}, "mods/a.jar"},
+		{"uploaded where nothing was", nil},
+		{"installed file changed by hand", []pf{file("mods/a.jar", "old")}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			s, dir := newSyncer(t, r)
@@ -910,7 +890,7 @@ func TestSyncChecksDestinationAtInstall(t *testing.T) {
 				if p == "/f/"+sha512hex([]byte("new")) {
 					// A file-manager write, under the volume's lock.
 					if err := s.Dir.Update(func() error {
-						write(t, filepath.Join(dir, c.changed), "uploaded during the download")
+						write(t, filepath.Join(dir, "mods/a.jar"), "uploaded during the download")
 						return nil
 					}); err != nil {
 						t.Error(err)
@@ -919,7 +899,7 @@ func TestSyncChecksDestinationAtInstall(t *testing.T) {
 			}
 			defer func() { r.onRequest = nil }()
 			_ = wantReason(t, s.Sync(ctx, spec, fabric, nil), agentv1.ReasonModpackConflict)
-			if got := read(t, filepath.Join(dir, c.changed)); got != "uploaded during the download" {
+			if got := read(t, filepath.Join(dir, "mods/a.jar")); got != "uploaded during the download" {
 				t.Errorf("file = %q", got)
 			}
 		})

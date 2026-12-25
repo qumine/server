@@ -150,8 +150,6 @@ func run(ctx context.Context, opts Options) (int, error) {
 	}
 	defer d.Close()
 	d.Freeze()
-	// The one Manager reports to the API and applies live changes, so they
-	// share its report cache.
 	am := &access.Manager{Dir: d, Resolver: opts.Resolver, Log: log}
 	st := &state{dataDir: paths.Data, preparing: true, bedrock: ri.Type == runtimev1.SoftwareBedrock}
 	if !ri.Type.Native() {
@@ -212,7 +210,7 @@ func run(ctx context.Context, opts Options) (int, error) {
 		if os.Getenv("QUMINE_VOICE_RELAY") == "true" {
 			st.voice = voice.New(netip.MustParseAddrPort("127.0.0.1:24454"))
 		}
-		measurements = attachProbe(&spec, ri.Type == runtimev1.SoftwareFolia)
+		measurements = attachProbe(&spec, ri.Type == runtimev1.SoftwareFolia, st.voice != nil)
 		if measurements != nil {
 			defer spec.Telemetry.Close()
 		}
@@ -255,7 +253,7 @@ func run(ctx context.Context, opts Options) (int, error) {
 		monitor(runCtx, st, opts.GameAddr, cfg.Server.ProxyProtocol == runtimev1.ProxyProtocolV2, opts.PingInterval, opts.ReadyPingInterval, opts.UnresponsiveTimeout, unresponsive, log)
 	})
 	if !ri.Type.Native() {
-		opLevel := setup.OpPermissionLevel(paths.Data)
+		opLevel := setup.OpPermissionLevel(d)
 		var retry *runtimev1.Access
 		if retryAccess {
 			retry = acc
@@ -278,9 +276,8 @@ func loadServer(opts *Options) (*runtimev1.Config, *config.RuntimeInfo, error) {
 		return nil, nil, fail(agentv1.ReasonInvalidConfig, err)
 	}
 	if !cfg.Server.EULAAccepted {
-		// Guards against a configuration the operator did not write.
 		return nil, nil, fail(agentv1.ReasonInvalidConfig, errors.New(
-			"the Minecraft EULA (https://aka.ms/MinecraftEULA) is not accepted: set spec.eula.accepted on the MinecraftServer"))
+			"the Minecraft EULA (https://aka.ms/MinecraftEULA) is not accepted: set server.eulaAccepted in the runtime configuration (spec.eula.accepted with the Operator)"))
 	}
 	ri, releases, err := loadImage(cfg, "", opts.Paths.RuntimeInfo, opts.Log)
 	if err != nil {
@@ -343,7 +340,6 @@ func prepareUntilStopped(ctx context.Context, opts Options, cfg *runtimev1.Confi
 	return retryAccess, cmp.Or(apiErr, err)
 }
 
-// launchSpec is the server's command line.
 func launchSpec(opts Options, cfg *runtimev1.Config, ri *config.RuntimeInfo) console.Spec {
 	spec := console.Spec{Dir: opts.gameDir, Env: serverEnv(cfg), Output: opts.Output}
 	switch ri.Type {

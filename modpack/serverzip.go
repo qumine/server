@@ -162,7 +162,7 @@ func wrappedServer(files []*zip.File, root string) *zip.File {
 
 func (p *Plan) serverEntries(ctx context.Context, r io.ReaderAt, size int64) ([]*zip.File, string, error) {
 	for depth := 0; ; depth++ {
-		if err := zipguard.Check(r, size, 150_000, 32<<20); err != nil {
+		if err := zipguard.CheckJar(r, size); err != nil {
 			return nil, "", err
 		}
 		z, err := zip.NewReader(r, size)
@@ -257,9 +257,6 @@ func (p *Plan) readServerZip(ctx context.Context, r io.ReaderAt, size int64, own
 		}
 		if !serverContent(name) || mrpack.Excluded(name, p.exclude) {
 			continue
-		}
-		if err := mrpack.CheckPath(name); err != nil {
-			return invalid(err)
 		}
 		for part := range strings.SplitSeq(name, "/") {
 			if len(part) > 255 {

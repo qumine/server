@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/rand"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -42,15 +43,6 @@ func unzip(t *testing.T, body []byte) (map[string]string, map[string]uint16) {
 		files[f.Name], methods[f.Name] = string(b), f.Method
 	}
 	return files, methods
-}
-
-func keys(m map[string]string) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
-	}
-	slices.Sort(out)
-	return out
 }
 
 func TestArchive(t *testing.T) {
@@ -98,7 +90,7 @@ func TestArchive(t *testing.T) {
 			want[name] = content
 		}
 	}
-	if got, w := keys(files), keys(want); !slices.Equal(got, w) {
+	if got, w := slices.Sorted(maps.Keys(files)), slices.Sorted(maps.Keys(want)); !slices.Equal(got, w) {
 		t.Errorf("entries = %q, want %q", got, w)
 	}
 	for name, content := range want {
@@ -113,7 +105,7 @@ func TestArchive(t *testing.T) {
 	// Names are relative to the path; .qumine is left out at the root only.
 	_, body = e.do(t, "GET", "/v1/files/plugins?archive=zip", nil, token)
 	files, _ = unzip(t, body)
-	if got, w := keys(files), []string{".config.yml.upload-", ".qumine/", ".qumine/x", "A.jar", "conf/", "conf/config.yml"}; !slices.Equal(got, w) {
+	if got, w := slices.Sorted(maps.Keys(files)), []string{".config.yml.upload-", ".qumine/", ".qumine/x", "A.jar", "conf/", "conf/config.yml"}; !slices.Equal(got, w) {
 		t.Errorf("archive of plugins = %q, want %q", got, w)
 	}
 	_, body = e.do(t, "GET", "/v1/files/server.properties?archive=zip", nil, token)
@@ -125,31 +117,15 @@ func TestArchive(t *testing.T) {
 	}
 }
 
-// hookWriter is a ResponseWriter that calls onWrite before each write.
-type hookWriter struct {
-	header  http.Header
-	code    int
-	n       int
-	onWrite func()
+// cancelWriter cancels the request before each write.
+type cancelWriter struct {
+	*httptest.ResponseRecorder
+	cancel context.CancelFunc
 }
 
-func (w *hookWriter) Header() http.Header { return w.header }
-
-func (w *hookWriter) WriteHeader(code int) { w.code = code }
-
-func (w *hookWriter) Write(p []byte) (int, error) {
-	if w.code == 0 {
-		w.code = 200
-	}
-	w.onWrite()
-	w.n += len(p)
-	return len(p), nil
-}
-
-func archiveRequest(ctx context.Context) *http.Request {
-	r := httptest.NewRequestWithContext(ctx, "GET", "/v1/files/?archive=zip", nil)
-	r.Header.Set("Authorization", "Bearer "+token)
-	return r
+func (w cancelWriter) Write(p []byte) (int, error) {
+	w.cancel()
+	return w.ResponseRecorder.Write(p)
 }
 
 // A client that goes away stops the walk.
@@ -166,10 +142,12 @@ func TestArchiveCancel(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	// The writer keeps accepting: only the context can stop the walk.
-	w := &hookWriter{header: http.Header{}, onWrite: cancel}
-	e.server.Handler().ServeHTTP(w, archiveRequest(ctx))
-	if w.code != 200 || w.n >= size {
-		t.Errorf("archive after the client left = %d, %d bytes written of %d", w.code, w.n, files*size)
+	w := cancelWriter{httptest.NewRecorder(), cancel}
+	r := httptest.NewRequestWithContext(ctx, "GET", "/v1/files/?archive=zip", nil)
+	r.Header.Set("Authorization", "Bearer "+token)
+	e.server.Handler().ServeHTTP(w, r)
+	if w.Code != http.StatusOK || w.Body.Len() >= size {
+		t.Errorf("archive after the client left = %d, %d bytes written of %d", w.Code, w.Body.Len(), files*size)
 	}
 	if resp, _ := e.do(t, "GET", "/v1/files/?archive=zip", nil, token); resp.StatusCode != http.StatusOK {
 		t.Errorf("archive after a cancelled one = %d", resp.StatusCode)

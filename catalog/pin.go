@@ -64,17 +64,13 @@ func (p Pin) Run(ctx context.Context, args []string, out io.Writer) error {
 	} else if !publicSource(p.URL) || versionPage.MatchString(p.URL) || versionAPI.MatchString(p.URL) {
 		return errors.New("supply --url with a public HTTPS download without credentials, query or fragment, or --claim for a server ZIP")
 	}
-	limit := int64(1 << 30)
-	switch ext {
-	case ".zip":
-		limit = 2 << 30
-	case ".mrpack", ".jar":
-	default:
+	if ext != ".mrpack" && ext != ".zip" && ext != ".jar" {
 		return errors.New("expected .mrpack, .zip or .jar")
 	}
+	limit := sizeLimit(ext)
 	f, err := os.Open(name)
 	if err != nil {
-		return errors.New("cannot open input file")
+		return err
 	}
 	defer f.Close()
 	info, err := f.Stat()
@@ -119,7 +115,7 @@ func (p Pin) writeValues(ctx context.Context, out io.Writer, artifact localArtif
 		if sw.Type.PaperLike() {
 			kind = runtimev1.AddonPlugin
 			if err := zipguard.CheckJar(artifact.file, artifact.size); err != nil {
-				return errors.New("invalid plugin JAR")
+				return fmt.Errorf("invalid plugin JAR: %w", err)
 			}
 			z, err := zip.NewReader(artifact.file, artifact.size)
 			if err != nil || !slices.ContainsFunc(z.File, func(entry *zip.File) bool {
@@ -146,7 +142,7 @@ func (p Pin) writeValues(ctx context.Context, out io.Writer, artifact localArtif
 		values["modpack"] = m
 	}
 	if err := config.Validate(&cfg); err != nil {
-		return errors.New("invalid content settings, check addon name, source and target")
+		return fmt.Errorf("invalid content settings, check addon name, source and target: %w", err)
 	}
 	// Run the agent's checks offline, including checksum verification. Never
 	// fetch a user-supplied URL or touch the agent's imports or data directory.
@@ -157,11 +153,11 @@ func (p Pin) writeValues(ctx context.Context, out io.Writer, artifact localArtif
 		syncer := modpack.Syncer{Downloader: dl}
 		plan, err := syncer.Check(ctx, &spec, modpack.Software{Type: sw.Type, Version: sw.Version, LoaderVersion: sw.LoaderVersion}, nil)
 		if err != nil {
-			return errors.New("invalid pack or incompatible Minecraft or loader version")
+			return fmt.Errorf("invalid pack or incompatible Minecraft or loader version: %w", err)
 		}
 		plan.Close()
-	} else if err := addons.Check(ctx, dl, sw, s.Addons); err != nil {
-		return errors.New("invalid JAR or incompatible target")
+	} else if err := addons.Check(ctx, dl, sw, s.Addons, nil, nil, nil); err != nil {
+		return fmt.Errorf("invalid JAR or incompatible target: %w", err)
 	}
 	data, err := yaml.Marshal(values)
 	if err != nil {
@@ -169,6 +165,14 @@ func (p Pin) writeValues(ctx context.Context, out io.Writer, artifact localArtif
 	}
 	_, err = out.Write(data)
 	return err
+}
+
+// sizeLimit repeats the agent's caps in modpack and addons.
+func sizeLimit(ext string) int64 {
+	if ext == ".zip" {
+		return 2 << 30
+	}
+	return 1 << 30
 }
 
 type localArtifact struct {
@@ -187,13 +191,13 @@ func (p Pin) packSoftware(f *os.File, size int64) (runtimev1.Software, error) {
 	}
 	pack, err := mrpack.Open(f, size)
 	if err != nil {
-		return sw, errors.New("invalid Modrinth pack")
+		return sw, fmt.Errorf("invalid Modrinth pack: %w", err)
 	}
 	loader, v, err := pack.Index().Loader()
 	if err != nil {
-		return sw, errors.New("pack must specify exactly one supported loader")
+		return sw, fmt.Errorf("pack must specify exactly one supported loader: %w", err)
 	}
-	sw.Type, sw.Version, sw.LoaderVersion = runtimev1.SoftwareType(loader), pack.Index().Dependencies["minecraft"], v
+	sw.Type, sw.Version, sw.LoaderVersion = loader, pack.Index().Dependencies["minecraft"], v
 	return checkedSoftware(sw, ".mrpack")
 }
 
@@ -201,10 +205,10 @@ func (p Pin) software(ext string) (runtimev1.Software, error) {
 	var sw runtimev1.Software
 	targets, err := ParseTargets([]string{p.Target})
 	if err != nil {
-		return sw, errors.New("supply --target software:version[@loader] for a server ZIP or JAR")
+		return sw, fmt.Errorf("supply --target software:version[@loader] for a server ZIP or JAR: %w", err)
 	}
 	t := targets[0]
-	sw.Type, sw.Version, sw.LoaderVersion = runtimev1.SoftwareType(t.Software.TypeName()), t.Version, t.Build
+	sw.Type, sw.Version, sw.LoaderVersion = t.Software.Type(), t.Version, t.Build
 	return checkedSoftware(sw, ext)
 }
 

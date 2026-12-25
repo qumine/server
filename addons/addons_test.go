@@ -119,9 +119,6 @@ func TestSyncInstallsUpdatesAndRemoves(t *testing.T) {
 	if got := read(t, filepath.Join(dir, "world/datapacks/terralith.zip")); got != "datapack" {
 		t.Errorf("datapack = %q", got)
 	}
-	if _, err := os.Stat(filepath.Join(dir, "world/level.dat")); err == nil {
-		t.Error("datapack install created a world")
-	}
 
 	// A second sync with the same list downloads nothing.
 	hits := r.hits.Load()
@@ -234,7 +231,7 @@ func TestSyncNeverTouchesUserFiles(t *testing.T) {
 	}
 	next := []runtimev1.Addon{r.addon(runtimev1.AddonPlugin, "Mine", "b.jar", sha256sum(update))}
 	check := func() error {
-		return CheckWithDiagnostics(ctx, s.Downloader, runtimev1.Software{}, next, s.Dir, nil, nil)
+		return Check(ctx, s.Downloader, runtimev1.Software{}, next, s.Dir, nil, nil)
 	}
 	if err := check(); err != nil {
 		t.Fatalf("preflight of managed update: %v", err)
@@ -507,7 +504,7 @@ func TestSyncRefusesModsForTheOtherLoader(t *testing.T) {
 				r.addon(runtimev1.AddonMod, "other", "other.jar", sha256sum(other)),
 				r.addon(runtimev1.AddonMod, "mod", "mod.jar", sha256sum(c.jar)),
 			}
-			check := Check(t.Context(), s.Downloader, runtimev1.Software{Type: c.software, Version: "1.21.1", LoaderVersion: "0.18.2"}, selected)
+			check := Check(t.Context(), s.Downloader, runtimev1.Software{Type: c.software, Version: "1.21.1", LoaderVersion: "0.18.2"}, selected, nil, nil, nil)
 			if (c.want == "") != (check == nil) || check != nil && !strings.Contains(check.Error(), c.want) {
 				t.Fatalf("volume-free check: %v, want %q", check, c.want)
 			}

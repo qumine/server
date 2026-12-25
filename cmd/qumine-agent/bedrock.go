@@ -19,14 +19,12 @@ import (
 // Run from outside the cluster. Only signed-in game clients can exercise
 // gameplay; the command observes their presence on the same server card.
 func bedrockCheck(args []string) int {
-	fs := flag.NewFlagSet("bedrock-check", flag.ContinueOnError)
+	fs := flag.NewFlagSet("bedrock-check", flag.ExitOnError)
 	addr := fs.String("address", "", "Bedrock server host:port, usually port 19132")
 	name := fs.String("name", "", "expected server name (optional)")
 	minPlayers := fs.Int("players", 0, "minimum number of players on the server card")
 	wait := fs.Duration("timeout", 10*time.Second, "how long to wait for the card and player count")
-	if err := fs.Parse(args); err != nil {
-		return flagExit(err)
-	}
+	_ = fs.Parse(args)
 	host, port, err := net.SplitHostPort(*addr)
 	n, portErr := strconv.ParseUint(port, 10, 16)
 	if err != nil || host == "" || strings.ContainsAny(host, "/?#@\\ \t\r\n") || portErr != nil || n == 0 || fs.NArg() != 0 || *wait <= 0 || *minPlayers < 0 {

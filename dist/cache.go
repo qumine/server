@@ -206,34 +206,7 @@ func unpack(dir, pack string) error {
 		return err
 	}
 	defer z.Close()
-	return os.CopyFS(dir, runtimeZip{&z.Reader, make([]byte, 32<<10)})
-}
-
-// CopyFS walks entries sequentially. Give regular files a WriteTo method
-// so io.Copy reuses one buffer across the thousands of Bedrock assets.
-type runtimeZip struct {
-	*zip.Reader
-	buf []byte
-}
-
-func (z runtimeZip) Open(name string) (fs.File, error) {
-	f, err := z.Reader.Open(name)
-	if err != nil {
-		return nil, err
-	}
-	if _, ok := f.(fs.ReadDirFile); ok {
-		return f, nil
-	}
-	return runtimeFile{f, z.buf}, nil
-}
-
-type runtimeFile struct {
-	fs.File
-	buf []byte
-}
-
-func (f runtimeFile) WriteTo(dst io.Writer) (int64, error) {
-	return io.CopyBuffer(struct{ io.Writer }{dst}, f.File, f.buf)
+	return os.CopyFS(dir, &z.Reader)
 }
 
 // A bare deployment can use an upstream version before it has a trusted
@@ -249,14 +222,21 @@ type sourceCache struct {
 	mismatch bool
 }
 
-func (s *sourceCache) restore(ctx context.Context, algorithm, digest, dst string, limit int64) (bool, error) {
-	var h hash.Hash
+// newDigest returns the hash that checks a lowercase hex digest, or nil if
+// the algorithm is unknown or the digest is malformed.
+func newDigest(algorithm, digest string) hash.Hash {
 	switch {
 	case algorithm == "sha1" && hex40.MatchString(digest):
-		h = sha1.New()
+		return sha1.New()
 	case algorithm == "sha256" && hex64.MatchString(digest):
-		h = sha256.New()
-	default:
+		return sha256.New()
+	}
+	return nil
+}
+
+func (s *sourceCache) restore(ctx context.Context, algorithm, digest, dst string, limit int64) (bool, error) {
+	h := newDigest(algorithm, digest)
+	if h == nil {
 		return false, errors.New("invalid upstream checksum")
 	}
 	name := algorithm + "-" + digest
@@ -292,7 +272,7 @@ func (s *sourceCache) prune() {
 	for _, file := range files {
 		name := file.Name()
 		alg, digest, _ := strings.Cut(name, "-")
-		if file.Type().IsRegular() && !s.seen[name] && (alg == "sha256" && hex64.MatchString(digest) || alg == "sha1" && hex40.MatchString(digest)) {
+		if file.Type().IsRegular() && !s.seen[name] && newDigest(alg, digest) != nil {
 			_ = s.dir.Root().Remove(inputsDir + "/" + name)
 		}
 	}

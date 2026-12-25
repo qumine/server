@@ -57,14 +57,14 @@ func (m *Manager) ApplyLive(ctx context.Context, a *runtimev1.Access, con Consol
 	}
 
 	if err := c.writeAllowlist(players); err != nil {
-		return err
+		return errors.Join(append(c.errs, err)...)
 	}
 	// Both always run: a failed allowlist command must not hold back operators.
 	listed := c.applyAllowlist(allowlistEnabled(a))
 	opped := c.applyOperators(ctx, desiredOps(a))
 	if listed && opped && len(m.st.UncertainOperators) == 0 {
 		m.st.AppliedGeneration = a.Generation
-		m.st.Asserted = &asserted{Operators: slices.Clone(m.st.Operators), Allowlist: slices.Clone(m.st.Allowlist), AllowlistEnabled: allowlistEnabled(a)}
+		m.st.Asserted = asserted{Operators: slices.Clone(m.st.Operators), Allowlist: slices.Clone(m.st.Allowlist), AllowlistEnabled: allowlistEnabled(a)}
 	}
 	return c.save()
 }
@@ -373,7 +373,7 @@ func (s opStep) command() (string, func(string) bool) {
 // failed lookup is an error: it says nothing about who has the name.
 func (m *Manager) confirm(ctx context.Context, o operator) (bool, error) {
 	// Mojang has no Bedrock (Floodgate) names, which start with ".".
-	if m.Resolver == nil || strings.HasPrefix(o.Name, ".") {
+	if strings.HasPrefix(o.Name, ".") {
 		m.log().Warn("cannot confirm an operator's account, the next start applies the change", "player", o.Name)
 		return false, nil
 	}

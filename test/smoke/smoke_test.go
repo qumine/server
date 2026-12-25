@@ -197,16 +197,16 @@ func runImage(t *testing.T, key, image string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	typ := pin.Software.TypeName()
+	typ := string(pin.Software.Type())
 
 	base := t.TempDir()
 	dir := mkdir(t, base, "run")
 	dataDir := mkdir(t, base, "data")
-	// The loaders take no PROXY protocol (they have no setting for it).
 	if os.Getenv("SMOKE_START_ONLY") == "true" || pin.Runtime() == "native" {
 		checkRestart(t, pin, image, dir, dataDir)
 		return
 	}
+	// Only Paper and its forks have a PROXY protocol setting.
 	proxy := sw == "leaf" || sw == "paper" || sw == "purpur" || sw == "folia"
 	proxyProtocol := "None"
 	if proxy {
@@ -345,8 +345,7 @@ func runImage(t *testing.T, key, image string) {
 		// SIGTERM: the agent sends "stop" and exits with the server's code.
 		docker(t, "stop", "-t", "120", srv.name)
 		if code := docker(t, "inspect", "-f", "{{.State.ExitCode}}", srv.name); code != "0" {
-			out, _ := exec.Command("docker", "logs", "--tail", "30", srv.name).CombinedOutput()
-			t.Fatalf("exit code %s after SIGTERM\n%s", code, out)
+			t.Fatalf("exit code %s after SIGTERM", code)
 		}
 		t.Logf("SIGTERM: clean stop, exit code 0")
 	}
@@ -370,9 +369,10 @@ func runImage(t *testing.T, key, image string) {
 	// Restore the archive with the restore Job into an empty directory.
 	restored := mkdir(t, base, "restored")
 	mkdir(t, restored, "lost+found")
-	url, caFile := serveTLS(t, archive)
-	res = runJob(t, image, restored, jobDir, outDir, caFile, agentv1.JobRequest{Restore: &agentv1.RestoreRequest{
-		URL: url + "/archive.tar.zst?X-Amz-Signature=x", Checksum: "sha256:" + op.SHA256, MaxBytes: 2 << 30}})
+	files := newTLSServer(t)
+	files.put("/archive.tar.zst", archive)
+	res = runJob(t, image, restored, jobDir, outDir, files.ca, agentv1.JobRequest{Restore: &agentv1.RestoreRequest{
+		URL: files.url + "/archive.tar.zst?X-Amz-Signature=x", Checksum: "sha256:" + op.SHA256, MaxBytes: 2 << 30}})
 	if res.Phase != agentv1.PhaseSucceeded || res.Restore == nil {
 		t.Fatalf("restore job = %+v", res)
 	}
@@ -501,14 +501,6 @@ func (h *hostS3) partURLs(n int) []string {
 	return h.fake.PartURLs(h.origin(), n)
 }
 
-// serveTLS serves data over https with a certificate for
-// host.docker.internal and returns the URL and the CA file to trust.
-func serveTLS(t *testing.T, data []byte) (string, string) {
-	s := newTLSServer(t)
-	s.put("/archive.tar.zst", data)
-	return s.url, s.ca
-}
-
 // tlsServer serves files by path over https with a certificate for
 // host.docker.internal, and 404 for any other path.
 type tlsServer struct {
@@ -578,7 +570,7 @@ func newTLSServer(t *testing.T) *tlsServer {
 // Exercise the startup path without relying on Java-only console commands.
 // A warm boot must work even when the download mirror is unavailable.
 func checkRestart(t *testing.T, pin dist.Release, image, dir, data string) {
-	sw := pin.Software.TypeName()
+	sw := string(pin.Software.Type())
 	cfg := fmt.Sprintf(`{"runtime":{"type":%q,"version":%q,"dataVersion":%d,"loaderVersion":%q},
         "server":{"eulaAccepted":true,"software":{"type":%q,"version":%q},"game":{"maxPlayers":12},
         "jvm":{"heapPercentage":70,"garbageCollector":"G1"},"timeZone":"UTC","proxyProtocol":"None"}}`,
@@ -724,7 +716,7 @@ func restoreOffline(t *testing.T, data string) string {
 		t.Fatal(err)
 	}
 	dst := mkdir(t, t.TempDir(), "restore")
-	if _, err := archive.Extract(t.Context(), f, dst, archive.Options{}); err != nil {
+	if _, err := archive.Extract(t.Context(), f, dst, archive.Options{MaxBytes: 2 << 30}); err != nil {
 		t.Fatal(err)
 	}
 	return dst

@@ -16,7 +16,7 @@ import (
 // the cache or the mirror, decides which bytes the agent may launch.
 func TestJavaInstallCache(t *testing.T) {
 	t.Setenv("JAVA_VERSION", "jdk-25.0.1+8")
-	jar := bundlerJar(t, filepath.Join(t.TempDir(), "jar"), "26.4")
+	jar := bundlerJar("26.4")
 	mirror := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.EscapedPath() != "/pins/upstream.example/26.4%2B1.jar" {
 			http.NotFound(w, r)
@@ -94,7 +94,7 @@ func TestJavaInstallCache(t *testing.T) {
 // must be the only file fetched, and the private copy must be pristine.
 func TestUnlistedLoaderVerifiesSourceCache(t *testing.T) {
 	t.Setenv("JAVA_VERSION", "jdk-21.0.1+12")
-	jar := bundlerJar(t, filepath.Join(t.TempDir(), "server.jar"), "1.21.1")
+	jar := bundlerJar("1.21.1")
 	fake, c := newLoaderFake(t, jar, "1.21.1")
 	fake.fabric("1.21.1", "0.18.2", true)
 	a, err := c.Resolve(t.Context(), Fabric, "1.21.1", "0.18.2")

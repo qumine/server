@@ -1,8 +1,6 @@
 package dist
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
 	"io"
 	"net/http"
@@ -23,8 +21,7 @@ func TestPumpkinRelease(t *testing.T) {
 	if runtime.GOARCH != "amd64" && runtime.GOARCH != "arm64" {
 		t.Skip("Pumpkin has no executable for this architecture")
 	}
-	hash := func(s string) string { h := sha256.Sum256([]byte(s)); return hex.EncodeToString(h[:]) }
-	sums := hash("game") + "  pumpkin-X64-Linux\n" + hash("game") + "  pumpkin-ARM64-Linux\n"
+	sums := hexSHA256([]byte("game")) + "  pumpkin-X64-Linux\n" + hexSHA256([]byte("game")) + "  pumpkin-ARM64-Linux\n"
 	requests := 0
 	host := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requests++
@@ -43,11 +40,11 @@ func TestPumpkinRelease(t *testing.T) {
 	defer host.Close()
 	c := Client{HTTP: host.Client(), PumpkinURL: host.URL + "/get", PumpkinAPIURL: host.URL + "/api"}
 	a, err := c.Resolve(t.Context(), Pumpkin, "26.3", "")
-	if err != nil || a.Build != "0.2.10+26.3-26.60" || a.ReleaseSHA256 != hash(sums) || a.Digest != hash("game") {
+	if err != nil || a.Build != "0.2.10+26.3-26.60" || a.ReleaseSHA256 != hexSHA256([]byte(sums)) || a.Digest != hexSHA256([]byte("game")) {
 		t.Fatalf("resolved %+v, %v", a, err)
 	}
-	for _, sel := range [][2]string{{"26.2", ""}, {"26.3", "0.5.0+26.4-26.70"}, {"26.3", "../0.2.10"}} {
-		if _, err := c.Resolve(t.Context(), Pumpkin, sel[0], sel[1]); err == nil || Unverified(err) {
+	for _, sel := range [][3]string{{"26.2", "", "no stable release"}, {"26.3", "0.5.0+26.4-26.70", "not for Minecraft 26.3"}, {"26.3", "../0.2.10", "invalid game version"}} {
+		if _, err := c.Resolve(t.Context(), Pumpkin, sel[0], sel[1]); err == nil || Unverified(err) || !strings.Contains(err.Error(), sel[2]) {
 			t.Fatalf("%v: %v", sel, err)
 		}
 	}

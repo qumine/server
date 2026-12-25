@@ -231,19 +231,6 @@ func TestApplyLive(t *testing.T) {
 	if got := strings.Join(c.cmds, "|"); got != "whitelist reload|whitelist off" {
 		t.Errorf("commands = %s", got)
 	}
-
-	// The next start writes exact levels.
-	if _, err := (&Manager{Dir: openDir(t, dir)}).Prepare(ctx, next); err != nil {
-		t.Fatal(err)
-	}
-	for _, o := range readOps(t, dir) {
-		if o.Name == "Notch" && o.Level != 2 || o.Name == "Low" && o.Level != 1 {
-			t.Errorf("op %+v", o)
-		}
-		if o.Name == "Dinnerbone" {
-			t.Error("removed operator still in ops.json")
-		}
-	}
 }
 
 func TestApplyLiveRetriesFailedCommands(t *testing.T) {

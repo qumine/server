@@ -29,7 +29,7 @@ const (
 )
 
 // playerName is the API's PlayerName (qumine.io/v1alpha1).
-var playerName = regexp.MustCompile(`^\.?[A-Za-z0-9_]{1,16}$`)
+var playerName = regexp.MustCompile(`^(\.[A-Za-z0-9_]{1,15}|[A-Za-z0-9_]{1,16})$`)
 
 // Unchanged reports whether a's lists were asserted in full already, so
 // the next start leaves the in-game state standing. Setup keeps the
@@ -45,7 +45,7 @@ func Unchanged(d *datadir.Dir, a *runtimev1.Access) (bool, error) {
 	return st.AppliedGeneration == a.Generation, nil
 }
 
-// Unlike readJSONList, a comparison never moves a file aside.
+// readLimitedList, unlike readJSONList, never moves a file aside.
 func readLimitedList[T any](d *datadir.Dir, name string, limit int64) ([]T, error) {
 	data, err := datadir.ReadRegular(d.Root(), name, limit)
 	if err != nil {
@@ -127,9 +127,6 @@ func (m *Manager) report() *agentv1.AccessReport {
 		return &agentv1.AccessReport{Error: fmt.Sprintf("%s/%s: %v", datadir.StateDir, stateFile, err)}
 	}
 	ref := st.Asserted
-	if ref == nil { // no lists asserted yet by this version
-		return nil
-	}
 	r := &agentv1.AccessReport{Generation: st.AppliedGeneration}
 	ops, err := readLimitedList[operator](m.Dir, opsFile, maxListBytes)
 	if err != nil {
@@ -175,7 +172,7 @@ func (m *Manager) report() *agentv1.AccessReport {
 	}
 	for _, o := range ref.Operators {
 		if !seen[o.key()] {
-			r.OperatorsRemoved = append(r.OperatorsRemoved, agentv1.AccessPlayer{UUID: canonical(o.UUID), Name: o.Name})
+			r.OperatorsRemoved = append(r.OperatorsRemoved, agentv1.AccessPlayer{UUID: o.UUID, Name: o.Name})
 		}
 	}
 
@@ -212,7 +209,7 @@ func (m *Manager) report() *agentv1.AccessReport {
 	}
 	for _, p := range ref.Allowlist {
 		if !seen[p.key()] {
-			r.PlayersRemoved = append(r.PlayersRemoved, agentv1.AccessPlayer{UUID: canonical(p.UUID), Name: p.Name})
+			r.PlayersRemoved = append(r.PlayersRemoved, agentv1.AccessPlayer{UUID: p.UUID, Name: p.Name})
 		}
 	}
 
@@ -227,14 +224,6 @@ func listError(name string, err error) string {
 		return name + " is missing"
 	}
 	return fmt.Sprintf("%s: %v", name, err)
-}
-
-// canonical returns u in lowercase with dashes.
-func canonical(u string) string {
-	if id, err := uuid.Parse(u); err == nil {
-		return id.String()
-	}
-	return u
 }
 
 func cloneReport(r *agentv1.AccessReport) *agentv1.AccessReport {

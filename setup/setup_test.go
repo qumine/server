@@ -141,15 +141,14 @@ func TestInGameAllowlistFlagStandsForTheSameGeneration(t *testing.T) {
 	}
 	path := filepath.Join(dir, "server.properties")
 	for _, tc := range []struct {
-		access         *runtimev1.Access
-		inGame, want   string
-		enforceWritten string
+		access       *runtimev1.Access
+		inGame, want string
 	}{
-		{acc(3), "false", "false", "true"},
-		{acc(3), "true", "true", "true"},
-		{acc(3), "maybe", "true", "true"}, // not a boolean: the spec's
-		{acc(4), "false", "true", "true"},
-		{acc(0), "false", "true", "true"},
+		{acc(3), "false", "false"},
+		{acc(3), "true", "true"},
+		{acc(3), "maybe", "true"}, // not a boolean: the spec's
+		{acc(4), "false", "true"},
+		{acc(0), "false", "true"},
 	} {
 		write(t, path, "white-list="+tc.inGame+"\nenforce-whitelist=false\n")
 		if _, err := WriteServerProperties(openDir(t, dir), PropertiesInput{Access: tc.access}); err != nil {
@@ -160,7 +159,7 @@ func TestInGameAllowlistFlagStandsForTheSameGeneration(t *testing.T) {
 		if v, _ := p.Get("white-list"); v != tc.want {
 			t.Errorf("generation %d, in game %s: white-list = %s, want %s", tc.access.Generation, tc.inGame, v, tc.want)
 		}
-		if v, _ := p.Get("enforce-whitelist"); v != tc.enforceWritten {
+		if v, _ := p.Get("enforce-whitelist"); v != "true" {
 			t.Errorf("generation %d: enforce-whitelist = %s", tc.access.Generation, v)
 		}
 	}
@@ -217,7 +216,7 @@ proxies:
 unsupported-settings:
   allow-headless-pistons: false
 `)
-	out, err := setYAML(in, yamlBools(map[string]bool{"proxies.proxy-protocol": true}))
+	out, err := setYAML(in, []yamlValue{yamlScalar("proxies.proxy-protocol", "true")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -240,7 +239,7 @@ unsupported-settings:
 
 func TestSetYAMLCreates(t *testing.T) {
 	for _, in := range []string{"~\n", "proxies: 5\n"} {
-		out, err := setYAML([]byte(in), yamlBools(map[string]bool{"proxies.proxy-protocol": false}))
+		out, err := setYAML([]byte(in), []yamlValue{yamlScalar("proxies.proxy-protocol", "false")})
 		if err != nil {
 			t.Fatalf("%q: %v", in, err)
 		}
@@ -248,10 +247,10 @@ func TestSetYAMLCreates(t *testing.T) {
 			t.Errorf("%q: got %q", in, out)
 		}
 	}
-	if _, err := setYAML([]byte("- a\n- b\n"), yamlBools(map[string]bool{"proxies.proxy-protocol": true})); err == nil {
+	if _, err := setYAML([]byte("- a\n- b\n"), []yamlValue{yamlScalar("proxies.proxy-protocol", "true")}); err == nil {
 		t.Error("a list at the top level must fail")
 	}
-	if _, err := setYAML([]byte("a: [\n"), yamlBools(map[string]bool{"x": true})); err == nil {
+	if _, err := setYAML([]byte("a: [\n"), []yamlValue{yamlScalar("x", "true")}); err == nil {
 		t.Error("invalid YAML must fail")
 	}
 }

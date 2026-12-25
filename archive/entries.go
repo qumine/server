@@ -43,9 +43,9 @@ const (
 // levels up to 19 use at most 8 MiB, --ultra -20 32 MiB.
 const maxZstdWindow = 32 << 20
 
-// iterate calls fn for every entry. With content, tar entries get a reader
-// for their data; zip entries get nil and use e.open.
-func iterate(ctx context.Context, f *os.File, size, maxBytes int64, format Format, content bool, fn func(*entry, io.Reader) error) error {
+// iterate calls fn for every entry. Tar entries get a reader for their data;
+// zip entries get nil and use e.open.
+func iterate(ctx context.Context, f *os.File, size, maxBytes int64, format Format, fn func(*entry, io.Reader) error) error {
 	if format == FormatZip {
 		return iterateZip(ctx, f, size, fn)
 	}
@@ -57,7 +57,7 @@ func iterate(ctx context.Context, f *os.File, size, maxBytes int64, format Forma
 		return err
 	}
 	defer r.Close()
-	return iterateTar(ctx, r, maxBytes, content, fn)
+	return iterateTar(ctx, r, maxBytes, fn)
 }
 
 func iterateZip(ctx context.Context, f *os.File, size int64, fn func(*entry, io.Reader) error) error {
@@ -106,7 +106,7 @@ func decompress(r io.Reader, format Format) (io.ReadCloser, error) {
 	return io.NopCloser(r), nil
 }
 
-func iterateTar(ctx context.Context, r io.Reader, maxBytes int64, content bool, fn func(*entry, io.Reader) error) error {
+func iterateTar(ctx context.Context, r io.Reader, maxBytes int64, fn func(*entry, io.Reader) error) error {
 	remaining := maxBytes
 	tr := tar.NewReader(ctxReader{ctx, r}) // also while it skips an entry's data
 	for {
@@ -126,12 +126,10 @@ func iterateTar(ctx context.Context, r io.Reader, maxBytes int64, content bool, 
 		}
 		// Next drains unread payloads, including skipped entries. Charge
 		// them on both passes before allowing the next decompression.
-		if maxBytes > 0 {
-			if h.Size < 0 || h.Size > remaining {
-				return fmt.Errorf("%w of %d bytes", errTooLarge, maxBytes)
-			}
-			remaining -= h.Size
+		if h.Size < 0 || h.Size > remaining {
+			return fmt.Errorf("%w of %d bytes", errTooLarge, maxBytes)
 		}
+		remaining -= h.Size
 		e, err := tarEntry(h)
 		if err != nil {
 			return err
@@ -139,11 +137,7 @@ func iterateTar(ctx context.Context, r io.Reader, maxBytes int64, content bool, 
 		if e == nil {
 			continue
 		}
-		var data io.Reader
-		if content {
-			data = tr
-		}
-		if err := fn(e, data); err != nil {
+		if err := fn(e, tr); err != nil {
 			return err
 		}
 	}
@@ -176,7 +170,7 @@ func tarEntry(h *tar.Header) (*entry, error) {
 		e.kind, e.linkname = kindHardlink, target
 	case tar.TypeChar, tar.TypeBlock, tar.TypeFifo:
 		return nil, fmt.Errorf("%w: %s is a device or FIFO", errUnsafe, h.Name)
-	case tar.TypeXGlobalHeader, tar.TypeXHeader, tar.TypeGNULongName, tar.TypeGNULongLink:
+	case tar.TypeXGlobalHeader:
 		return nil, nil
 	default:
 		return nil, fmt.Errorf("%w: %s has unsupported type %q", errUnsafe, h.Name, h.Typeflag)

@@ -46,7 +46,6 @@ func newPackHost(t *testing.T) *packHost {
 		}
 		_, _ = w.Write(b)
 	}))
-	t.Cleanup(h.srv.Close)
 	return h
 }
 
@@ -95,7 +94,6 @@ func (h *packHost) pack(t *testing.T, files, overrides map[string][]byte) *runti
 	return &runtimev1.Modpack{URL: h.put(buf.Bytes()), Checksum: "sha512:" + sha512Hex(buf.Bytes())}
 }
 
-// fabricJar is a Fabric mod jar.
 func fabricJar(t *testing.T, id string) []byte {
 	t.Helper()
 	return fabricMetadata(t, `{"id":"`+id+`"}`)
@@ -114,10 +112,11 @@ func fabricMetadata(t *testing.T, metadata string) []byte {
 }
 
 type moddedServer struct {
-	t    *testing.T
-	host *packHost
-	dir  string
-	d    *datadir.Dir
+	t       *testing.T
+	host    *packHost
+	dir     string
+	d       *datadir.Dir
+	configs []runtimev1.ConfigFile
 }
 
 func newModdedServer(t *testing.T) *moddedServer {
@@ -139,6 +138,7 @@ func (m *moddedServer) prepare(pack *runtimev1.Modpack, list ...runtimev1.Addon)
 		Modpack:      pack,
 		JVM:          runtimev1.JVM{GarbageCollector: runtimev1.GarbageCollectorG1, HeapPercentage: 75},
 		TimeZone:     "UTC", ProxyProtocol: runtimev1.ProxyProtocolNone,
+		Configs: m.configs,
 	}}
 	ri := &config.RuntimeInfo{Type: runtimev1.SoftwareFabric, Version: "1.21.1", LoaderVersion: "0.16.10", ServerJar: "/opt/qumine/server.jar"}
 	opts.observe = func(dist.Progress) {}

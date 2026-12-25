@@ -10,6 +10,8 @@ import (
 	"testing"
 
 	"sigs.k8s.io/yaml"
+
+	runtimev1 "github.com/qumine/server/api/runtime/v1"
 )
 
 // The standalone chart is another writer of the runtime contract.
@@ -21,7 +23,28 @@ func TestHelmConfig(t *testing.T) {
 	render := func(args ...string) ([]byte, error) {
 		return exec.Command(helm, append([]string{"template", "test", "../charts/server", "--kube-version", "1.35.0", "--show-only", "templates/config.yaml"}, args...)...).CombinedOutput()
 	}
-	for _, args := range [][]string{nil, {"--set", "eulaAccepted=false"}} {
+	load := func(t *testing.T, manifest []byte) *runtimev1.Config {
+		t.Helper()
+		var cm struct{ Data map[string]string }
+		if err := yaml.Unmarshal(manifest, &cm); err != nil {
+			t.Fatal(err)
+		}
+		dir := t.TempDir()
+		for _, name := range []string{"config.json", "access.json"} {
+			if err := os.WriteFile(filepath.Join(dir, name), []byte(cm.Data[name]), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, _, err := LoadAccess(filepath.Join(dir, "access.json")); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := LoadConfig(filepath.Join(dir, "config.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return cfg
+	}
+	for _, args := range [][]string{nil, {"--set-string", "eulaAccepted=true"}} {
 		if out, err := render(args...); err == nil || !bytes.Contains(out, []byte("set eulaAccepted=true")) {
 			t.Fatalf("expected EULA gate for %v: %v: %s", args, err, out)
 		}
@@ -158,7 +181,7 @@ func TestHelmConfig(t *testing.T) {
 		for _, bad := range []string{
 			"geyser.authType=offline", "geyser.authType=floodgate", plugin + ",software=Vanilla",
 			"geyser.url=" + src, "geyser.checksum=" + sum, pins + "ff", strings.Replace(pins, "1344", "latest", 1),
-			"software=Bedrock", "service.type=NodePort", "service.type=LoadBalancer", "service.port=19132",
+			"software=Pumpkin", "service.type=NodePort", "service.type=LoadBalancer", "service.port=19132",
 		} {
 			if err := exec.Command(helm, append(args, "--set", bad)...).Run(); err == nil {
 				t.Errorf("allowed %s with Geyser", bad)
@@ -210,20 +233,7 @@ configs:
 	if err != nil {
 		t.Fatalf("helm template: %v, %s", err, out)
 	}
-	var cm struct{ Data map[string]string }
-	if err := yaml.Unmarshal(out, &cm); err != nil {
-		t.Fatal(err)
-	}
-	dir := t.TempDir()
-	for _, name := range []string{"config.json", "access.json"} {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(cm.Data[name]), 0600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	cfg, err := LoadConfig(filepath.Join(dir, "config.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	cfg := load(t, out)
 	if cfg.Runtime.Type != "Fabric" || cfg.Runtime.Version != "1.21.1" || cfg.Server.Software.Type != cfg.Runtime.Type || !cfg.Server.EULAAccepted {
 		t.Fatalf("unexpected chart config: %+v", cfg)
 	}
@@ -236,7 +246,7 @@ configs:
 	if files := cfg.Server.Configs; len(files) != 1 || files[0].Path != "config/voice.properties" || files[0].Format != "Properties" || len(files[0].Set) != 1 || files[0].Set[0].Key != "port" || files[0].Set[0].Value != "24454" {
 		t.Fatalf("wrong managed files: %+v", files)
 	}
-	for _, bad := range []string{"worldPolicy=Unknown", "newWorld.seed=42", "newWorld.archive.url=x", "configs[0].path=plugins/../x.properties", "configs[0].format=YAML", "configs[0].set[0].value=42"} {
+	for _, bad := range []string{"worldPolicy=Unknown", "newWorld.seed=42", "newWorld.unknown=x", "configs[0].path=plugins/../x.properties", "configs[0].format=YAML", "configs[0].set[0].value=42"} {
 		if _, err := render(append(args, "--set", bad)...); err == nil {
 			t.Errorf("accepted %s", bad)
 		}
@@ -265,11 +275,11 @@ configs:
 			t.Fatalf("expected a volume-free check for the candidate: %v %s", err, hook)
 		}
 	}
-	// --reuse-values can supply the previous chart's defaults, which
-	// lack packImport entirely. Null removes that key during coalescing.
+	// An explicit packImport: null removes the key during coalescing. It means
+	// no import claim and must keep rendering.
 	if out, err := exec.Command(helm, "template", "test", "../charts/server", "--is-upgrade", "--kube-version", "1.35.0",
-		"--set", "eulaAccepted=true,software=Fabric,loaderVersion=0.20.1,version=1.21.1,packImport=null").CombinedOutput(); err != nil || !bytes.Contains(out, []byte("kind: Job")) || bytes.Contains(out, []byte("mountPath: /imports")) {
-		t.Fatalf("upgrade without packImport: %v\n%s", err, out)
+		"--set", "eulaAccepted=true,software=Fabric,loaderVersion=0.20.1,version=1.21.1").CombinedOutput(); err != nil || !bytes.Contains(out, []byte("kind: Job")) || bytes.Contains(out, []byte("mountPath: /imports")) {
+		t.Fatalf("expected a check without an import claim: %v\n%s", err, out)
 	}
 	t.Run("server ZIP", func(t *testing.T) {
 		opts := []string{"--set", "eulaAccepted=true,software=Forge,version=1.20.1,modpack.format=ServerZip", "--set-string", "modpack.checksum=" + sum, "--set-string", "loaderVersion=47.4.28"}
@@ -278,17 +288,9 @@ configs:
 		if err != nil {
 			t.Fatal(err, string(out))
 		}
-		var configMap struct{ Data map[string]string }
-		if err := yaml.Unmarshal(out, &configMap); err != nil {
-			t.Fatal(err)
-		}
-		file := filepath.Join(t.TempDir(), "config.json")
-		if err := os.WriteFile(file, []byte(configMap.Data["config.json"]), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		cfg, err := LoadConfig(file)
-		if err != nil || cfg.Server.Modpack == nil || cfg.Server.Modpack.File != "server.zip" || cfg.Server.Modpack.Format != "ServerZip" || cfg.Server.Software.LoaderVersion != "47.4.28" {
-			t.Fatalf("wrong server ZIP config: %+v %v", cfg, err)
+		cfg := load(t, out)
+		if cfg.Server.Modpack == nil || cfg.Server.Modpack.File != "server.zip" || cfg.Server.Modpack.Format != "ServerZip" || cfg.Server.Software.LoaderVersion != "47.4.28" {
+			t.Fatalf("wrong server ZIP config: %+v", cfg)
 		}
 		all, err := exec.Command(helm, append([]string{"template", "test", "../charts/server", "--is-upgrade", "--kube-version", "1.35.0"}, zipArgs...)...).CombinedOutput()
 		if err != nil || bytes.Count(all, []byte("mountPath: /imports, readOnly: true")) != 2 || bytes.Count(all, []byte(`claimName: "pack-input"`)) != 2 || bytes.Count(all, []byte("claimName: world-claim")) != 1 {
@@ -334,24 +336,14 @@ configs:
 	if err != nil {
 		t.Fatal(err, string(locked))
 	}
-	if err := yaml.Unmarshal(locked, &cm); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "config.json"), []byte(cm.Data["config.json"]), 0600); err != nil {
-		t.Fatal(err)
-	}
-	cfg, err = LoadConfig(filepath.Join(dir, "config.json"))
-	if err != nil || cfg.Runtime.Resolve || cfg.Runtime.LoaderVersion != "0.18.2" || cfg.Runtime.InstallSHA256 != strings.Repeat("b", 64) {
-		t.Fatalf("wrong resolved config: %+v %v", cfg, err)
+	cfg = load(t, locked)
+	if cfg.Runtime.Resolve || cfg.Runtime.LoaderVersion != "0.18.2" || cfg.Runtime.InstallSHA256 != strings.Repeat("b", 64) {
+		t.Fatalf("wrong resolved config: %+v", cfg)
 	}
 	if jvm := cfg.Server.JVM; jvm.AdaptiveHeap || jvm.HeapPercentage != 75 {
 		t.Fatalf("explicit 75%% must stay fixed: %+v", jvm)
 	}
 	if _, err := render(append(append(args, pins...), "--set-string", "loaderVersion=0.20.1")...); err == nil {
 		t.Fatal("accepted a conflicting lock")
-	}
-
-	if _, _, err := LoadAccess(filepath.Join(dir, "access.json")); err != nil {
-		t.Fatal(err)
 	}
 }

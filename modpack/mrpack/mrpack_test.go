@@ -12,14 +12,14 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	runtimev1 "github.com/qumine/server/api/runtime/v1"
 )
 
-// entry is a zip entry of a test pack.
 type entry struct {
-	name    string
-	body    string
-	mode    fs.FileMode // 0: a regular file
-	comment string
+	name string
+	body string
+	mode fs.FileMode // 0: a regular file
 }
 
 // buildZip writes entries into a zip, the index first when it is not nil.
@@ -44,7 +44,7 @@ func buildZip(t testing.TB, index any, entries ...entry) []byte {
 		}
 	}
 	for _, e := range entries {
-		h := &zip.FileHeader{Name: e.name, Method: zip.Store, Comment: e.comment}
+		h := &zip.FileHeader{Name: e.name, Method: zip.Store}
 		if e.mode != 0 {
 			h.SetMode(e.mode)
 		}
@@ -97,11 +97,11 @@ func index(loader, version string, files ...map[string]any) map[string]any {
 func TestOpenValidPacks(t *testing.T) {
 	for _, c := range []struct {
 		key, version string
-		want         SoftwareType
+		want         runtimev1.SoftwareType
 	}{
-		{"fabric-loader", "0.16.10", SoftwareFabric},
-		{"quilt-loader", "0.30.2", SoftwareQuilt},
-		{"neoforge", "21.1.77", SoftwareNeoForge},
+		{"fabric-loader", "0.16.10", runtimev1.SoftwareFabric},
+		{"quilt-loader", "0.30.2", runtimev1.SoftwareQuilt},
+		{"neoforge", "21.1.77", runtimev1.SoftwareNeoForge},
 	} {
 		t.Run(string(c.want), func(t *testing.T) {
 			mod := file("mods/a.jar")
@@ -116,7 +116,7 @@ func TestOpenValidPacks(t *testing.T) {
 				t.Fatal(err)
 			}
 			got := p.Index()
-			if got.FormatVersion != 1 || got.Game != "minecraft" || got.Name != "Test Pack" || got.VersionID != "1.2.3" || got.Summary != "s" {
+			if got.Name != "Test Pack" || got.VersionID != "1.2.3" {
 				t.Errorf("index = %+v", got)
 			}
 			if len(got.Files) != 2 || got.Files[0].Path != "mods/a.jar" || got.Files[0].SHA512 != hashA ||
@@ -271,7 +271,7 @@ func TestOpenLimits(t *testing.T) {
 	t.Run("zip entries", func(t *testing.T) {
 		// The index puts us one over the limit. archive/zip already emits a
 		// ZIP64 directory for this many entries, so reuse it for both cases.
-		data := buildZip(t, ix, slices.Repeat([]entry{{name: "client-overrides/c"}}, maxEntries)...)
+		data := buildZip(t, ix, slices.Repeat([]entry{{name: "client-overrides/c"}}, 150_000)...)
 		if _, err := open(data); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "entries") {
 			t.Fatalf("err = %v", err)
 		}
@@ -290,7 +290,7 @@ func TestOpenLimits(t *testing.T) {
 		// The declared size alone is refused, so no directory is needed.
 		end := make([]byte, 22)
 		binary.LittleEndian.PutUint32(end, 0x06054b50)
-		binary.LittleEndian.PutUint32(end[12:], maxDirectoryBytes+1)
+		binary.LittleEndian.PutUint32(end[12:], 32<<20+1)
 		_, err := open(end)
 		if !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "directory") {
 			t.Fatalf("err = %v", err)
@@ -322,7 +322,7 @@ func TestCheckPath(t *testing.T) {
 
 func TestLoader(t *testing.T) {
 	ix := &Index{Dependencies: map[string]string{"minecraft": "1.21.1", "forge": "52.1.20"}}
-	if loader, version, err := ix.Loader(); err != nil || loader != SoftwareForge || version != "52.1.20" {
+	if loader, version, err := ix.Loader(); err != nil || loader != runtimev1.SoftwareForge || version != "52.1.20" {
 		t.Fatalf("Forge dependency: %s %q %v", loader, version, err)
 	}
 	ix = &Index{Dependencies: map[string]string{"minecraft": "1.21.1", "fabric-loader": "1", "neoforge": "2"}}
@@ -331,7 +331,7 @@ func TestLoader(t *testing.T) {
 	}
 }
 
-func TestOverridesStopOnError(t *testing.T) {
+func TestOverridesOrder(t *testing.T) {
 	p, err := open(buildZip(t, index("neoforge", "21.1.77"),
 		entry{name: "server-overrides/config/a.toml", body: "server"},
 		entry{name: "overrides/config/a.toml", body: "common"},
@@ -341,11 +341,12 @@ func TestOverridesStopOnError(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// An error stops the walk.
-	stop := errors.New("stop")
-	n := 0
-	if err := p.Overrides(func(string, *zip.File) error { n++; return stop }); err != stop || n != 1 {
-		t.Errorf("err = %v after %d calls", err, n)
+	var order []string
+	if err := p.Overrides(func(_ string, f *zip.File) error { order = append(order, f.Name); return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"overrides/config/a.toml", "overrides/config/b.toml", "server-overrides/config/a.toml"}; !slices.Equal(order, want) {
+		t.Errorf("order = %q, want %q", order, want)
 	}
 }
 

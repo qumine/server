@@ -29,14 +29,11 @@ func (s *Syncer) Apply(ctx context.Context, p *Plan) error {
 		}
 		return s.uninstall(ctx, st)
 	}
-	if p.Cached {
+	if p.cached {
 		if st.Pack != p.identity || st.Software != p.sw.key() || st.LoaderVersion != p.sw.LoaderVersion || !slices.Equal(st.Exclude, p.exclude) {
 			return modpackError(agentv1.ReasonModpackConflict, "", "the installed pack changed during preparation")
 		}
 		return s.fastPath(ctx, st, p)
-	}
-	if p.archive == nil {
-		return errors.New("modpack plan is closed")
 	}
 	files, overrides := p.files, p.overrides
 	overrideBytes, err := s.checkSpace(st, files, overrides)
@@ -58,9 +55,6 @@ func (s *Syncer) Apply(ctx context.Context, p *Plan) error {
 		return err
 	}
 	if err := s.placeOverrides(ctx, st, staged, p.saveDir()); err != nil {
-		return err
-	}
-	if err := ctx.Err(); err != nil {
 		return err
 	}
 	if err := s.removeDropped(ctx, st, files, overrides); err != nil {
@@ -186,7 +180,7 @@ func (s *Syncer) checkDestinations(st *state, p *Plan) error {
 			return err
 		}
 	}
-	if p == nil || p.Cached {
+	if p == nil || p.cached {
 		return nil
 	}
 	for _, f := range p.files {
@@ -352,7 +346,7 @@ func (s *Syncer) uninstall(ctx context.Context, st *state) error {
 	if err := s.remove(ctx, st, nil); err != nil {
 		return err
 	}
-	*st = state{Replaced: st.Replaced}
+	*st = state{}
 	if err := s.Dir.SaveState(stateFile, st); err != nil {
 		return err
 	}

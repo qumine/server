@@ -7,13 +7,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
 	"strings"
-	"syscall"
 
 	agentv1 "github.com/qumine/server/api/agent/v1"
 	runtimev1 "github.com/qumine/server/api/runtime/v1"
@@ -108,19 +106,6 @@ func exists(root *os.Root, name string) bool {
 	return err == nil
 }
 
-func anyMatch(root *os.Root, dir, prefix, suffix string) bool {
-	entries, err := fs.ReadDir(root.FS(), dir)
-	if err != nil {
-		return false
-	}
-	for _, e := range entries {
-		if strings.HasPrefix(e.Name(), prefix) && strings.HasSuffix(e.Name(), suffix) {
-			return true
-		}
-	}
-	return false
-}
-
 func fileContains(root *os.Root, name, substr string) bool {
 	f, _, err := datadir.OpenRegular(root, name)
 	if err != nil {
@@ -164,6 +149,7 @@ func detectSoftware(root *os.Root) runtimev1.SoftwareType {
 
 // loaderFiles looks for the files a mod loader creates or installs.
 func loaderFiles(root *os.Root) runtimev1.SoftwareType {
+	forgeJars, _ := fs.Glob(root.FS(), "forge-*.jar")
 	switch {
 	case exists(root, "config/neoforge-server.toml"), exists(root, "config/neoforge-common.toml"),
 		exists(root, path.Join(datadir.LevelName, "serverconfig/neoforge-server.toml")),
@@ -173,7 +159,7 @@ func loaderFiles(root *os.Root) runtimev1.SoftwareType {
 	case exists(root, "config/forge-server.toml"), exists(root, "config/forge-common.toml"),
 		exists(root, path.Join(datadir.LevelName, "serverconfig/forge-server.toml")),
 		exists(root, "libraries/net/minecraftforge"),
-		fileContains(root, "run.sh", "net/minecraftforge"), anyMatch(root, ".", "forge-", ".jar"):
+		fileContains(root, "run.sh", "net/minecraftforge"), len(forgeJars) > 0:
 		return runtimev1.SoftwareForge
 	case exists(root, ".cache/quilt_loader"), exists(root, ".quilt"), exists(root, "quilt-server-launcher.properties"), exists(root, "quilt-server-launch.jar"):
 		return runtimev1.SoftwareQuilt
@@ -183,35 +169,12 @@ func loaderFiles(root *os.Root) runtimev1.SoftwareType {
 	return ""
 }
 
-// openRegular is datadir.OpenRegular, but refuses a file that is itself a
-// symbolic link.
-func openRegular(root *os.Root, name string) (*os.File, int64, error) {
-	f, err := root.OpenFile(name, os.O_RDONLY|syscall.O_NONBLOCK|syscall.O_NOFOLLOW, 0)
-	if err != nil {
-		return nil, 0, err
-	}
-	fi, err := f.Stat()
-	if err == nil && !fi.Mode().IsRegular() {
-		err = fmt.Errorf("%s is not a regular file", name)
-	}
-	if err != nil {
-		f.Close()
-		return nil, 0, err
-	}
-	return f, fi.Size(), nil
-}
-
 // markerType returns the last software that prepared this volume.
 func markerType(root *os.Root) runtimev1.SoftwareType {
-	f, _, err := openRegular(root, datadir.SoftwareMarker)
-	if err != nil {
-		return ""
-	}
-	defer f.Close()
+	data, err := datadir.ReadRegular(root, datadir.SoftwareMarker, 64<<10)
 	var m struct {
 		Type runtimev1.SoftwareType `json:"type"`
 	}
-	data, err := io.ReadAll(io.LimitReader(f, 64<<10))
 	if err != nil || json.Unmarshal(data, &m) != nil {
 		return ""
 	}
@@ -222,7 +185,7 @@ func markerType(root *os.Root) runtimev1.SoftwareType {
 const maxModJars = 32
 
 // modsLoader returns the loader the jars in mods/ were built for, if they
-// agree. Jars for both loaders say nothing.
+// agree. Jars for several loaders say nothing.
 func modsLoader(root *os.Root) runtimev1.SoftwareType {
 	entries, err := fs.ReadDir(root.FS(), "mods")
 	if err != nil {
@@ -253,7 +216,7 @@ func modsLoader(root *os.Root) runtimev1.SoftwareType {
 // jarLoader returns the only loader a mod jar names, from its zip central
 // directory alone.
 func jarLoader(root *os.Root, name string) runtimev1.SoftwareType {
-	f, size, err := openRegular(root, name)
+	f, size, err := datadir.OpenRegular(root, name)
 	if err != nil {
 		return ""
 	}
@@ -301,7 +264,7 @@ func NormalizeLevelName(dataDir string) (string, error) {
 	defer root.Close()
 	data, err := datadir.ReadRegular(root, "server.properties", datadir.MaxConfigBytes)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return "", fmt.Errorf("reading server.properties: %w", err)
+		return "", err
 	}
 	haveProperties := err == nil
 	p := props.Parse(data)
@@ -382,14 +345,9 @@ func CheckFormat(root *os.Root, target runtimev1.SoftwareType) error {
 
 // CheckUpgrade guards a standalone install as well as an operator-managed
 // one. A software marker by itself (e.g. after a failed first boot) is
-// insufficient evidence for a Java world downgrade.
-func CheckUpgrade(dir string, target runtimev1.SoftwareType, dataVersion int32) error {
-	_, err := CheckUpgradeFrom(dir, target, dataVersion)
-	return err
-}
-
-// CheckUpgradeFrom also returns the saved Java data version, or zero if unknown.
-func CheckUpgradeFrom(dir string, target runtimev1.SoftwareType, dataVersion int32) (int32, error) {
+// insufficient evidence for a Java world downgrade. It returns the saved Java
+// data version, or zero if unknown.
+func CheckUpgrade(dir string, target runtimev1.SoftwareType, dataVersion int32) (int32, error) {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return 0, err

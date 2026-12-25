@@ -21,7 +21,6 @@ import (
 )
 
 type Console interface {
-	Command(line string) error
 	// WaitForLine sends command and returns the first line match accepts;
 	// sent reports whether the command was written.
 	WaitForLine(ctx context.Context, command string, match func(line string) bool) (line string, sent bool, err error)
@@ -48,7 +47,8 @@ const (
 )
 
 // errNoSaveAll: without save-all (Folia), a running server's world cannot
-// be flushed for a consistent archive.
+// be flushed for a consistent archive. The backup fails instead of answering
+// 409, so a future Folia with save-all works unchanged.
 var errNoSaveAll = errors.New("the server has no save-all command (Folia removed it), so a running server's world cannot be flushed to disk consistently; back up the stopped server's volume with a backup Job instead")
 
 var (
@@ -102,9 +102,6 @@ func validateID(id string) error {
 	return nil
 }
 
-func ValidateRequest(req agentv1.BackupRequest) error {
-	return validateRequest(req, os.Getenv("QUMINE_BACKUP_ORIGIN"))
-}
 func validateRequest(req agentv1.BackupRequest, origin string) error {
 	if err := validateID(req.ID); err != nil {
 		return err

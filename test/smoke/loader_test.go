@@ -177,26 +177,21 @@ func (l *loaderSetup) checkInstalled(t *testing.T, srv *server, dataDir string) 
 	if _, err := os.Stat(filepath.Join(dataDir, ".qumine/modpack.json")); err != nil {
 		t.Errorf("no modpack state: %v", err)
 	}
-	if l.checkLoaded(t, srv) {
-		t.Logf("addon and modpack installed, both mods loaded")
-	}
+	l.checkLoaded(t, srv)
 }
 
 // checkLoaded checks the server's log for both mods.
-func (l *loaderSetup) checkLoaded(t *testing.T, srv *server) bool {
+func (l *loaderSetup) checkLoaded(t *testing.T, srv *server) {
 	t.Helper()
 	logs := srv.logs(5000)
 	if l.typ == "Forge" {
 		logs = docker(t, "exec", srv.name, "cat", "/data/logs/debug.log")
 	}
-	ok := true
 	for _, id := range []string{addonID, packModID} {
 		if !modLoaded(l.typ, logs, id) {
 			t.Errorf("the log does not show %s loaded:\n%s", id, tailLines(logs, 120))
-			ok = false
 		}
 	}
-	return ok
 }
 
 // modLoaded finds a mod in the loader's mod list: Fabric logs
@@ -258,8 +253,7 @@ func (s *server) consoleStop(timeout time.Duration) {
 		s.t.Fatalf("waiting for the container after a console stop: %v %s", err, out)
 	}
 	if code := strings.TrimSpace(string(out)); code != "0" {
-		logs, _ := exec.Command("docker", "logs", "--tail", "30", s.name).CombinedOutput()
-		s.t.Fatalf("exit code %s after a console stop\n%s", code, logs)
+		s.t.Fatalf("exit code %s after a console stop", code)
 	}
 	s.t.Logf("console stop: the container exited with 0 after %s", time.Since(start).Round(time.Second))
 }

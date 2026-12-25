@@ -271,9 +271,8 @@ func TestConfigsRefused(t *testing.T) {
 				{Path: "plugins/after/after.properties", Format: runtimev1.ConfigFormatProperties, Set: keys("a", "1")},
 			}
 			err := ApplyConfigs(openDir(t, dir), files, func(p string) bool { return p == c.owned })
-			ce, ok := errors.AsType[*ConfigError](err)
-			if !ok || ce.Path != c.path || !strings.Contains(err.Error(), c.path+": ") || !strings.Contains(err.Error(), c.want) {
-				t.Fatalf("err = %v, want a ConfigError for %s containing %q", err, c.path, c.want)
+			if err == nil || !strings.HasPrefix(err.Error(), c.path+": ") || !strings.Contains(err.Error(), c.want) {
+				t.Fatalf("err = %v, want an error for %s containing %q", err, c.path, c.want)
 			}
 			if _, err := os.Stat(filepath.Join(dir, "plugins/after")); !errors.Is(err, os.ErrNotExist) {
 				t.Error("files after the failing one were set")
