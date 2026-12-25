@@ -4,6 +4,15 @@ Changes are grouped by release, newest first. Upgrade notes call out steps for e
 
 ## Unreleased
 
+Existing worlds need no migration. Upgrade to manage players and settings on Pumpkin. **Apply this release's catalog before you upgrade QuMine Operator**: older native images refuse to start with the PROXY header or access lists that Operator then sends to Pumpkin.
+
+- Pumpkin takes [operators and the allowlist](docs/runtime.md#pumpkin) like Java servers do, live and at start. An allowlist you turned on in `pumpkin.toml` stays on until you set one. Once you set operators or an allowlist, the agent also reports the players, operators and switch that were already there.
+- `properties` set [any setting of `pumpkin.toml`](docs/runtime.md#pumpkin) by its dotted key, such as `networking.java.view_distance`. Ports, sign-in, proxies and logging stay with the agent.
+- The difficulty now takes effect on Pumpkin. Pumpkin ignores its own `default_difficulty`, so worlds stayed on Normal. The agent sets it once the server runs, at every start.
+- With QuMine Operator, Bedrock players can join Pumpkin through its own listener, without Geyser. Their names start with a dot. The standalone chart has no setting for it.
+- Pumpkin from 26.4 sees players' real addresses behind QuMine Gateway, so an IP ban on a Java player no longer blocks the gateway. Bedrock players still arrive with the gateway's address.
+- Pumpkin no longer tells operators about updates only the image can bring.
+
 ## 0.5.0 · 2026-12-24
 
 Existing worlds need no migration. Upgrade to run Pumpkin versions other than 26.4.

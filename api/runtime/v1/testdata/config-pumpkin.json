@@ -1,0 +1,31 @@
+{
+  "runtime": {
+    "type": "Pumpkin",
+    "version": "26.4",
+    "image": "ghcr.io/qumine/runtime@sha256:4444444444444444444444444444444444444444444444444444444444444444",
+    "build": "0.3.0"
+  },
+  "server": {
+    "eulaAccepted": true,
+    "software": {
+      "type": "Pumpkin",
+      "version": "26.4"
+    },
+    "game": {
+      "maxPlayers": 20
+    },
+    "properties": [
+      {
+        "name": "networking.java.view_distance",
+        "value": "10"
+      }
+    ],
+    "bedrock": true,
+    "jvm": {
+      "garbageCollector": "",
+      "heapPercentage": 0
+    },
+    "timeZone": "UTC",
+    "proxyProtocol": "V2"
+  }
+}
