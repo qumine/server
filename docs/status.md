@@ -6,7 +6,7 @@
 
 | Field | Meaning |
 | --- | --- |
-| `dataUsedBytes` | Allocated bytes under the data directory, counting hard links once. Cached for five minutes. A failed refresh retains the last successful result. Zero until available. See [filesystem space](monitoring.md#low-space-alerts). |
+| `dataUsedBytes` | Allocated bytes under the data directory, counting hard links once. Leaves out directories the agent has no permission to read, such as `lost+found`, and logs the first one. Cached for five minutes. A failed refresh retains the last successful result. Zero until available. See [filesystem space](monitoring.md#low-space-alerts). |
 | `resources.session` | Changes with the agent process. Reset counter comparisons when it changes. |
 | `resources.cpuUsageMicros`, `cpuMillis` | Cumulative CPU time and average millicores between samples. The average starts at zero. |
 | `resources.memoryBytes` | Working set, calculated as memory.current minus inactive_file |

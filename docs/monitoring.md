@@ -138,7 +138,7 @@ For a sustained warning, add this rule to a Prometheus rule group. Tune the abso
     summary: "Low space on {{ $labels.instance }} (10% or less, or under 1 GiB free)"
 ```
 
-Shared volumes may include other writers and reserved blocks. Compare the filesystem readings with provider quotas and PVC metrics. Subtracting `data_bytes` from the claim size can overestimate free space. The directory scan counts hard links once, skips symlink targets and keeps the last good result on failure.
+Shared volumes may include other writers and reserved blocks. Compare the filesystem readings with provider quotas and PVC metrics. Subtracting `data_bytes` from the claim size can overestimate free space. The directory scan counts hard links once, skips symlink targets and unreadable directories, and keeps the last good result on failure.
 
 Pause new backup jobs and upgrades. Expand the volume through your storage provider or [stop the server safely](worlds.md) before moving data. Verify free space before resuming writes. Changing `storage.size` alone does not expand an existing claim.
 

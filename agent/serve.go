@@ -89,7 +89,7 @@ func Serve(ctx context.Context, opts Options) int {
 		return 1
 	}
 	defer d.Close()
-	st := &state{dataDir: opts.Paths.Data}
+	st := &state{dataDir: opts.Paths.Data, usage: usageCache{log: opts.Log}}
 	done, err := startAPI(ctx, opts, d, st, nil, nil, nil)
 	if err != nil {
 		opts.Log.Error("serving", "err", err)

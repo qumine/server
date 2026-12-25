@@ -151,7 +151,7 @@ func run(ctx context.Context, opts Options) (int, error) {
 	defer d.Close()
 	d.Freeze()
 	am := &access.Manager{Dir: d, Resolver: opts.Resolver, Log: log}
-	st := &state{dataDir: paths.Data, preparing: true, bedrock: ri.Type == runtimev1.SoftwareBedrock}
+	st := &state{dataDir: paths.Data, preparing: true, bedrock: ri.Type == runtimev1.SoftwareBedrock, usage: usageCache{log: log}}
 	if !ri.Type.Native() {
 		st.access = am
 	} else if len(acc.Operators) > 0 || acc.Allowlist != nil && (acc.Allowlist.Enabled || len(acc.Allowlist.Players) > 0) {
