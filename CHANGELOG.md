@@ -4,6 +4,46 @@ Changes are grouped by release, newest first. Upgrade notes call out steps for e
 
 ## Unreleased
 
+Existing worlds need no migration. Three starts that used to go ahead can now stop with an error, listed first.
+
+- A managed YAML setting that would drop a second document, or change other keys through an anchor, now fails before the file is written. See [managed configuration](docs/runtime.md#managed-configuration).
+- An imported world with only Forge or NeoForge mods and no agent marker opens only with one of those loaders.
+- `qumine-agent` refuses unexpected arguments instead of ignoring the flags after them.
+
+### Worlds and backups
+
+- A linked addon cache folder can no longer cause the world to be deleted at startup.
+- Live backups survive a plugin deleting a folder or link meanwhile, and retry an upload whose connection closes early.
+- Backups leave out and log symbolic links that would make the archive impossible to restore. They also skip unfinished uploads.
+- A killed backup no longer leaves its temporary part file on the volume. Files left by older releases are removed.
+- A live backup without a backup origin says so instead of reporting another running backup.
+- A Bedrock archive that holds only `worlds/` restores as a Bedrock world.
+
+### Players and configuration
+
+- An operator opped in game keeps op after an earlier live removal.
+- Managed HOCON and YAML settings keep other keys and comments, and take effect when a key is repeated.
+- Bedrock properties, MOTD, difficulty and game mode return to the game's default when removed from the configuration. An interrupted first start no longer leaves an incomplete `config` directory.
+- The access report works with allowlists of more than about 5,000 players.
+- Pumpkin and Bedrock configuration errors name the file.
+
+### Addons, packs and downloads
+
+- Game, metadata and Bedrock pack downloads are tried up to three times. A full disk is reported at once.
+- The download mirror finishes a download when the server that asked first disconnects.
+- Reinstalling a modpack keeps the saved original of a replaced file. Temporary files from an interrupted install are removed.
+- Installed content and file uploads are flushed to disk, so a power loss cannot leave them empty.
+- A corrupt modpack override, a wrong server ZIP checksum and a repeated Bedrock archive give usable errors.
+- The file API saves names up to 255 bytes. Longer names return 400.
+
+### Status, chart and catalog
+
+- `helm upgrade --reuse-values` works from 0.1.0 and 0.2.0. Upgrade checks render on Helm 3.8 and 3.9.
+- Heap readings ignore G1 pauses that free nothing. Java 11 with a memory limit reports an estimated maximum heap.
+- Disk usage is reported beside a folder the agent cannot read. The Bedrock player list keeps its order.
+- The voice relay recovers after running out of file descriptors. The log says when its probe is missing.
+- `catalog preview` reports a dropped download as `unverified` and accepts an unchanged server on withdrawn software. `catalog build` refuses a `--name` that differs from the existing file.
+
 ## 0.5.0 · 2026-12-24
 
 Existing worlds need no migration. Upgrade to run Pumpkin versions other than 26.4.
