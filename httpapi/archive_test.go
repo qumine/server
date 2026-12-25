@@ -117,15 +117,45 @@ func TestArchive(t *testing.T) {
 	}
 }
 
-// cancelWriter cancels the request before each write.
-type cancelWriter struct {
+// hookWriter calls onWrite before each write.
+type hookWriter struct {
 	*httptest.ResponseRecorder
-	cancel context.CancelFunc
+	onWrite func()
 }
 
-func (w cancelWriter) Write(p []byte) (int, error) {
-	w.cancel()
+func (w hookWriter) Write(p []byte) (int, error) {
+	w.onWrite()
 	return w.ResponseRecorder.Write(p)
+}
+
+func archiveRequest(ctx context.Context) *http.Request {
+	r := httptest.NewRequestWithContext(ctx, "GET", "/v1/files/?archive=zip", nil)
+	r.Header.Set("Authorization", "Bearer "+token)
+	return r
+}
+
+func TestArchiveOneAtATime(t *testing.T) {
+	e := newEnv(t)
+	if err := os.WriteFile(filepath.Join(e.data, "a.txt"), []byte("a"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	nested := false
+	first := hookWriter{httptest.NewRecorder(), func() {
+		if nested {
+			return
+		}
+		nested = true
+		if resp, b := e.do(t, "GET", "/v1/files/?archive=zip", nil, token); resp.StatusCode != http.StatusConflict {
+			t.Errorf("second archive = %d %s, want 409", resp.StatusCode, b)
+		}
+	}}
+	e.server.Handler().ServeHTTP(first, archiveRequest(t.Context()))
+	if first.Code != http.StatusOK || !nested {
+		t.Errorf("first archive = %d, wrote %v", first.Code, nested)
+	}
+	if resp, _ := e.do(t, "GET", "/v1/files/?archive=zip", nil, token); resp.StatusCode != http.StatusOK {
+		t.Errorf("archive after the first ended = %d", resp.StatusCode)
+	}
 }
 
 // A client that goes away stops the walk.
@@ -142,10 +172,8 @@ func TestArchiveCancel(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	// The writer keeps accepting: only the context can stop the walk.
-	w := cancelWriter{httptest.NewRecorder(), cancel}
-	r := httptest.NewRequestWithContext(ctx, "GET", "/v1/files/?archive=zip", nil)
-	r.Header.Set("Authorization", "Bearer "+token)
-	e.server.Handler().ServeHTTP(w, r)
+	w := hookWriter{httptest.NewRecorder(), cancel}
+	e.server.Handler().ServeHTTP(w, archiveRequest(ctx))
 	if w.Code != http.StatusOK || w.Body.Len() >= size {
 		t.Errorf("archive after the client left = %d, %d bytes written of %d", w.Code, w.Body.Len(), files*size)
 	}
