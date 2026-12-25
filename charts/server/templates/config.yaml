@@ -93,7 +93,7 @@
 {{- $pack := .Values.modpack }}
 {{- if and $importClaim (not (and (kindIs "map" $pack) $pack.file)) }}{{ fail "packImport.existingClaim requires modpack.file" }}{{ end }}
 {{- if ne (kindOf .Values.modpack) "invalid" }}
-{{- if not (has .Values.software (list "Fabric" "Quilt" "Forge" "NeoForge")) }}{{ fail "modpack requires Fabric, Quilt, Forge or NeoForge" }}{{ end }}
+{{- if not $loader }}{{ fail "modpack requires Fabric, Quilt, Forge or NeoForge" }}{{ end }}
 {{- if not (kindIs "map" $pack) }}{{ fail "modpack must be a map" }}{{ end }}
 {{- if omit $pack "format" "url" "file" "checksum" "exclude" }}{{ fail "Unknown modpack field" }}{{ end }}
 {{- if eq $pack.format "ServerZip" }}
@@ -125,7 +125,7 @@
 {{- end }}
 {{- $_ := set $server "bedrockPacks" .Values.bedrockPacks }}
 {{- end }}
-{{- if has .Values.software (list "Bedrock" "Pumpkin") }}
+{{- if $native }}
 {{- $_ := unset $server "jvm" }}
 {{- if or .Values.addons .Values.access $jvm.systemProperties (ne (int $jvm.heapPercentage) 75) (ne $jvm.garbageCollector "G1") }}{{ fail "Bedrock and Pumpkin manage their own access and cannot use Java addons or JVM properties" }}{{ end }}
 {{- if and (eq .Values.software "Pumpkin") .Values.properties }}{{ fail "Pumpkin uses pumpkin.toml instead of server.properties" }}{{ end }}

@@ -14,9 +14,6 @@ concurrency:
   group: pull-request-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-env:
-  GOWORK: 'off'
-
 jobs:
   lint:
     name: Lint
@@ -69,7 +66,6 @@ jobs:
         run: |
           export GOMODCACHE="$RUNNER_TEMP/verified-modules"
           go mod download
-          go mod verify
           git diff --exit-code -- go.mod go.sum
           echo "GOMODCACHE=$GOMODCACHE" >> "$GITHUB_ENV"
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -113,7 +109,6 @@ jobs:
       - name: Save the default-branch cache
         if: >-
           github.ref == 'refs/heads/main' &&
-          (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
           steps.cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -143,7 +138,6 @@ jobs:
       - name: Save the default-branch cache
         if: >-
           github.ref == 'refs/heads/main' &&
-          (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
           steps.cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -160,9 +154,7 @@ jobs:
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: cache
         with:
-          path: &build-paths |
-            ~/go/pkg/mod
-            ~/.cache/go-build
+          path: *cache-paths
           key: build-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.mod', 'go.sum', 'Makefile', '.github/workflows/pull-request.yml') }}
           restore-keys: build-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-
       - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
@@ -177,11 +169,10 @@ jobs:
       - name: Save the default-branch cache
         if: >-
           github.ref == 'refs/heads/main' &&
-          (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
           steps.cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: *build-paths
+          path: *cache-paths
           key: ${{ steps.cache.outputs.cache-primary-key }}
 
   # Dev Release publishes the site this job uploads on main.

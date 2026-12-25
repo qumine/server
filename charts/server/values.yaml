@@ -15,9 +15,9 @@ image:
   pullPolicy: IfNotPresent
 # Existing Kubernetes registry Secrets in the release namespace, e.g. [{name: ghcr-pull}].
 imagePullSecrets: []
-# Optional cache for the public game files. See the chart README.
+# Optional cache for the public game files: https://server.qumine.io/docs/helm/#download-proxy
 downloadProxy: ""
-# Override the default per runtime. An explicit empty URL selects direct downloads.
+# Override downloadProxy per software name or Geyser. An explicit empty URL selects direct downloads.
 # downloadMirrors:
 #   Paper: https://cache.example.net/games
 #   Forge: ""

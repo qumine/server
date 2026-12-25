@@ -23,7 +23,7 @@ fuzz:
 	go test -run='^$$' -fuzz='^FuzzParse$$' -fuzztime=$(FUZZTIME) ./props
 	go test -run='^$$' -fuzz='^FuzzDataVersion$$' -fuzztime=$(FUZZTIME) ./world
 
-server-build: ## Build the agent, mirror and catalog tools.
+server-build:
 	go build -o bin/ ./cmd/...
 
 server-image:
