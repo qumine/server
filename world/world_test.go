@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -45,6 +46,8 @@ var (
 	fabricJar = jar("fabric.mod.json")
 	neoJar    = jar("META-INF/neoforge.mods.toml")
 	multiJar  = jar("fabric.mod.json", "META-INF/neoforge.mods.toml")
+	forgeJar  = jar("META-INF/mods.toml")
+	bothForge = jar("META-INF/mods.toml", "META-INF/neoforge.mods.toml")
 	libJar    = jar("com/example/Lib.class")
 )
 
@@ -86,6 +89,11 @@ func TestInspect(t *testing.T) {
 		{"mods beat paper", map[string]string{"world/level.dat": level, "config/paper-global.yml": "", "mods/a.jar": fabricJar}, 5023, "Fabric"},
 		{"multi-loader mods say nothing", map[string]string{"world/level.dat": level, "mods/a.jar": multiJar}, 5023, "Vanilla"},
 		{"mods for both loaders say nothing", map[string]string{"world/level.dat": level, "mods/a.jar": fabricJar, "mods/b.jar": neoJar}, 5023, "Vanilla"},
+		{"forge mods may be neoforge's", map[string]string{"world/level.dat": level, "mods/a.jar": forgeJar}, 5023, "Vanilla"},
+		{"forge and neoforge mod says nothing", map[string]string{"world/level.dat": level, "mods/a.jar": bothForge}, 5023, "Vanilla"},
+		{"neoforge mods beside an old one", map[string]string{"world/level.dat": level, "mods/a.jar": forgeJar, "mods/b.jar": neoJar}, 5023, "NeoForge"},
+		{"paper beats forge mods", map[string]string{"world/level.dat": level, "config/paper-global.yml": "", "mods/a.jar": forgeJar}, 5023, "Paper"},
+		{"a vanilla marker beats forge mods", map[string]string{"world/level.dat": level, ".qumine/software.json": `{"type":"Vanilla"}`, "mods/a.jar": forgeJar}, 5023, "Vanilla"},
 		{"not a jar", map[string]string{"world/level.dat": level, "mods/a.jar": "garbage", "mods/b.jar.disabled": fabricJar}, 5023, "Vanilla"},
 		{"only the first 32 jars", manyJars(level), 5023, "Vanilla"},
 		{"corrupt level.dat", map[string]string{"world/level.dat": "garbage"}, -1, ""},
@@ -240,6 +248,30 @@ func TestUpgradeProtectsExistingWorld(t *testing.T) {
 	}
 	if _, err := CheckUpgrade(dir, runtimev1.SoftwareFabric, 5023); err == nil {
 		t.Fatal("silently changed mod loaders on an existing world")
+	}
+}
+
+// NeoForge for 1.20.2 to 1.20.4 used Forge's mods.toml, so mods alone cannot
+// tell a world of one from the other's. Files Forge wrote can.
+func TestUpgradeOfForgeMods(t *testing.T) {
+	level := string(levelDat(t))
+	for _, c := range []struct {
+		name  string
+		files map[string]string
+		open  []runtimev1.SoftwareType
+	}{
+		{"mods.toml alone", map[string]string{"world/level.dat": level, "mods/a.jar": forgeJar}, []runtimev1.SoftwareType{runtimev1.SoftwareForge, runtimev1.SoftwareNeoForge}},
+		{"forge config", map[string]string{"world/level.dat": level, "mods/a.jar": forgeJar, "config/forge-common.toml": ""}, []runtimev1.SoftwareType{runtimev1.SoftwareForge}},
+		{"vanilla marker", map[string]string{"world/level.dat": level, "mods/a.jar": forgeJar, ".qumine/software.json": `{"type":"Vanilla"}`}, []runtimev1.SoftwareType{runtimev1.SoftwareForge, runtimev1.SoftwareNeoForge, runtimev1.SoftwarePaper, runtimev1.SoftwareFabric}},
+		{"forge marker", map[string]string{"world/level.dat": level, "mods/a.jar": forgeJar, ".qumine/software.json": `{"type":"Forge"}`}, []runtimev1.SoftwareType{runtimev1.SoftwareForge}},
+	} {
+		dir := t.TempDir()
+		write(t, dir, c.files)
+		for _, sw := range []runtimev1.SoftwareType{runtimev1.SoftwareForge, runtimev1.SoftwareNeoForge, runtimev1.SoftwarePaper, runtimev1.SoftwareFabric} {
+			if _, err := CheckUpgrade(dir, sw, 0); (err == nil) != slices.Contains(c.open, sw) {
+				t.Errorf("%s: opening with %s: %v", c.name, sw, err)
+			}
+		}
 	}
 }
 

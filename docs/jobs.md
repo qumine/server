@@ -43,7 +43,7 @@ The backup source must be stopped. Both live and offline backups reject unfinish
 - Custom `level-name` folders become `world`, including matching Bukkit dimension folders. Conflicting destinations or nested level names such as `worlds/survival` fail the restore.
 - Without a level name or `world/`, only one top-level folder may contain `level.dat`, excluding Bukkit dimension folders.
 
-The result’s `restore.world` reports the data version from `world/level.dat` and a software hint. Detection looks for loader files, the agent’s software marker, then matching metadata in up to 32 mod JARs. Paper also covers Purpur, Folia, Spigot and Bukkit. A Java world without stronger evidence falls back to Vanilla. Confirm the original loader and version independently.
+The result’s `restore.world` reports the data version from `world/level.dat` and a software hint. Detection looks for loader files, the agent’s software marker, then matching metadata in up to 32 mod JARs. A JAR for several loaders is ignored. NeoForge 1.20.2 to 1.20.4 used Forge’s `META-INF/mods.toml`, so a world with only such mods reports Vanilla. The agent then lets only Forge or NeoForge open it. Paper also covers Purpur, Folia, Spigot and Bukkit. A Java world without stronger evidence falls back to Vanilla. Confirm the original loader and version independently.
 
 ### Regenerating terrain during a restore
 
