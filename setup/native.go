@@ -24,7 +24,7 @@ func Pumpkin(d *datadir.Dir, srv runtimev1.ServerConfig) error {
 	cfg := map[string]any{}
 	data, _, err := readConfig(d.Root(), filename)
 	if err != nil {
-		return err
+		return fmt.Errorf("%s: %w", filename, err)
 	}
 	if err := toml.Unmarshal(data, &cfg); err != nil {
 		return fmt.Errorf("%s: %w", filename, err)
@@ -145,7 +145,7 @@ func bedrockProperties(d *datadir.Dir, srv runtimev1.ServerConfig) error {
 	const name = "server.properties"
 	old, _, err := readConfig(d.Root(), name)
 	if err != nil {
-		return err
+		return fmt.Errorf("%s: %w", name, err)
 	}
 	settings := map[string]string{"allow-list": "false"}
 	for line := range strings.SplitSeq(string(old), "\n") {

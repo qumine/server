@@ -120,3 +120,18 @@ func TestPumpkinRestart(t *testing.T) {
 		t.Fatalf("unexpected settings %v", out)
 	}
 }
+
+func TestNativeConfigErrorNamesFile(t *testing.T) {
+	for name, apply := range map[string]func(*datadir.Dir) error{
+		"pumpkin.toml":      func(d *datadir.Dir) error { return Pumpkin(d, runtimev1.ServerConfig{}) },
+		"server.properties": func(d *datadir.Dir) error { return Bedrock(d, t.TempDir(), runtimev1.ServerConfig{}) },
+	} {
+		d := openDir(t, t.TempDir())
+		if err := d.Root().Mkdir(name, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := apply(d); err == nil || !strings.HasPrefix(err.Error(), name+": ") {
+			t.Errorf("error does not name %s: %v", name, err)
+		}
+	}
+}
