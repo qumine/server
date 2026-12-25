@@ -253,7 +253,8 @@ func installForge(ctx context.Context, a *Artifact, dir, java, argFile string, s
 		}
 	}
 	libs := filepath.Join(dir, filepath.FromSlash(libraryDir))
-	module := filepath.Join("net", "neoforged", "neoforge", a.LoaderVersion)
+	name, before := neoForgeModule(a.Version)
+	module := filepath.Join("net", "neoforged", name, before+a.LoaderVersion)
 	jarName := "server-" + a.Version + ".jar"
 	if a.Software == Forge {
 		module = filepath.Join("net", "minecraftforge", "forge", a.Version+"-"+a.LoaderVersion)

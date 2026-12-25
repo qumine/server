@@ -76,6 +76,7 @@ func TestInspect(t *testing.T) {
 		{"unmarked Bukkit settings", map[string]string{"world/level.dat": level, "bukkit.yml": ""}, 5023, "Paper"},
 		{"forge", map[string]string{"world/level.dat": level, "config/forge-common.toml": ""}, 5023, "Forge"},
 		{"neoforge", map[string]string{"world/level.dat": level, "config/neoforge-server.toml": ""}, 5023, "NeoForge"},
+		{"neoforge for 1.20.1 writes forge's files", map[string]string{"world/level.dat": level, ".qumine/software.json": `{"type":"NeoForge","version":"1.20.1"}`, "config/forge-common.toml": ""}, 5023, "NeoForge"},
 		// The agent's marker decides when the loader left no files of its
 		// own, as a Fabric 26.x server without remapped jars.
 		{"fabric marker", map[string]string{"world/level.dat": level, ".qumine/software.json": `{"type":"Fabric","version":"26.4","loaderVersion":"0.20.1"}`}, 5023, "Fabric"},

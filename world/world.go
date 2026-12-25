@@ -122,10 +122,14 @@ func fileContains(root *os.Root, name, substr string) bool {
 // agent's marker, then the jars in mods/. Paper stands for every server
 // with Bukkit's world layout.
 func detectSoftware(root *os.Root) runtimev1.SoftwareType {
+	marker := markerType(root)
 	if t := loaderFiles(root); t != "" {
+		// NeoForge for 1.20.1 writes Forge's files.
+		if t == runtimev1.SoftwareForge && marker == runtimev1.SoftwareNeoForge {
+			return marker
+		}
 		return t
 	}
-	marker := markerType(root)
 	if marker.ModLoader() {
 		return marker
 	}
@@ -149,7 +153,7 @@ func detectSoftware(root *os.Root) runtimev1.SoftwareType {
 
 // forgeOrNeoForge reports whether only the jars in mods/ show that a world
 // detected as Vanilla needs Forge or NeoForge. They cannot tell which:
-// NeoForge for 1.20.2 to 1.20.4 used Forge's mods.toml. Naming Forge in
+// NeoForge for 1.20.1 to 1.20.4 used Forge's mods.toml. Naming Forge in
 // Inspect would make the operator refuse NeoForge. The agent's marker wins,
 // so a stray mod does not lock out the server that ran here last.
 func forgeOrNeoForge(root *os.Root) bool {

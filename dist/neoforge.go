@@ -11,7 +11,17 @@ import (
 	runtimev1 "github.com/qumine/server/api/runtime/v1"
 )
 
-const neoForgeArtifact = "releases/net/neoforged/neoforge"
+const neoForgeGroup = "releases/net/neoforged"
+
+// neoForgeModule returns the artifact NeoForge publishes a game's versions
+// as, and what its Maven puts before each. NeoForge began for 1.20.1 as a
+// fork of Forge 47.1, under Forge's artifact name and version scheme.
+func neoForgeModule(game string) (artifact, before string) {
+	if game == "1.20.1" {
+		return "forge", game + "-"
+	}
+	return "neoforge", ""
+}
 
 type neoForgeVersions struct {
 	Versions []string `json:"versions"`
@@ -20,8 +30,11 @@ type neoForgeVersions struct {
 // neoForgePrefix maps a game version to the prefix of its NeoForge
 // versions: 1.A[.B] to "A.B." (B=0 when missing), and year versions
 // Y.M[.P] to "Y.M.P." (P=0 when missing), so 26.1 is "26.1.0.", which
-// 26.1.1's and 26.1.2's versions do not match.
+// 26.1.1's and 26.1.2's versions do not match. 1.20.1 has Forge's "47.1.".
 func neoForgePrefix(game string) (string, error) {
+	if game == "1.20.1" {
+		return "47.1.", nil
+	}
 	parts := strings.Split(game, ".")
 	for _, p := range parts {
 		if _, err := strconv.ParseUint(p, 10, 16); err != nil {
@@ -62,7 +75,8 @@ func (c *Client) resolveNeoForge(ctx context.Context, a *Artifact, pin string) e
 	if !runtimev1.ValidPin(v) {
 		return fmt.Errorf("invalid NeoForge version %q", v)
 	}
-	installer := fmt.Sprintf("%s/%s/%s/neoforge-%s-installer.jar", maven, neoForgeArtifact, v, v)
+	name, before := neoForgeModule(a.Version)
+	installer := fmt.Sprintf("%s/%s/%s/%s/%s-%s-installer.jar", maven, neoForgeGroup, name, before+v, name, before+v)
 	alg, digest, err := c.sidecar(ctx, installer)
 	if err != nil {
 		return fmt.Errorf("NeoForge %s installer: %w", v, err)
@@ -75,13 +89,15 @@ func (c *Client) resolveNeoForge(ctx context.Context, a *Artifact, pin string) e
 // newestNeoForge returns the newest version with the prefix that is not a
 // pre-release.
 func (c *Client) newestNeoForge(ctx context.Context, maven, game, prefix string) (string, error) {
+	name, before := neoForgeModule(game)
 	var list neoForgeVersions
-	if _, err := c.getJSON(ctx, fmt.Sprintf("%s/api/maven/versions/%s", maven, neoForgeArtifact), &list); err != nil {
+	if _, err := c.getJSON(ctx, fmt.Sprintf("%s/api/maven/versions/%s/%s", maven, neoForgeGroup, name), &list); err != nil {
 		return "", err
 	}
 	var newest, newestPre string
 	for _, v := range list.Versions {
-		if !strings.HasPrefix(v, prefix) {
+		v, ok := strings.CutPrefix(v, before)
+		if !ok || !strings.HasPrefix(v, prefix) {
 			continue
 		}
 		best := &newest
