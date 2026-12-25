@@ -41,6 +41,7 @@ type Options struct {
 	UserAgent           string
 	GameAddr            string // where the readiness ping goes
 	gameDir             string // the child process working directory
+	maxHeap             int64  // the GC log follower's estimate
 	releases            dist.Releases
 	observe             func(dist.Progress)
 	Output              io.Writer
@@ -151,7 +152,7 @@ func run(ctx context.Context, opts Options) (int, error) {
 	defer d.Close()
 	d.Freeze()
 	am := &access.Manager{Dir: d, Resolver: opts.Resolver, Log: log, Pumpkin: ri.Type == runtimev1.SoftwarePumpkin}
-	st := &state{dataDir: paths.Data, preparing: true, bedrock: ri.Type == runtimev1.SoftwareBedrock}
+	st := &state{dataDir: paths.Data, preparing: true, bedrock: ri.Type == runtimev1.SoftwareBedrock, usage: usageCache{log: log}}
 	if ri.Type != runtimev1.SoftwareBedrock {
 		st.access = am
 	} else if len(acc.Operators) > 0 || acc.Allowlist != nil && (acc.Allowlist.Enabled || len(acc.Allowlist.Players) > 0) {
@@ -213,6 +214,8 @@ func run(ctx context.Context, opts Options) (int, error) {
 		measurements = attachProbe(&spec, ri.Type == runtimev1.SoftwareFolia, st.voice != nil)
 		if measurements != nil {
 			defer spec.Telemetry.Close()
+		} else if st.voice != nil {
+			log.Warn("shared voice unavailable: the measurement probe is missing or failed to attach")
 		}
 	}
 	sw := cfg.Server.Software
@@ -294,6 +297,7 @@ func loadServer(opts *Options) (*runtimev1.Config, *config.RuntimeInfo, error) {
 	}
 	opts.releases = releases
 	opts.gameDir = opts.Paths.Data
+	opts.maxHeap = jvm.MaxHeap(jvmInput(cfg, ri))
 	port := runtimev1.GamePort
 	if ri.Type == runtimev1.SoftwareBedrock {
 		port = runtimev1.BedrockPort
@@ -356,15 +360,19 @@ func launchSpec(opts Options, cfg *runtimev1.Config, ri *config.RuntimeInfo) con
 	default:
 		spec.Path = cmp.Or(opts.Java, jvm.Java())
 		var refused []string
-		spec.Args, refused = jvm.Args(jvm.Input{
-			JVM: cfg.Server.JVM, TimeZone: cfg.Server.TimeZone, Runtime: ri,
-			MemoryLimit: cgroup.MemoryLimit(cgroupRoot), ProcessorLimit: cgroup.ProcessorLimit(cgroupRoot),
-		})
+		spec.Args, refused = jvm.Args(jvmInput(cfg, ri))
 		if len(refused) > 0 {
 			opts.Log.Warn("ignoring system properties the runtime manages", "properties", refused)
 		}
 	}
 	return spec
+}
+
+func jvmInput(cfg *runtimev1.Config, ri *config.RuntimeInfo) jvm.Input {
+	return jvm.Input{
+		JVM: cfg.Server.JVM, TimeZone: cfg.Server.TimeZone, Runtime: ri,
+		MemoryLimit: cgroup.MemoryLimit(cgroupRoot), ProcessorLimit: cgroup.ProcessorLimit(cgroupRoot),
+	}
 }
 
 func serverEnv(cfg *runtimev1.Config) []string {

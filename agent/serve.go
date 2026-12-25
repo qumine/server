@@ -40,7 +40,7 @@ func startAPI(ctx context.Context, opts Options, d *datadir.Dir, st *state, con 
 	var res *sampler
 	if con != nil {
 		// Before the JVM starts, for the GC log follower.
-		res = newSampler(st, opts.Log)
+		res = newSampler(st, opts.maxHeap, opts.Log)
 		st.mu.Lock()
 		st.resources = res
 		st.mu.Unlock()
@@ -89,7 +89,7 @@ func Serve(ctx context.Context, opts Options) int {
 		return 1
 	}
 	defer d.Close()
-	st := &state{dataDir: opts.Paths.Data}
+	st := &state{dataDir: opts.Paths.Data, usage: usageCache{log: opts.Log}}
 	done, err := startAPI(ctx, opts, d, st, nil, nil, nil)
 	if err != nil {
 		opts.Log.Error("serving", "err", err)

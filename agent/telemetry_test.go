@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"slices"
 	"testing"
 	"time"
 )
@@ -31,6 +32,12 @@ func TestNativeMeasurements(t *testing.T) {
 	m.baseline = m.requested.Add(-5 * time.Second)
 	if !m.observe("[2026-12-19 02:39:44:829 INFO] Gametime is 458") || s.ticks == nil || s.ticks.MSPT != nil || s.ticks.TPS < 19.5 || s.ticks.TPS > 20.1 {
 		t.Fatalf("Bedrock: %+v", s.ticks)
+	}
+	for _, name := range []string{"Sam", "Kim", "Jo", "Alex", "Robin", "Max"} {
+		m.observe("[2026-12-19 02:39:45:829 INFO] Player connected: " + name + ", xuid: 1")
+	}
+	if want := []string{"Alex", "Jo", "Kim", "Max", "Robin", "Sam"}; !slices.Equal(s.roster.Names, want) {
+		t.Fatalf("roster %v, want a stable order %v", s.roster.Names, want)
 	}
 	m.requested = time.Now()
 	s.bedrock = false

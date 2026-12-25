@@ -419,6 +419,41 @@ func TestSyncStaysInsideTheVolume(t *testing.T) {
 	}
 }
 
+// A link inside the volume can point the cache at the world. Pruning must
+// not follow it, and the server must still start.
+func TestSyncNeverPrunesThroughALink(t *testing.T) {
+	jar := []byte("plugin")
+	r := newRepo(t, map[string][]byte{"a.jar": jar})
+	addon := r.addon(runtimev1.AddonPlugin, "A", "a.jar", sha256sum(jar))
+	for link, target := range map[string]string{
+		"cache": "world", "cache/qumine": "../world", "cache/qumine/addons": "../../world",
+	} {
+		t.Run(link, func(t *testing.T) {
+			s, dir := newSyncer(t, r)
+			kept := []string{"world/level.dat", "world/region/r.0.0.mca", "world/addons/a", "world/qumine/addons/a"}
+			for _, name := range kept {
+				write(t, filepath.Join(dir, name), "world")
+			}
+			if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, link)), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(target, filepath.Join(dir, link)); err != nil {
+				t.Fatal(err)
+			}
+			for _, list := range [][]runtimev1.Addon{nil, {addon}, nil} {
+				if err := s.Sync(t.Context(), list); err != nil {
+					t.Fatal(err)
+				}
+				for _, name := range kept {
+					if read(t, filepath.Join(dir, name)) != "world" {
+						t.Errorf("%d addons: %s is gone", len(list), name)
+					}
+				}
+			}
+		})
+	}
+}
+
 func TestSyncChecksumMismatchAndDownloadErrors(t *testing.T) {
 	r := newRepo(t, map[string][]byte{"a.jar": []byte("tampered")})
 	s, dir := newSyncer(t, r)

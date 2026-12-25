@@ -6,12 +6,54 @@ Changes are grouped by release, newest first. Upgrade notes call out steps for e
 
 Existing worlds need no migration. Upgrade to manage players and settings on Pumpkin. **Apply this release's catalog before you upgrade QuMine Operator**: older native images refuse to start with the PROXY header or access lists that Operator then sends to Pumpkin.
 
+Three starts that used to go ahead can now stop with an error:
+
+- A managed YAML setting that would drop a second document, or change other keys through an anchor, now fails before the file is written. See [managed configuration](docs/runtime.md#managed-configuration).
+- An imported world with only Forge or NeoForge mods and no agent marker opens only with one of those loaders.
+- `qumine-agent` refuses unexpected arguments instead of ignoring the flags after them.
+
+### Pumpkin
+
 - Pumpkin takes [operators and the allowlist](docs/runtime.md#pumpkin) like Java servers do, live and at start. An allowlist you turned on in `pumpkin.toml` stays on until you set one. Once you set operators or an allowlist, the agent also reports the players, operators and switch that were already there.
 - `properties` set [any setting of `pumpkin.toml`](docs/runtime.md#pumpkin) by its dotted key, such as `networking.java.view_distance`. Ports, sign-in, proxies and logging stay with the agent.
 - The difficulty now takes effect on Pumpkin. Pumpkin ignores its own `default_difficulty`, so worlds stayed on Normal. The agent sets it once the server runs, at every start.
 - With QuMine Operator, Bedrock players can join Pumpkin through its own listener, without Geyser. Their names start with a dot. The standalone chart has no setting for it.
 - Pumpkin from 26.4 sees players' real addresses behind QuMine Gateway, so an IP ban on a Java player no longer blocks the gateway. Bedrock players still arrive with the gateway's address.
 - Pumpkin no longer tells operators about updates only the image can bring.
+
+### Worlds and backups
+
+- A linked addon cache folder can no longer cause the world to be deleted at startup.
+- Live backups survive a plugin deleting a folder or link meanwhile, and retry an upload whose connection closes early.
+- Backups leave out and log symbolic links that would make the archive impossible to restore. They also skip unfinished uploads.
+- A killed backup no longer leaves its temporary part file on the volume. Files left by older releases are removed.
+- A live backup without a backup origin says so instead of reporting another running backup.
+- A Bedrock archive that holds only `worlds/` restores as a Bedrock world.
+
+### Players and configuration
+
+- An operator opped in game keeps op after an earlier live removal.
+- Managed HOCON and YAML settings keep other keys and comments, and take effect when a key is repeated.
+- Bedrock properties, MOTD, difficulty and game mode return to the game's default when removed from the configuration. An interrupted first start no longer leaves an incomplete `config` directory.
+- The access report works with allowlists of more than about 5,000 players.
+- Configuration errors on Pumpkin and Bedrock name the file.
+
+### Addons, packs and downloads
+
+- Game, metadata and Bedrock pack downloads are tried up to three times. A full disk is reported at once.
+- The download mirror finishes a download when the server that asked first disconnects.
+- Reinstalling a modpack keeps the saved original of a replaced file. Temporary files from an interrupted install are removed.
+- Installed content and file uploads are flushed to disk, so a power loss cannot leave them empty.
+- A corrupt modpack override, a wrong server ZIP checksum and a repeated Bedrock archive give usable errors.
+- The file API saves names up to 255 bytes. Longer names return 400.
+
+### Status, chart and catalog
+
+- `helm upgrade --reuse-values` works from 0.1.0 and 0.2.0. Upgrade checks render on Helm 3.8 and 3.9.
+- Heap readings ignore G1 pauses that free nothing. Java 11 with a memory limit reports an estimated maximum heap.
+- Disk usage is reported beside a folder the agent cannot read. The Bedrock player list keeps its order.
+- The voice relay recovers after running out of file descriptors. The log says when its probe is missing.
+- `catalog preview` reports a dropped download as `unverified` and accepts an unchanged server on withdrawn software. `catalog build` refuses a `--name` that differs from the existing file.
 
 ## 0.5.0 · 2026-12-24
 

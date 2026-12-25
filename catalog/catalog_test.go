@@ -1,6 +1,8 @@
 package catalog
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -72,6 +74,28 @@ func TestUpsert(t *testing.T) {
 				t.Errorf("upsert = %v, images %+v; want %+v", err, cat.Spec.Images, want)
 			}
 		})
+	}
+}
+
+// kubectl apply updates the catalog a file names, so a rebuild must not
+// quietly write another one than --name asked for.
+func TestCatalogName(t *testing.T) {
+	staging := filepath.Join(t.TempDir(), "catalog.yaml")
+	if err := os.WriteFile(staging, []byte("metadata: {name: staging}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	missing := filepath.Join(t.TempDir(), "catalog.yaml")
+	for _, tc := range []struct{ file, name, want string }{ // want "": refused
+		{staging, "", "staging"},
+		{staging, "staging", "staging"},
+		{staging, "default", ""},
+		{missing, "", "default"},
+		{missing, "staging", "staging"},
+	} {
+		cat, err := loadCatalog(tc.file, tc.name)
+		if (err == nil) != (tc.want != "") || err == nil && cat.Metadata.Name != tc.want {
+			t.Errorf("--name %q with %s: %+v, %v; want %q", tc.name, tc.file, cat, err, tc.want)
+		}
 	}
 }
 

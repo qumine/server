@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log/slog"
 	"os"
+	"path"
 	"strings"
 	"syscall"
 
@@ -16,8 +18,8 @@ import (
 	"github.com/qumine/server/datadir"
 )
 
-// Caches the runtime recreates, scratch space and lock files are not
-// backed up.
+// Caches the runtime recreates, scratch space, lock files and unfinished
+// uploads are not backed up.
 var excludedTop = map[string]bool{
 	"logs":          true,
 	"cache":         true,
@@ -52,7 +54,7 @@ func excluded(name string, isDir bool) bool {
 			return true
 		}
 	}
-	return !isDir && strings.HasSuffix(name, ".lock")
+	return !isDir && (strings.HasSuffix(name, ".lock") || datadir.IsUploadTemp(path.Base(name)))
 }
 
 type backupWriter struct {
@@ -67,9 +69,15 @@ func (w *backupWriter) WriteHeader(h *tar.Header) error {
 	return w.Writer.WriteHeader(h)
 }
 
-// Create writes dir to w as a tar.zst stream. Symbolic links are stored,
-// never followed; sockets, devices and FIFOs are skipped.
+// Create is CreateLogged without a log.
 func Create(ctx context.Context, dir string, w io.Writer) error {
+	return CreateLogged(ctx, dir, w, slog.New(slog.DiscardHandler))
+}
+
+// CreateLogged writes dir to w as a tar.zst stream. Symbolic links are
+// stored, never followed, and log names those left out because Extract would
+// refuse the whole archive. Sockets, devices and FIFOs are skipped.
+func CreateLogged(ctx context.Context, dir string, w io.Writer, log *slog.Logger) error {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return err
@@ -83,16 +91,17 @@ func Create(ctx context.Context, dir string, w io.Writer) error {
 	}
 	tw := &backupWriter{Writer: tar.NewWriter(zw)}
 	buf := make([]byte, 32<<10)
+	var links []*tar.Header
 
 	err = fs.WalkDir(root.FS(), ".", func(name string, d fs.DirEntry, err error) error {
-		if err != nil {
+		if name == "." {
 			return err
+		}
+		if err != nil {
+			return unlessGone(err)
 		}
 		if cerr := ctx.Err(); cerr != nil {
 			return cerr
-		}
-		if name == "." {
-			return nil
 		}
 		if excluded(name, d.IsDir()) {
 			if d.IsDir() {
@@ -104,21 +113,22 @@ func Create(ctx context.Context, dir string, w io.Writer) error {
 		case t.IsDir():
 			fi, err := d.Info()
 			if err != nil {
-				return err
+				return unlessGone(err)
 			}
 			return tw.WriteHeader(&tar.Header{Typeflag: tar.TypeDir, Name: name + "/", Mode: int64(fi.Mode().Perm()),
 				ModTime: fi.ModTime(), Format: tar.FormatPAX})
 		case t&fs.ModeSymlink != 0:
 			target, err := root.Readlink(name)
 			if err != nil {
-				return err
+				return unlessGone(err)
 			}
 			fi, err := d.Info()
 			if err != nil {
-				return err
+				return unlessGone(err)
 			}
-			return tw.WriteHeader(&tar.Header{Typeflag: tar.TypeSymlink, Name: name, Linkname: target, Mode: 0o777,
+			links = append(links, &tar.Header{Typeflag: tar.TypeSymlink, Name: name, Linkname: target, Mode: 0o777,
 				ModTime: fi.ModTime(), Format: tar.FormatPAX})
+			return nil
 		case t.IsRegular():
 			if err := addFile(ctx, root, tw, name, buf); err != nil {
 				return fmt.Errorf("archiving %s: %w", name, err)
@@ -128,6 +138,9 @@ func Create(ctx context.Context, dir string, w io.Writer) error {
 			return nil // sockets, devices, FIFOs
 		}
 	})
+	if err == nil {
+		err = addLinks(tw, links, log)
+	}
 	if err != nil {
 		zw.Close()
 		return err
@@ -139,16 +152,41 @@ func Create(ctx context.Context, dir string, w io.Writer) error {
 	return zw.Close()
 }
 
+// addLinks writes the links a restore accepts. They come last, because that
+// depends on every other link in the archive.
+func addLinks(tw *backupWriter, links []*tar.Header, log *slog.Logger) error {
+	names := make(map[string]bool, len(links))
+	for _, h := range links {
+		names[h.Name] = true
+	}
+	for _, h := range links {
+		if err := checkSymlink(h.Name, h.Linkname, names); err != nil {
+			log.Warn("left a symbolic link out of the backup, since a restore would refuse the archive with it", "path", h.Name, "err", err)
+			continue
+		}
+		if err := tw.WriteHeader(h); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// unlessGone drops the error of reading an entry that a running server
+// removed after it was listed.
+func unlessGone(err error) error {
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	return err
+}
+
 // addFile opens the file non-blocking and checks it is still regular, so a
 // file swapped for a FIFO cannot hang the backup. A file that shrinks while
 // it is read is padded with zeros; one that grows is cut.
 func addFile(ctx context.Context, root *os.Root, tw *backupWriter, name string, buf []byte) error {
 	f, err := root.OpenFile(name, os.O_RDONLY|syscall.O_NONBLOCK|syscall.O_NOFOLLOW, 0)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil // removed meanwhile
-	}
 	if err != nil {
-		return err
+		return unlessGone(err)
 	}
 	defer f.Close()
 	fi, err := f.Stat()

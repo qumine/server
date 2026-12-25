@@ -9,6 +9,8 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -334,6 +336,12 @@ func TestLayouts(t *testing.T) {
 		{"strip folder with a world inside", []member{
 			{name: "export/world/level.dat", body: "x"}, {name: "export/world_nether/DIM-1/r", body: "x"},
 		}, "world/,world/level.dat,world_nether/,world_nether/DIM-1/,world_nether/DIM-1/r"},
+		{"Bedrock worlds folder stays", []member{
+			{name: "worlds/world/level.dat", body: "x"}, {name: "worlds/world/db/CURRENT", body: "x"},
+		}, "worlds/,worlds/world/,worlds/world/db/,worlds/world/db/CURRENT,worlds/world/level.dat"},
+		{"strip a folder of Java worlds named worlds", []member{
+			{name: "worlds/world/level.dat", body: "x"}, {name: "worlds/world_nether/DIM-1/r", body: "x"},
+		}, "world/,world/level.dat,world_nether/,world_nether/DIM-1/,world_nether/DIM-1/r"},
 		{"world folder becomes world", []member{
 			{name: "Singleplayer World/level.dat", body: "x"}, {name: "Singleplayer World/region/r.0.0.mca", body: "x"},
 		}, "world/,world/level.dat,world/region/,world/region/r.0.0.mca"},
@@ -370,21 +378,23 @@ func TestLayouts(t *testing.T) {
 func TestCreateRoundTrip(t *testing.T) {
 	src := t.TempDir()
 	files := map[string]string{
-		"server.properties":         "level-name=world\n",
-		"world/level.dat":           "nbt",
-		"world/session.lock":        "lock",
-		"world/region/r.0.0.mca":    strings.Repeat("r", 100000),
-		"logs/latest.log":           "log",
-		"cache/qumine/addons/x":     "cached",
-		"libraries/a.jar":           "lib",
-		"versions/v.jar":            "ver",
-		"crash-reports/c.txt":       "crash",
-		"lost+found/x":              "fsck",
-		".qumine/addons.json":       "{}",
-		".qumine/tmp/download":      "partial",
-		"plugins/Plugin/config.yml": "a: 1",
-		"plugins/.paper-remapped/x": "remapped",
-		"plugins/logs/kept.txt":     "nested logs dirs are kept",
+		"server.properties":                  "level-name=world\n",
+		"world/level.dat":                    "nbt",
+		"world/session.lock":                 "lock",
+		"world/.big.zip.upload-0123456789ab": "half an upload",
+		"world/.big.zip.upload-notes":        "a user's file",
+		"world/region/r.0.0.mca":             strings.Repeat("r", 100000),
+		"logs/latest.log":                    "log",
+		"cache/qumine/addons/x":              "cached",
+		"libraries/a.jar":                    "lib",
+		"versions/v.jar":                     "ver",
+		"crash-reports/c.txt":                "crash",
+		"lost+found/x":                       "fsck",
+		".qumine/addons.json":                "{}",
+		".qumine/tmp/download":               "partial",
+		"plugins/Plugin/config.yml":          "a: 1",
+		"plugins/.paper-remapped/x":          "remapped",
+		"plugins/logs/kept.txt":              "nested logs dirs are kept",
 		// The mod loaders' caches; their own folders stay for detection.
 		".fabric/remappedJars/minecraft-1.21.1-0.20.1/server-intermediary.jar": "remapped",
 		".fabric/processedMods/mixinextras-0.5.5.jar":                          "jar-in-jar",
@@ -409,13 +419,23 @@ func TestCreateRoundTrip(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(src, "emptydir"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink("level.dat", filepath.Join(src, "world/link.dat")); err != nil {
-		t.Fatal(err)
+	refused := map[string]string{"shared.jar": "/plugins/shared.jar", "world/outside": "../../x", "plugins/chain": "../up/.."}
+	links := map[string]string{"world/link.dat": "level.dat", "up": "."}
+	maps.Copy(links, refused)
+	for name, target := range links {
+		if err := os.Symlink(target, filepath.Join(src, name)); err != nil {
+			t.Fatal(err)
+		}
 	}
 
-	var buf bytes.Buffer
-	if err := Create(t.Context(), src, &buf); err != nil {
+	var buf, log bytes.Buffer
+	if err := CreateLogged(t.Context(), src, &buf, slog.New(slog.NewTextHandler(&log, nil))); err != nil {
 		t.Fatal(err)
+	}
+	for name := range refused {
+		if !strings.Contains(log.String(), "path="+name+" ") {
+			t.Errorf("no log of the skipped link %s: %s", name, &log)
+		}
 	}
 	dst, res, err := extract(t, buf.Bytes(), 1<<30)
 	if err != nil {
@@ -426,12 +446,40 @@ func TestCreateRoundTrip(t *testing.T) {
 	}
 	got := strings.Join(listTree(t, dst), ",")
 	want := ".cache/,.cache/kept.txt,.cache/quilt_loader/,.cache/quilt_loader/kept.txt,.fabric/,.fabric/kept.txt,.qumine/,.qumine/addons.json,.qumine/software.json,emptydir/,mods/,mods/sodium.jar,plugins/,plugins/Plugin/,plugins/Plugin/config.yml,plugins/logs/,plugins/logs/kept.txt," +
-		"server.properties,world/,world/level.dat,world/link.dat -> level.dat,world/region/,world/region/r.0.0.mca"
+		"server.properties,up -> .,world/,world/.big.zip.upload-notes,world/level.dat,world/link.dat -> level.dat,world/region/,world/region/r.0.0.mca"
 	if got != want {
 		t.Errorf("tree = %s\nwant   %s", got, want)
 	}
 	if b, _ := os.ReadFile(filepath.Join(dst, "world/region/r.0.0.mca")); len(b) != 100000 {
 		t.Errorf("region size %d", len(b))
+	}
+}
+
+// Plugins keep creating and removing their own files during a live backup.
+func TestCreateSkipsWhatVanished(t *testing.T) {
+	src := t.TempDir()
+	if err := os.WriteFile(filepath.Join(src, "kept"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	dir, link := filepath.Join(src, "dir"), filepath.Join(src, "link")
+	stop, done := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(done)
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+				_, _ = os.Mkdir(dir, 0o755), os.Symlink("kept", link)
+				_, _ = os.Remove(dir), os.Remove(link)
+			}
+		}
+	}()
+	defer func() { close(stop); <-done }()
+	for range 500 {
+		if err := Create(t.Context(), src, io.Discard); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 

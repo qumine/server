@@ -1,10 +1,17 @@
-{{- range $key, $value := dict "liveBackupTimeoutSeconds" .Values.liveBackupTimeoutSeconds "startupProbe.periodSeconds" .Values.startupProbe.periodSeconds "startupProbe.failureThreshold" .Values.startupProbe.failureThreshold "terminationGracePeriodSeconds" .Values.terminationGracePeriodSeconds }}
+{{- /* helm upgrade --reuse-values from v0.1.0 or v0.2.0 lacks these keys. Keep
+     the defaults in sync with values.yaml. */}}
+{{- $values := .Values.AsMap }}
+{{- $liveBackup := dig "liveBackupTimeoutSeconds" 1800 $values }}
+{{- $probePeriod := dig "startupProbe" "periodSeconds" 5 $values }}
+{{- $probeFailures := dig "startupProbe" "failureThreshold" 120 $values }}
+{{- $grace := dig "terminationGracePeriodSeconds" 120 $values }}
+{{- $timeout := dig "unresponsiveTimeoutSeconds" 0 $values }}
+{{- range $key, $value := dict "liveBackupTimeoutSeconds" $liveBackup "startupProbe.periodSeconds" $probePeriod "startupProbe.failureThreshold" $probeFailures "terminationGracePeriodSeconds" $grace }}
 {{- $min := ternary 120 1 (eq $key "terminationGracePeriodSeconds") }}
 {{- if or (not (regexMatch "^[1-9][0-9]{0,9}$" (toString $value))) (lt (int $value) $min) (gt (int $value) 2147483647) }}
 {{- fail (printf "%s must be an integer from %d to 2147483647" $key $min) }}
 {{- end }}
 {{- end }}
-{{- $timeout := .Values.unresponsiveTimeoutSeconds }}
 {{- if or (not (regexMatch "^(0|[1-9][0-9]{0,9})$" (toString $timeout))) (gt (int $timeout) 2147483647) }}
 {{- fail "unresponsiveTimeoutSeconds must be an integer from 0 to 2147483647" }}
 {{- end }}
@@ -53,7 +60,7 @@ spec:
       nodeSelector:
         kubernetes.io/arch: amd64
       {{- end }}
-      terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
+      terminationGracePeriodSeconds: {{ $grace }}
       securityContext:
         runAsNonRoot: true
         runAsUser: 10001
@@ -65,7 +72,7 @@ spec:
       - name: server
         image: {{ include "qumine-server.image" . | quote }}
         imagePullPolicy: {{ .Values.image.pullPolicy }}
-        args: ["run", "--metrics-bind-address={{ if $metrics }}:{{ end }}{{ $metrics }}"{{ if ne (int .Values.liveBackupTimeoutSeconds) 1800 }}, "--live-backup-timeout={{ .Values.liveBackupTimeoutSeconds }}s"{{ end }}{{ if gt (int $timeout) 0 }}, "--unresponsive-timeout={{ $timeout }}s"{{ end }}]
+        args: ["run", "--metrics-bind-address={{ if $metrics }}:{{ end }}{{ $metrics }}"{{ if ne (int $liveBackup) 1800 }}, "--live-backup-timeout={{ $liveBackup }}s"{{ end }}{{ if gt (int $timeout) 0 }}, "--unresponsive-timeout={{ $timeout }}s"{{ end }}]
         env:
         - name: QUMINE_LOG_FORMAT
           value: {{ .Values.logging.format | quote }}
@@ -104,8 +111,8 @@ spec:
         {{- end }}
         startupProbe:
           httpGet: {path: /readyz, port: agent}
-          periodSeconds: {{ .Values.startupProbe.periodSeconds }}
-          failureThreshold: {{ .Values.startupProbe.failureThreshold }}
+          periodSeconds: {{ $probePeriod }}
+          failureThreshold: {{ $probeFailures }}
         readinessProbe:
           httpGet: {path: /readyz, port: agent}
         livenessProbe:

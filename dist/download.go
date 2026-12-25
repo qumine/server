@@ -84,9 +84,9 @@ func (c *Client) Download(ctx context.Context, a *Artifact, dir string, out io.W
 	return os.WriteFile(filepath.Join(dir, artifactFile), data, 0o644)
 }
 
-// fetchVerified downloads url to dst, at most limit bytes, and keeps it
-// only if its digest matches.
-func (c *Client) fetchVerified(ctx context.Context, url, algorithm, digest, dst string, limit int64) (err error) {
+// fetchVerified puts url's content into dst, at most limit bytes, and keeps
+// it only if its digest matches.
+func (c *Client) fetchVerified(ctx context.Context, url, algorithm, digest, dst string, limit int64) error {
 	source := "direct"
 	if c.DownloadProxy != "" {
 		source = "mirror"
@@ -102,11 +102,15 @@ func (c *Client) fetchVerified(ctx context.Context, url, algorithm, digest, dst 
 		}
 	}
 	c.report(Progress{Phase: "Downloading", Source: source, Artifact: id})
-	defer func() {
-		if err != nil {
-			err = fmt.Errorf("%s download of %s: %w", source, id, err)
-		}
-	}()
+	err := c.retry(ctx, func(ctx context.Context) error { return c.download(ctx, url, algorithm, digest, dst, limit) })
+	if err != nil {
+		return fmt.Errorf("%s download of %s: %w", source, id, err)
+	}
+	return nil
+}
+
+// download makes one attempt of fetchVerified. A failed one leaves no file.
+func (c *Client) download(ctx context.Context, url, algorithm, digest, dst string, limit int64) error {
 	if !strings.HasPrefix(url, "https://") {
 		return fmt.Errorf("refusing non-https download %s", url)
 	}

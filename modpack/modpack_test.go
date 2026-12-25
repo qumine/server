@@ -506,6 +506,27 @@ func TestSyncReplacesUnownedOverrideTargets(t *testing.T) {
 	if got := read(t, filepath.Join(dir, saved)); got != "written by the mod" {
 		t.Errorf("copy = %q", got)
 	}
+	// Installing the same pack again saves other content beside the first
+	// copy, and content it already saved only once.
+	numbered := strings.Replace(saved, "/config/", "-2/config/", 1)
+	for range 2 {
+		write(t, filepath.Join(dir, "config/gen.toml"), "regenerated")
+		if err := s.Sync(t.Context(), spec, fabric, nil); err != nil {
+			t.Fatal(err)
+		}
+		if st := loadState(t, dir); len(st.Replaced) != 1 || st.Replaced[0].SavedAs != numbered {
+			t.Errorf("replaced again = %+v", st.Replaced)
+		}
+		if err := s.Sync(t.Context(), nil, fabric, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if first, second := read(t, filepath.Join(dir, saved)), read(t, filepath.Join(dir, numbered)); first != "written by the mod" || second != "regenerated" {
+		t.Errorf("copies = %q, %q", first, second)
+	}
+	if copies, _ := os.ReadDir(filepath.Join(dir, replacedDir)); len(copies) != 2 {
+		t.Errorf("copies = %v", copies)
+	}
 }
 
 func TestSyncConflicts(t *testing.T) {
@@ -664,6 +685,32 @@ func TestSyncByteCaps(t *testing.T) {
 		if got := read(t, filepath.Join(dir, "config/a.toml")); got != "<missing>" {
 			t.Errorf("a = %q", got)
 		}
+	})
+	t.Run("corrupt override", func(t *testing.T) {
+		s, dir := newSyncer(t, r)
+		b := r.zip(t, packDef{entries: map[string]string{"overrides/config/a.toml": "config"}})
+		zr, err := zip.NewReader(bytes.NewReader(b), int64(len(b)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		at, err := zr.File[1].DataOffset()
+		if err != nil {
+			t.Fatal(err)
+		}
+		b[at] = 0xff // no such deflate block type
+		spec := &runtimev1.Modpack{URL: r.put("corrupt.mrpack", b), Checksum: "sha512:" + sha512hex(b)}
+		if me := wantReason(t, s.Sync(t.Context(), spec, fabric, nil), agentv1.ReasonModpackInvalid); me.Path != "config/a.toml" {
+			t.Errorf("path = %q", me.Path)
+		}
+		// A check compares the override with an existing file.
+		write(t, filepath.Join(dir, "config/a.toml"), "mine")
+		plan, err := s.Check(t.Context(), spec, fabric, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer plan.Close()
+		_, err = s.Preview(t.Context(), plan, nil)
+		_ = wantReason(t, err, agentv1.ReasonModpackInvalid)
 	})
 	t.Run("not enough space", func(t *testing.T) {
 		s, dir := newSyncer(t, r)
@@ -838,6 +885,82 @@ func TestSyncResumesAfterAnInterruption(t *testing.T) {
 		if got := read(t, filepath.Join(dir, p)); got != want {
 			t.Errorf("back to v1: %s = %q", p, got)
 		}
+	}
+}
+
+// A killed install leaves its staged files behind. The next start removes
+// them, also when that pack is no longer wanted.
+func TestSyncRemovesLeftovers(t *testing.T) {
+	r := newRepo(t)
+	ctx := t.Context()
+	leftovers := func(dir string) (found []string) {
+		t.Helper()
+		if err := filepath.WalkDir(dir, func(p string, _ fs.DirEntry, err error) error {
+			if strings.HasPrefix(filepath.Base(p), tempPrefix) {
+				found = append(found, strings.TrimPrefix(p, dir+"/"))
+			}
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return found
+	}
+	s, dir := newSyncer(t, r)
+	write(t, filepath.Join(dir, "config/.modpack-notes"), "the user's")
+	old := r.build(t, packDef{files: []pf{file("mods/old.jar", "old")}})
+	if err := s.Sync(ctx, old, fabric, nil); err != nil {
+		t.Fatal(err)
+	}
+	spec := r.build(t, packDef{
+		files:   []pf{file("mods/a.jar", "a")},
+		entries: map[string]string{"overrides/config/a.toml": "a", "overrides/kubejs/x/b.js": "b"},
+	})
+	// The overrides are staged once a mod downloads. A copy of the volume
+	// from then is what a kill leaves.
+	var killed []string
+	r.onRequest = func(p string) {
+		if p == "/f/"+sha512hex([]byte("a")) {
+			for range 3 {
+				image := t.TempDir()
+				if err := os.CopyFS(image, os.DirFS(dir)); err != nil {
+					t.Error(err)
+				}
+				killed = append(killed, image)
+			}
+		}
+	}
+	if err := s.Sync(ctx, spec, fabric, nil); err != nil {
+		t.Fatal(err)
+	}
+	r.onRequest = nil
+	for i, next := range []*runtimev1.Modpack{spec, old, nil} {
+		image := killed[i]
+		if got := leftovers(image); len(got) != 3 {
+			t.Fatalf("staged = %q", got)
+		}
+		d, err := datadir.Open(image)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer d.Close()
+		s := &Syncer{Dir: d, Downloader: s.Downloader}
+		if err := s.Sync(ctx, next, fabric, nil); err != nil {
+			t.Fatal(err)
+		}
+		if got := leftovers(image); !slices.Equal(got, []string{"config/.modpack-notes"}) {
+			t.Errorf("start %d leaves %q", i, got)
+		}
+		if st := loadState(t, image); len(st.Staging) != 0 {
+			t.Errorf("start %d still records %q", i, st.Staging)
+		}
+	}
+	// Earlier versions did not record where they staged.
+	write(t, filepath.Join(dir, "config/.modpack-ABCDEFGHIJKLMNOPQRSTUVWXYZ"), "staged")
+	if err := s.Sync(ctx, spec, fabric, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := leftovers(dir); !slices.Equal(got, []string{"config/.modpack-notes"}) {
+		t.Errorf("a cached start leaves %q", got)
 	}
 }
 

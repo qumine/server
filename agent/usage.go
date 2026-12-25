@@ -1,9 +1,11 @@
 package agent
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"io/fs"
+	"log/slog"
 	"os"
 	"sync"
 	"syscall"
@@ -11,6 +13,7 @@ import (
 )
 
 type usageCache struct {
+	log     *slog.Logger
 	mu      sync.Mutex
 	bytes   int64
 	valid   bool
@@ -19,6 +22,7 @@ type usageCache struct {
 	stopped bool
 	cancel  context.CancelFunc // ends the running scan
 	scans   sync.WaitGroup
+	skipped bool // an unreadable directory was logged
 }
 
 const usageTTL = 5 * time.Minute
@@ -33,9 +37,13 @@ func (u *usageCache) sample(dir string, wait bool) (int64, bool) {
 		u.cancel = cancel
 		u.scans.Go(func() {
 			defer cancel()
-			n, err := diskUsage(ctx, dir)
+			n, skipped, err := diskUsage(ctx, dir)
 			u.mu.Lock()
 			defer u.mu.Unlock()
+			if skipped != nil && !u.skipped {
+				u.skipped = true
+				u.log.Warn("disk usage leaves out what the agent cannot read", "err", skipped)
+			}
 			if err == nil && !u.stopped {
 				u.bytes, u.valid = n, true
 				u.next = time.Now().Add(usageTTL)
@@ -70,11 +78,13 @@ func (u *usageCache) stop() {
 	u.scans.Wait()
 }
 
-// diskUsage counts allocated blocks, like du, without following links.
-func diskUsage(ctx context.Context, dir string) (int64, error) {
+// diskUsage counts allocated blocks, like du, without following links. It
+// leaves out what it has no permission to read, such as root's lost+found,
+// and returns the first such error as skipped.
+func diskUsage(ctx context.Context, dir string) (total int64, skipped, err error) {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
-		return 0, err
+		return 0, nil, err
 	}
 	defer root.Close()
 	type inode struct {
@@ -82,7 +92,6 @@ func diskUsage(ctx context.Context, dir string) (int64, error) {
 		ino uint64
 	}
 	seen := make(map[inode]bool)
-	var total int64
 	err = fs.WalkDir(root.FS(), ".", func(path string, d fs.DirEntry, err error) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -94,6 +103,10 @@ func diskUsage(ctx context.Context, dir string) (int64, error) {
 		if err != nil {
 			// Temporary files can disappear during a live scan.
 			if path != "." && errors.Is(err, fs.ErrNotExist) {
+				return nil
+			}
+			if path != "." && errors.Is(err, fs.ErrPermission) {
+				skipped = cmp.Or(skipped, err)
 				return nil
 			}
 			return err
@@ -109,5 +122,5 @@ func diskUsage(ctx context.Context, dir string) (int64, error) {
 		total += sys.Blocks * 512
 		return nil
 	})
-	return total, err
+	return total, skipped, err
 }

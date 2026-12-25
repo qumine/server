@@ -85,6 +85,9 @@ func Check(ctx context.Context, d *datadir.Dir, dl *fetch.Downloader, game strin
 		if err != nil {
 			return nil, err
 		}
+		if first := slices.Index(p.Checksums, sum.String()); first >= 0 {
+			return nil, fmt.Errorf("Bedrock archive %d: duplicate of archive %d", i+1, first+1)
+		}
 		if remaining <= 0 {
 			return nil, errors.New("Bedrock pack downloads exceed 256 MiB")
 		}
@@ -96,7 +99,10 @@ func Check(ctx context.Context, d *datadir.Dir, dl *fetch.Downloader, game strin
 		if hit {
 			p.CacheHits++
 		} else {
-			file, n, err = dl.FetchFile(ctx, src.URL, tmp, sum, remaining)
+			err = fetch.Retry(ctx, 3, func() (err error) {
+				file, n, err = dl.FetchFile(ctx, src.URL, tmp, sum, remaining)
+				return err
+			})
 			if err != nil {
 				return nil, fmt.Errorf("Bedrock archive %d: %w", i+1, err)
 			}

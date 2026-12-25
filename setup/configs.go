@@ -25,8 +25,8 @@ const maxConfigFile = datadir.MaxConfigBytes
 
 // ApplyConfigs sets the keys of files in d, in order, under the volume's
 // write lock. A missing file is created; the other keys, their order and
-// comments are kept (YAML files are re-indented), and a file is written
-// only when that changes it. The path is checked again here: it must be
+// comments are kept (a changed YAML file is re-indented), and a file is
+// written only when that changes it. The path is checked again here: it must be
 // one runtimev1.ConfigPathAllowed allows, not in the runtime's state
 // directory, not through a symbolic link, and not a file owned reports
 // (files the runtime installs, such as addons and modpack files). The
@@ -212,11 +212,12 @@ func hoconValue(lit string) string {
 	return strings.TrimSuffix(b.String(), "\n")
 }
 
-// setHOCON sets top-level keys in a HOCON file: the first line at the top
-// level that sets a key (key: or key =, the key quoted or not) is replaced,
-// with the lines of a value that continues over several lines; a missing
-// key is appended. A file wrapped in root braces keeps them. Nested keys,
-// comments and other lines are kept.
+// setHOCON sets top-level keys in a HOCON file. Later fields override
+// earlier ones, so the last field that sets a key (key: or key =, the key
+// quoted or not) is replaced. A key that is missing, or last set in another
+// form (key {, key += or key.nested), is appended. A file wrapped in root
+// braces keeps them. Nested keys, comments and other fields are kept, also
+// on the same line.
 func setHOCON(data []byte, keys []runtimev1.ConfigKey) ([]byte, error) {
 	text := string(data)
 	for _, k := range keys {
@@ -225,26 +226,25 @@ func setHOCON(data []byte, keys []runtimev1.ConfigKey) ([]byte, error) {
 			return nil, err
 		}
 		entry := k.Key + ": " + hoconValue(k.Value)
-		re := regexp.MustCompile(`^[ \t]*(?:"` + regexp.QuoteMeta(k.Key) + `"|` + regexp.QuoteMeta(k.Key) + `)[ \t]*[:=]`)
+		name := regexp.QuoteMeta(k.Key)
+		re := regexp.MustCompile(`^(?:"` + name + `"|` + name + `)[ \t]*(\+=|[:={.])`)
 		replaced := false
-		for i, l := range sc.lines {
-			line := text[l.start:l.end]
-			if l.depth != sc.base || l.inString || !re.MatchString(line) {
+		for i, f := range slices.Backward(sc.fields) {
+			m := re.FindStringSubmatch(text[f.start:f.end])
+			if m == nil {
 				continue
 			}
-			j := i
-			for j < len(sc.lines) && (sc.lines[j].endDepth != sc.base || sc.lines[j].endInString) {
-				j++
+			if m[1] != ":" && m[1] != "=" {
+				break
 			}
-			if j == len(sc.lines) {
-				return nil, fmt.Errorf("cannot replace the value of %s", k.Key)
+			rest := text[f.end:]
+			// The value may be on a later line, possibly after comments.
+			if m[0] == text[f.start:f.end] && i+1 < len(sc.fields) {
+				if v := sc.fields[i+1]; !hoconKey.MatchString(text[v.start:v.end]) {
+					rest = strings.TrimRight(text[f.end:v.start], " \t") + text[v.end:]
+				}
 			}
-			indent := line[:len(line)-len(strings.TrimLeft(line, " \t"))]
-			end := sc.lines[j].end
-			if strings.HasSuffix(text[:end], "\r") {
-				end--
-			}
-			text = text[:l.start] + indent + entry + text[end:]
+			text = text[:f.start] + entry + rest
 			replaced = true
 			break
 		}
@@ -264,45 +264,54 @@ func setHOCON(data []byte, keys []runtimev1.ConfigKey) ([]byte, error) {
 	return []byte(text), nil
 }
 
-// hoconLine is one line of a HOCON file: [start, end) without its "\n",
-// the brace depth and whether a multi-line string is open at its start
-// and at its end.
-type hoconLine struct {
-	start, end            int
-	depth, endDepth       int
-	inString, endInString bool
-}
+// hoconKey matches a field that starts with its key, not a bare value.
+var hoconKey = regexp.MustCompile(`^("[^"\n]*"|[^"\s:={}\[\],]+)[ \t]*(\+=|[:={])`)
+
+// hoconField is a top-level field, text[start:end], from its key to the end
+// of its value. A value on a later line than its key is a field of its own.
+type hoconField struct{ start, end int }
 
 type hoconScan struct {
-	lines []hoconLine
+	fields []hoconField
 	// base is the depth of the top level: 1 in a file wrapped in root
 	// braces, whose closing brace is at rootClose.
 	base, rootClose int
 }
 
-// scanHOCON tracks the depth of braces and brackets outside strings and
-// comments, line by line. It fails on a file whose braces, brackets or
-// strings do not close.
+// scanHOCON finds the top-level fields, tracking the depth of braces and
+// brackets outside strings and comments. It fails on a file whose braces,
+// brackets or strings do not close.
 func scanHOCON(text string) (hoconScan, error) {
 	var sc hoconScan
 	sc.rootClose = -1
 	depth, triple, quote, comment, significant := 0, false, false, false, false
-	line := hoconLine{}
+	field := hoconField{start: -1}
+	endField := func() {
+		if field.start >= 0 {
+			sc.fields = append(sc.fields, field)
+		}
+		field.start = -1
+	}
 	for i := 0; i < len(text); i++ {
-		c := text[i]
+		c, at := text[i], i
 		if c == '\n' {
 			comment, quote = false, false
-			line.end, line.endDepth, line.endInString = i, depth, triple
-			sc.lines = append(sc.lines, line)
-			line = hoconLine{start: i + 1, depth: depth, inString: triple}
+			if depth == sc.base && !triple {
+				endField()
+			}
 			continue
 		}
 		switch {
 		case comment:
+			continue
 		case triple:
 			if strings.HasPrefix(text[i:], `"""`) {
 				triple = false
 				i += 2
+				// More quotes belong to the string.
+				for i+1 < len(text) && text[i+1] == '"' {
+					i++
+				}
 			}
 		case quote:
 			if c == '\\' && i+1 < len(text) && text[i+1] != '\n' {
@@ -312,33 +321,46 @@ func scanHOCON(text string) (hoconScan, error) {
 			}
 		case c == '#' || strings.HasPrefix(text[i:], "//"):
 			comment = true
+			continue
+		case c == ' ' || c == '\t' || c == '\r':
+			continue
+		case c == ',' && depth == sc.base:
+			endField()
+			continue
 		case strings.HasPrefix(text[i:], `"""`):
-			triple, significant = true, true
+			triple = true
 			i += 2
 		case c == '"':
-			quote, significant = true, true
+			quote = true
 		case c == '{' || c == '[':
-			if !significant && c == '{' {
-				sc.base = 1
-			} else if !significant {
+			depth++
+			if !significant && c == '[' {
 				return sc, errors.New("the top level is not an object")
 			}
-			significant = true
-			depth++
+			if !significant {
+				sc.base, significant = 1, true
+				continue
+			}
 		case c == '}' || c == ']':
 			depth--
 			if depth < 0 {
 				return sc, errors.New("unbalanced braces")
 			}
-			if depth == 0 && sc.base == 1 && sc.rootClose < 0 {
-				sc.rootClose = i
+			if depth == 0 && sc.base == 1 {
+				endField()
+				if sc.rootClose < 0 {
+					sc.rootClose = i
+				}
+				continue
 			}
-		case c != ' ' && c != '\t' && c != '\r':
-			significant = true
 		}
+		significant = true
+		if field.start < 0 {
+			field.start = at
+		}
+		field.end = i + 1
 	}
-	line.end, line.endDepth, line.endInString = len(text), depth, triple
-	sc.lines = append(sc.lines, line)
+	endField()
 	if depth != 0 || triple || quote {
 		return sc, errors.New("unbalanced braces or an unterminated string")
 	}

@@ -22,7 +22,7 @@ import (
 
 const (
 	propertiesFile = "server.properties"
-	// maxListBytes caps each file Report reads.
+	// maxListBytes caps each game file Report reads.
 	maxListBytes = 1 << 20
 	// maxReportedAdditions caps each list of additions (agent/v1
 	// AccessReport); removals are never capped.
@@ -124,7 +124,8 @@ func (m *Manager) Report() *agentv1.AccessReport {
 
 func (m *Manager) report() *agentv1.AccessReport {
 	var st state
-	data, err := datadir.ReadRegular(m.Dir.Root(), filepath.Join(datadir.StateDir, stateFile), maxListBytes)
+	// The state repeats the lists, so it outgrows them.
+	data, err := datadir.ReadRegular(m.Dir.Root(), filepath.Join(datadir.StateDir, stateFile), maxMergeBytes)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}

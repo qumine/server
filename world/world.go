@@ -129,7 +129,7 @@ func detectSoftware(root *os.Root) runtimev1.SoftwareType {
 	if marker.ModLoader() {
 		return marker
 	}
-	if t := modsLoader(root); t != "" {
+	if t := modsLoader(root); t != "" && t != runtimev1.SoftwareForge {
 		return t
 	}
 	switch {
@@ -145,6 +145,15 @@ func detectSoftware(root *os.Root) runtimev1.SoftwareType {
 		}
 	}
 	return ""
+}
+
+// forgeOrNeoForge reports whether only the jars in mods/ show that a world
+// detected as Vanilla needs Forge or NeoForge. They cannot tell which:
+// NeoForge for 1.20.2 to 1.20.4 used Forge's mods.toml. Naming Forge in
+// Inspect would make the operator refuse NeoForge. The agent's marker wins,
+// so a stray mod does not lock out the server that ran here last.
+func forgeOrNeoForge(root *os.Root) bool {
+	return markerType(root) == "" && modsLoader(root) == runtimev1.SoftwareForge
 }
 
 // loaderFiles looks for the files a mod loader creates or installs.
@@ -205,6 +214,13 @@ func modsLoader(root *os.Root) runtimev1.SoftwareType {
 			found[t] = true
 		}
 	}
+	if found[runtimev1.SoftwareNeoForge] {
+		delete(found, runtimev1.SoftwareForge) // an old NeoForge mod
+	}
+	return only(found)
+}
+
+func only(found map[runtimev1.SoftwareType]bool) runtimev1.SoftwareType {
 	if len(found) == 1 {
 		for t := range found {
 			return t
@@ -214,7 +230,7 @@ func modsLoader(root *os.Root) runtimev1.SoftwareType {
 }
 
 // jarLoader returns the only loader a mod jar names, from its zip central
-// directory alone.
+// directory alone. Forge may mean NeoForge, see forgeOrNeoForge.
 func jarLoader(root *os.Root, name string) runtimev1.SoftwareType {
 	f, size, err := datadir.OpenRegular(root, name)
 	if err != nil {
@@ -228,26 +244,20 @@ func jarLoader(root *os.Root, name string) runtimev1.SoftwareType {
 	if err != nil && !errors.Is(err, zip.ErrInsecurePath) {
 		return ""
 	}
-	var fabric, quilt, neoForge bool
+	found := map[runtimev1.SoftwareType]bool{}
 	for _, zf := range zr.File {
 		switch zf.Name {
 		case "quilt.mod.json":
-			quilt = true
+			found[runtimev1.SoftwareQuilt] = true
 		case "fabric.mod.json":
-			fabric = true
+			found[runtimev1.SoftwareFabric] = true
 		case "META-INF/neoforge.mods.toml":
-			neoForge = true
+			found[runtimev1.SoftwareNeoForge] = true
+		case "META-INF/mods.toml":
+			found[runtimev1.SoftwareForge] = true
 		}
 	}
-	switch {
-	case quilt && !fabric && !neoForge:
-		return runtimev1.SoftwareQuilt
-	case fabric && !quilt && !neoForge:
-		return runtimev1.SoftwareFabric
-	case neoForge && !fabric && !quilt:
-		return runtimev1.SoftwareNeoForge
-	}
-	return ""
+	return only(found)
 }
 
 // NormalizeLevelName moves a world with a custom level-name, and Bukkit's
@@ -363,7 +373,11 @@ func CheckUpgrade(dir string, target runtimev1.SoftwareType, dataVersion int32) 
 	if err != nil {
 		return 0, err
 	}
-	if !target.CanOpen(runtimev1.SoftwareType(info.SoftwareType)) {
+	from := runtimev1.SoftwareType(info.SoftwareType)
+	if from == runtimev1.SoftwareVanilla && target != runtimev1.SoftwareForge && target != runtimev1.SoftwareNeoForge && forgeOrNeoForge(root) {
+		return 0, fmt.Errorf("world with Forge or NeoForge mods cannot be opened by %s. Select the loader it used, or remove the mods if it never used one", target)
+	}
+	if !target.CanOpen(from) {
 		return 0, fmt.Errorf("world saved by %s cannot be opened by %s. Use a new volume or restore a compatible backup", info.SoftwareType, target)
 	}
 	if dataVersion > 0 && info.DataVersion > dataVersion {

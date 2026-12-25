@@ -3,6 +3,7 @@ package archive
 import (
 	"fmt"
 	"path"
+	"slices"
 	"strings"
 
 	"github.com/qumine/server/datadir"
@@ -61,7 +62,8 @@ func (m mapping) apply(name string) (string, bool) {
 // decideLayout maps a world folder to "world": an archive root with
 // level.dat but no server.properties, or a single top-level directory with
 // level.dat. It strips a single top-level directory that holds
-// server.properties or <x>/level.dat.
+// server.properties or <x>/level.dat, unless that is Bedrock's worlds/world,
+// which has its chunks in db/.
 func decideLayout(entries []entryInfo) mapping {
 	tops := map[string]bool{}
 	fileAtTop, levelDat, serverProperties := false, false, false
@@ -104,6 +106,9 @@ func decideLayout(entries []entryInfo) mapping {
 		}
 		return false
 	}
+	bedrock := d == "worlds" && slices.ContainsFunc(entries, func(e entryInfo) bool {
+		return strings.HasPrefix(e.name, "worlds/world/db/")
+	})
 	switch {
 	case has("server.properties"):
 		return mapping{from: d}
@@ -112,7 +117,7 @@ func decideLayout(entries []entryInfo) mapping {
 			return mapping{}
 		}
 		return mapping{from: d, to: datadir.LevelName}
-	case hasNestedWorld():
+	case hasNestedWorld() && !bedrock:
 		return mapping{from: d}
 	}
 	return mapping{}

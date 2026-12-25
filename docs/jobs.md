@@ -5,15 +5,16 @@ Follow the [backup walkthrough](backups.md) for complete requests and Kubernetes
 ## Upload and archive limits
 
 - Provide 1–10,000 part URLs in order, with a positive byte cap. The agent never uploads more than `maxBytes` or `len(partURLs) × partSize`.
-- Set `partSize` between 5 and 512 MiB. The last part can be smaller. Parts up to 16 MiB are buffered in memory. Larger parts use a spool file in `/data/.qumine/tmp`. Reserve up to one part of free space.
+- Set `partSize` between 5 and 512 MiB. The last part can be smaller. Parts up to 16 MiB are buffered in memory. Larger parts use a spool file in `/data/.qumine/tmp`. Reserve up to one part of free space. The file is unlinked as soon as it is created, so it never shows up in a listing and its space is freed even if the agent is killed.
 - Each part gets four attempts. The timeout per attempt is two minutes plus four seconds per MiB. Redirects fail the upload.
 
 ### What the archive contains
 
-The tar.zst root corresponds to `/data`. It includes the agent’s `.qumine/` state, with addon and modpack ownership and saved originals. Symlinks are stored as links. The following entries are excluded.
+The tar.zst root corresponds to `/data`. It includes the agent’s `.qumine/` state, with addon and modpack ownership and saved originals. Symlinks are stored as links. A symlink that the [restore would reject](#archive-boundaries), such as one with an absolute target or a target outside `/data`, is left out so the rest stays restorable. The agent logs a warning with the path of each one. The following entries are excluded.
 
 - Logs, downloads and transient files under `logs/`, `cache/`, `libraries/`, `versions/`, `crash-reports/`, `lost+found/` and `.qumine/tmp/`
 - Lock files matching `*.lock`, FIFOs and devices
+- Unfinished file API uploads, named `.<name>.upload-` and 12 hexadecimal digits. An agent killed during an upload leaves one behind. You can delete it.
 - Paper’s `plugins/.paper-remapped/`, Fabric’s `.fabric/remappedJars/` and `.fabric/processedMods/`, Quilt’s `.cache/quilt_loader/remappedJars/` and `.cache/quilt_loader/transform-cache-server/`, and NeoForge’s `.cache/jij/`
 
 ## `job`
@@ -38,11 +39,11 @@ The backup source must be stopped. Both live and offline backups reject unfinish
 ### World layout
 
 - An archive with `level.dat` at the root and no `server.properties` becomes `world/`.
-- A single enclosing directory containing `server.properties` or a child world is stripped. A single folder containing `level.dat` directly becomes `world/`.
+- A single enclosing directory containing `server.properties` or a child world is stripped. A Bedrock `worlds/` folder with `world/level.dat` and `world/db/` stays in place. A single folder containing `level.dat` directly becomes `world/`.
 - Custom `level-name` folders become `world`, including matching Bukkit dimension folders. Conflicting destinations or nested level names such as `worlds/survival` fail the restore.
 - Without a level name or `world/`, only one top-level folder may contain `level.dat`, excluding Bukkit dimension folders.
 
-The result’s `restore.world` reports the data version from `world/level.dat` and a software hint. Detection looks for loader files, the agent’s software marker, then matching metadata in up to 32 mod JARs. Paper also covers Purpur, Folia, Spigot and Bukkit. A Java world without stronger evidence falls back to Vanilla. Confirm the original loader and version independently.
+The result’s `restore.world` reports the data version from `world/level.dat` and a software hint. Detection looks for loader files, the agent’s software marker, then matching metadata in up to 32 mod JARs. A JAR for several loaders is ignored. NeoForge 1.20.2 to 1.20.4 used Forge’s `META-INF/mods.toml`, so a world with only such mods reports Vanilla. The agent then lets only Forge or NeoForge open it. Paper also covers Purpur, Folia, Spigot and Bukkit. A Java world without stronger evidence falls back to Vanilla. Confirm the original loader and version independently.
 
 ### Regenerating terrain during a restore
 

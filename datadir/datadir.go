@@ -3,11 +3,15 @@
 package datadir
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"math"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strings"
 	"syscall"
 )
 
@@ -33,6 +37,22 @@ const Tmp = StateDir + "/tmp"
 // Restoring marks a restore's extraction until the world was inspected,
 // relative to the data directory. Extraction never touches it or Tmp.
 const Restoring = StateDir + "/restoring"
+
+var uploadTemp = regexp.MustCompile(`(?s)^\..*\.upload-[0-9a-f]{12}$`)
+
+// IsUploadTemp reports whether base is the temporary file of a file API
+// upload, which a killed agent leaves behind.
+func IsUploadTemp(base string) bool { return uploadTemp.MatchString(base) }
+
+// UploadTemp returns a new name IsUploadTemp matches for an upload to base,
+// which it cuts to stay within the 255 bytes file systems allow.
+func UploadTemp(base string) string {
+	var rnd [6]byte
+	_, _ = rand.Read(rnd[:])
+	suffix := ".upload-" + hex.EncodeToString(rnd[:])
+	base = base[:min(len(base), 255-len(".")-len(suffix))]
+	return "." + strings.ToValidUTF8(base, "") + suffix
+}
 
 func TmpDir(dataDir string) string { return filepath.Join(dataDir, Tmp) }
 

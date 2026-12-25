@@ -9,6 +9,8 @@ import (
 	"io/fs"
 	"os"
 	"path"
+	"regexp"
+	"slices"
 	"syscall"
 
 	agentv1 "github.com/qumine/server/api/agent/v1"
@@ -177,6 +179,45 @@ func (s *Syncer) place(tmp, p string, sum fetch.Checksum, unchanged func() bool)
 	return fmt.Errorf("installing %s: %w", p, err)
 }
 
+// tempPrefix starts the name of a file staged next to its destination.
+const tempPrefix = ".modpack-"
+
+// tempName matches exactly what datadir.CreateTemp makes of tempPrefix.
+var tempName = regexp.MustCompile(`^\.modpack-[A-Z2-7]{26}$`)
+
+// removeLeftovers removes the files a killed install staged, from the
+// folders it recorded and, as earlier versions recorded none, from those of
+// the installed and the planned pack.
+func (s *Syncer) removeLeftovers(st *state, p *Plan) error {
+	dirs := slices.Concat(st.Staging,
+		paths(st.Files, func(f fileRec) string { return path.Dir(f.Path) }),
+		paths(st.Overrides, func(o overrideRec) string { return path.Dir(o.Path) }))
+	if p != nil {
+		dirs = append(dirs, p.dirs()...)
+	}
+	slices.Sort(dirs)
+	root := s.Dir.Root()
+	for _, dir := range slices.Compact(dirs) {
+		_ = s.Dir.Update(func() error {
+			if err := s.checkDir(dir); err != nil {
+				return err
+			}
+			entries, err := fs.ReadDir(root.FS(), dir)
+			for _, e := range entries {
+				if e.Type().IsRegular() && tempName.MatchString(e.Name()) {
+					_ = root.Remove(path.Join(dir, e.Name()))
+				}
+			}
+			return err
+		})
+	}
+	if len(st.Staging) == 0 {
+		return nil
+	}
+	st.Staging = nil
+	return s.checkpoint(st)
+}
+
 func exists(root *os.Root, p string) bool {
 	_, err := root.Lstat(p)
 	return err == nil
@@ -187,7 +228,7 @@ func exists(root *os.Root, p string) bool {
 // relative to the data directory.
 func (s *Syncer) tempOf(src, dst string) (string, error) {
 	root := s.Dir.Root()
-	f, name, err := s.Dir.CreateTemp(path.Dir(dst), ".modpack-")
+	f, name, err := s.Dir.CreateTemp(path.Dir(dst), tempPrefix)
 	if err != nil {
 		return "", err
 	}
@@ -208,6 +249,9 @@ func (s *Syncer) tempOf(src, dst string) (string, error) {
 		return "", err
 	}
 	_, err = io.Copy(out, in)
+	if err == nil {
+		err = out.Sync()
+	}
 	if cerr := out.Close(); err == nil {
 		err = cerr
 	}

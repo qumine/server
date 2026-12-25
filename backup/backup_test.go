@@ -841,7 +841,7 @@ func TestBackupThenRestore(t *testing.T) {
 	f := fakes3.New(t)
 	src := dataDir(t)
 	op, err := ArchiveAndUpload(t.Context(), src, f.Client(), "",
-		agentv1.BackupRequest{ID: "x", Upload: upload(f, 100, testPart, 1<<30)}, nil)
+		agentv1.BackupRequest{ID: "x", Upload: upload(f, 100, testPart, 1<<30)}, slog.New(slog.DiscardHandler), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1080,14 +1080,34 @@ func TestUploadDestinationPolicy(t *testing.T) {
 }
 
 func TestLargePartRequiresSpooling(t *testing.T) {
+	// Older releases left their file behind when they were killed.
+	spool := t.TempDir()
+	for name, age := range map[string]time.Duration{"backup-part-1": 25 * time.Hour, "backup-part-2": 0, "download": 25 * time.Hour} {
+		p := filepath.Join(spool, name)
+		if err := os.WriteFile(p, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(p, time.Time{}, time.Now().Add(-age)); err != nil {
+			t.Fatal(err)
+		}
+	}
 	up := agentv1.Upload{PartURLs: []string{"https://store.example/part"}, PartSize: agentv1.MaxPartSize, MaxBytes: 1 << 30}
-	u, err := newUploader(t.Context(), nil, "https://s3.example", up, t.TempDir(), nil)
+	u, err := newUploader(t.Context(), nil, "https://s3.example", up, spool, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer u.Abort()
 	if _, ok := u.part.(*fileBuffer); !ok {
 		t.Fatal("large part did not spool")
+	}
+	// The new file has no name, so a kill cannot leave it behind.
+	var names []string
+	entries, err := os.ReadDir(spool)
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+	if err != nil || !slices.Equal(names, []string{"backup-part-2", "download"}) {
+		t.Errorf("spool directory = %q %v", names, err)
 	}
 }
 
@@ -1137,8 +1157,13 @@ func TestProjectedBackupOrigin(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		if _, err := m.Start(t.Context(), req); !errors.Is(err, tc.want) {
+		_, err := m.Start(t.Context(), req)
+		if !errors.Is(err, tc.want) {
 			t.Fatalf("pin %q: %v, want %v", tc.pin, err, tc.want)
+		}
+		// Nothing else runs, so the message must say what is missing.
+		if tc.want == ErrConflict && (!strings.Contains(err.Error(), "QUMINE_BACKUP_ORIGIN") || strings.Contains(err.Error(), "another backup")) {
+			t.Errorf("pin %q: %v", tc.pin, err)
 		}
 	}
 }

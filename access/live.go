@@ -205,7 +205,10 @@ func (c *liveChange) applyOperators(ctx context.Context, desired []operator) boo
 			continue
 		}
 		if c.setOps(ctx, []opStep{{deop: true, op: o}}) {
-			m.st.RemovedOperators = append(m.st.RemovedOperators, o)
+			left, err := m.fileOps()
+			if _, ok := left[o.key()]; ok || err != nil {
+				m.st.RemovedOperators = append(m.st.RemovedOperators, o)
+			}
 			continue
 		}
 		complete = false

@@ -69,12 +69,12 @@ Submit a single command of 1–1024 characters. Omit the leading slash, control 
 
 ### Files and directories
 
-Use URL-encoded paths relative to `/data`. Absolute paths, empty segments, backslashes, `.` and `..` return 400, including in a rename destination. Symlinks cannot escape the volume. Writes at or under `.qumine/` return 403 even through symlinks. Only the agent may change its own state.
+Use URL-encoded paths relative to `/data`. Absolute paths, empty segments, backslashes, `.` and `..` return 400, including in a rename destination. So do names longer than the file system allows, usually 255 bytes. Symlinks cannot escape the volume. Writes at or under `.qumine/` return 403 even through symlinks. Only the agent may change its own state.
 
 Directory entries report `name`, `size` and `modTime`. Optional fields include `dir`, `symlink` and `managed`. Files owned by the runtime may be marked `addon` or `modpack`. Overwriting one may block the next start. Overrides are unmarked, and missing state can hide ownership. Special files such as FIFOs return 409.
 
 - **Create or move.** Use POST with the operation in the query and no body. Both operations create missing parents. Rename moves the link itself when the source is a symlink. A missing source returns 404. Moving a directory inside itself returns 409.
-- **Write.** PUT creates parents and replaces the file atomically. Writes return 409 until the runtime, content and settings are in place, or while `.qumine/restoring` marks an interrupted restore. The next start can discard partial data. Writes wait for agent configuration and access updates.
+- **Write.** PUT creates parents and replaces the file atomically. It answers once the file is on disk. Writes return 409 until the runtime, content and settings are in place, or while `.qumine/restoring` marks an interrupted restore. The next start can discard partial data. Writes wait for agent configuration and access updates.
 - **Remove.** DELETE removes one file or empty directory. Adding `recursive=true` permanently removes a directory tree. You cannot delete or rename the data root.
 
 ### Conditional edits
@@ -93,7 +93,7 @@ See [upload and archive limits](jobs.md#upload-and-archive-limits) before sizing
 
 ### Uploads
 
-Standalone servers require [backupOrigin](backups.md#live-backup) or `QUMINE_BACKUP_ORIGIN`. Use the exact origin of every part URL, including a virtual-hosted bucket name and any port. Leave out the path, query, credentials and trailing slash. Upgrade Operator before enabling managed uploads so it can project the backup UID and origin into the read-only agent Secret. The agent waits for the matching UID before pausing saves. An explicit environment setting takes precedence.
+Standalone servers require [backupOrigin](backups.md#live-backup) or `QUMINE_BACKUP_ORIGIN`. Use the exact origin of every part URL, including a virtual-hosted bucket name and any port. Leave out the path, query, credentials and trailing slash. Upgrade Operator before enabling managed uploads so it can project the backup UID and origin into the read-only agent Secret. Without an origin, or until the matching UID arrives, a live backup returns 409 before pausing saves. An explicit environment setting takes precedence.
 
 1. The agent issues `save-off`, then `save-all flush`, and waits for the game to confirm the save.
 2. It archives the data directory as tar.zst and uploads parts to the signed URLs.

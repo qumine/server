@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -73,6 +74,7 @@ func (m *nativeMetrics) observe(line string) bool {
 			for n := range m.names {
 				names = append(names, n)
 			}
+			slices.Sort(names)
 			s.roster = &agentv1.Roster{Names: names, Complete: true}
 		}
 	}

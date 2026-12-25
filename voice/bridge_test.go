@@ -1,9 +1,12 @@
 package voice
 
 import (
+	"context"
 	"net"
 	"net/netip"
+	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -53,4 +56,38 @@ func TestPrivateMedia(t *testing.T) {
 	if b.Status().Flows != 0 {
 		t.Fatal("removed player still routed")
 	}
+}
+
+// exhausted is a listener that fails to accept until it is closed.
+type exhausted struct {
+	net.Listener
+	fails int // before it closes, negative for never
+}
+
+func (l *exhausted) Accept() (net.Conn, error) {
+	if l.fails == 0 {
+		return nil, net.ErrClosed
+	}
+	l.fails--
+	return nil, syscall.EMFILE
+}
+
+// Running out of file descriptors for a moment must not end the bridge, nor
+// may the retry hold up its shutdown.
+func TestAcceptRetries(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		b := New(netip.AddrPort{})
+		l := &exhausted{fails: 2}
+		b.accept(t.Context(), l)
+		if l.fails != 0 {
+			t.Fatal("stopped accepting after an error")
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		start := time.Now()
+		b.accept(ctx, &exhausted{fails: -1})
+		if d := time.Since(start); d != 0 {
+			t.Fatalf("shutdown waited %v for the retry", d)
+		}
+	})
 }

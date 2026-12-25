@@ -97,6 +97,8 @@ type state struct {
 	Files         []fileRec     `json:"files,omitempty"`
 	Overrides     []overrideRec `json:"overrides,omitempty"`
 	Replaced      []replacedRec `json:"replaced,omitempty"`
+	// Staging lists the folders an unfinished install puts temporary files in.
+	Staging []string `json:"staging,omitempty"`
 }
 
 func (st *state) empty() bool { return st.Pack == "" && len(st.Files) == 0 && len(st.Overrides) == 0 }

@@ -14,12 +14,28 @@ import (
 
 	agentv1 "github.com/qumine/server/api/agent/v1"
 
+	"github.com/qumine/server/datadir"
 	"github.com/qumine/server/fetch"
 )
 
 type override struct {
 	rel string
 	f   *zip.File
+}
+
+// entryReader keeps the error of reading a ZIP entry apart from one of
+// writing its content to the volume.
+type entryReader struct {
+	io.Reader
+	err error
+}
+
+func (r *entryReader) Read(b []byte) (int, error) {
+	n, err := r.Reader.Read(b)
+	if err != io.EOF {
+		r.err = err
+	}
+	return n, err
 }
 
 // extract writes an override into a temporary file next to its
@@ -35,12 +51,13 @@ func (s *Syncer) extract(o override, limit int64, buf []byte) (string, []byte, i
 	if err := s.checkDir(path.Dir(o.rel)); err != nil {
 		return "", nil, 0, err
 	}
-	out, name, err := s.Dir.CreateTemp(path.Dir(o.rel), ".modpack-")
+	out, name, err := s.Dir.CreateTemp(path.Dir(o.rel), tempPrefix)
 	if err != nil {
 		return "", nil, 0, fmt.Errorf("installing %s: %w", o.rel, err)
 	}
 	h := sha256.New()
-	n, err := io.CopyBuffer(io.MultiWriter(out, h), io.LimitReader(rc, limit+1), buf)
+	entry := &entryReader{Reader: rc}
+	n, err := io.CopyBuffer(io.MultiWriter(out, h), io.LimitReader(entry, limit+1), buf)
 	if err == nil {
 		err = out.Chmod(0o644)
 	}
@@ -50,8 +67,8 @@ func (s *Syncer) extract(o override, limit int64, buf []byte) (string, []byte, i
 	switch {
 	case err == nil && n > limit:
 		err = invalid(errors.New("the overrides are larger than the pack declares"))
-	case errors.Is(err, zip.ErrFormat), errors.Is(err, zip.ErrChecksum), errors.Is(err, zip.ErrAlgorithm):
-		err = invalid(err)
+	case entry.err != nil:
+		err = invalid(entry.err)
 	}
 	if err != nil {
 		_ = s.Dir.Root().Remove(name)
@@ -83,7 +100,12 @@ func (s *Syncer) stageOverrides(ctx context.Context, overrides []override, limit
 		staged = append(staged, stagedOverride{o.rel, tmp, sum})
 		limit -= n
 	}
-	return staged, nil
+	if len(staged) == 0 {
+		return nil, nil
+	}
+	// The journal must not outlive the content it records. A pack can hold
+	// thousands of small overrides: one sync is far cheaper than one each.
+	return staged, datadir.SyncFS(s.Dir.Path)
 }
 
 func (s *Syncer) placeOverrides(ctx context.Context, st *state, staged []stagedOverride, saveDir string) error {
@@ -174,7 +196,10 @@ func (s *Syncer) placeOverride(st *state, o stagedOverride, saveDir string, buf 
 	}
 	// Not the runtime's, such as a configuration a mod wrote on an
 	// earlier start: replaced, after a copy is put aside.
-	saved := path.Join(saveDir, rel)
+	saved, err := s.savePath(saveDir, rel, buf)
+	if err != nil {
+		return false, fmt.Errorf("saving %s: %w", rel, err)
+	}
 	if err := s.checkDir(path.Dir(saved)); err != nil {
 		return false, err
 	}
@@ -191,6 +216,33 @@ func (s *Syncer) placeOverride(st *state, o stagedOverride, saveDir string, buf 
 	st.Replaced = slices.DeleteFunc(st.Replaced, func(r replacedRec) bool { return r.Path == rel && r.SavedAs == saved })
 	st.Replaced = append(st.Replaced, replacedRec{Path: rel, SavedAs: saved})
 	return recordNew()
+}
+
+// savePath returns where to put rel aside: in saveDir, or a numbered folder
+// next to it while that already holds other content for rel.
+func (s *Syncer) savePath(saveDir, rel string, buf []byte) (string, error) {
+	root := s.Dir.Root()
+	saved := path.Join(saveDir, rel)
+	if !exists(root, saved) {
+		return saved, nil
+	}
+	f, _, err := datadir.OpenRegular(root, rel)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.CopyBuffer(h, struct{ io.Reader }{f}, buf); err != nil {
+		return "", err
+	}
+	sum := fetch.Checksum{Algorithm: "sha256", Sum: h.Sum(nil)}
+	for n := 2; exists(root, saved); n++ {
+		if same, _ := verifyWithBuffer(root, saved, sum, buf); same {
+			break
+		}
+		saved = path.Join(fmt.Sprintf("%s-%d", saveDir, n), rel)
+	}
+	return saved, nil
 }
 
 // overrideUnchanged reports whether rec's file still has the content the

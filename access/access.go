@@ -30,8 +30,9 @@ const (
 
 type state struct {
 	Operators []operator `json:"operators,omitempty"`
-	// RemovedOperators were deopped live; the next start also drops them
-	// from ops.json, in case the server never processed the command.
+	// RemovedOperators were deopped live but may still be in ops.json, as
+	// when the server knows the name as another account's. The next start
+	// that asserts the lists drops them.
 	RemovedOperators []operator `json:"removedOperators,omitempty"`
 	// UncertainOperators may not be at their recorded level: an op whose
 	// answer was missed may have been applied, and a deop may have been

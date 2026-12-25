@@ -42,6 +42,8 @@ func NewMirror(dir string, pins Releases) (*Mirror, error) {
 	m := &Mirror{dir: dir, files: map[string]*mirrorFile{}, slots: make(chan struct{}, 4)}
 	// Nothing from an inbound request is copied upstream.
 	m.client.HTTP = &http.Client{Timeout: 8 * time.Minute}
+	// Agents repeat a failed request themselves.
+	m.client.attempts = 1
 	index := mirrorIndex{paths: m.files, digests: map[string]*mirrorFile{}}
 	if err := index.add(defaultGeyserURL, "sha256", strings.TrimPrefix(defaultGeyserSum, "sha256:"), maxGeyserSize); err != nil {
 		return nil, err
@@ -223,12 +225,11 @@ func (m *Mirror) ensure(ctx context.Context, f *mirrorFile, path string) (bool, 
 	f.filling = make(chan struct{})
 	f.mu.Unlock()
 	defer func() { f.mu.Lock(); close(f.filling); f.filling = nil; f.mu.Unlock() }()
-	select {
-	case m.slots <- struct{}{}:
-		defer func() { <-m.slots }()
-	case <-ctx.Done():
-		return false, ctx.Err()
-	}
+	// Others wait for this fill, so it outlives the request that started it.
+	// The client's timeout bounds each one, and with it the wait for a slot.
+	ctx = context.WithoutCancel(ctx)
+	m.slots <- struct{}{}
+	defer func() { <-m.slots }()
 	hit := err == nil && st.Mode().IsRegular() && st.Size() <= f.limit && verifyFile(path, f.digest) == nil
 	if !hit {
 		err = m.client.fetchVerified(ctx, f.url, f.algorithm, f.digest, path, f.limit)

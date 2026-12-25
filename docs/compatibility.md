@@ -59,7 +59,7 @@ go run ./cmd/catalog preview candidate.json
 go run ./cmd/catalog preview --catalog catalog.yaml --json candidate.json
 ```
 
-The last command additionally requires a downloaded release catalog named `catalog.yaml`. Use `--versions` to point to another release manifest. Use `--catalog` to enforce the candidate administrator's image and Java runtime policy. Without a catalog the command models flexible standalone selection. Export the active ConfigMap for each server you intend to check. Historical ConfigMaps may refer to superseded worlds. Keep exports private and use only trusted inputs because a preview makes network requests to the configured content sources.
+The last command additionally requires a downloaded release catalog named `catalog.yaml`. Use `--versions` to point to another release manifest. Use `--catalog` to enforce the candidate administrator's image and Java runtime policy. As in the operator, a server whose software selection does not change may stay on an entry that the catalog deprecates or no longer lists. Without a catalog the command models flexible standalone selection. Export the active ConfigMap for each server you intend to check. Historical ConfigMaps may refer to superseded worlds. Keep exports private and use only trusted inputs because a preview makes network requests to the configured content sources.
 
 | Result | Meaning |
 |---|---|

@@ -467,9 +467,15 @@ func tarNames(t *testing.T, data []byte) string {
 const vanillaServer = `{"software": {"type": "Vanilla", "version": "26.3"}, "game": {"maxPlayers": 7}, "jvm": {"garbageCollector": "G1", "heapPercentage": 75}, "timeZone": "UTC", "proxyProtocol": "None"}`
 
 // One running agent serves resource samples and access changes together.
-// The GC log appears after launch, as it does when a real JVM starts.
+// The GC log appears after launch, as it does when a real JVM starts. This
+// one is Java 11's, without the maximum. The voice relay has no probe here.
 func TestRunningStatus(t *testing.T) {
+	t.Setenv("QUMINE_VOICE_RELAY", "true")
 	h := newHarness(t, vanillaServer)
+	ri, _ := json.Marshal(config.RuntimeInfo{Type: "Paper", Version: "26.3", JavaMajor: 11, DataVersion: 5023, ServerJar: "/opt/qumine/server.jar"})
+	if err := os.WriteFile(h.opts.Paths.RuntimeInfo, ri, 0o644); err != nil {
+		t.Fatal(err)
+	}
 	const notch = `{"uuid":"069a79f4-44e9-4726-a5be-fca90e38aaf5","name":"Notch","level":4,"bypassesPlayerLimit":false}`
 	if err := os.WriteFile(h.access, []byte(`{"generation":3,"operators":[`+notch+`]}`), 0o644); err != nil {
 		t.Fatal(err)
@@ -504,9 +510,10 @@ func TestRunningStatus(t *testing.T) {
 			t.Errorf("server did not receive %s: %s", want, h.output.String())
 		}
 	}
-	// G1 reports the current committed capacity in parentheses, which
-	// can now be lower than the maximum in the initialization record.
-	gcLog := "[0.010s] Heap Max Capacity: 768M\n[1.234s] GC(0) Pause Young (Normal) (G1 Evacuation Pause) 158M->14M(512M) 0.745ms\n"
+	h.waitLog("shared voice unavailable")
+	// G1 reports the current committed capacity in parentheses, which can be
+	// lower than the maximum: 75% of the container's 1 GiB.
+	gcLog := "[1.234s] GC(0) Pause Young (Normal) (G1 Evacuation Pause) 158M->14M(512M) 0.745ms\n"
 	if err := os.WriteFile(h.gcLog, []byte(gcLog), 0o644); err != nil {
 		t.Fatal(err)
 	}

@@ -20,7 +20,7 @@ go run ./cmd/catalog resolve vanilla:26.4 fabric:26.4@0.20.1
 
 `resolve` checks upstream metadata. [Refresh a pin](maintenance.md#prepare-a-version) with `catalog lock` when preparing a new game version. Both commands are separate from publishing.
 
-The following example **pushes** to a registry. Run it from the repository root with a registry you control. A fresh output file creates a new catalog. Reusing an output file merges entries by software and game version.
+The following example **pushes** to a registry. Run it from the repository root with a registry you control. A fresh output file creates a new catalog. Reusing an output file merges entries by software and game version. It keeps the name of the existing catalog, so a different `--name` is an error.
 
 ```sh
 xargs go run ./cmd/catalog build \

@@ -215,3 +215,12 @@ func (p *Plan) requireLoader(version string) error {
 }
 
 func (p *Plan) saveDir() string { return path.Join(replacedDir, hex.EncodeToString(p.sum.Sum[:6])) }
+
+// dirs returns the folders the plan installs to.
+func (p *Plan) dirs() []string {
+	dirs := slices.Concat(
+		paths(p.files, func(f mrpack.File) string { return path.Dir(f.Path) }),
+		paths(p.overrides, func(o override) string { return path.Dir(o.rel) }))
+	slices.Sort(dirs)
+	return slices.Compact(dirs)
+}

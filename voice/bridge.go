@@ -24,6 +24,7 @@ const (
 	maxPacket   = 4096
 	maxGateways = 16
 	idle        = time.Minute
+	acceptRetry = 100 * time.Millisecond
 )
 
 type id = [16]byte
@@ -180,12 +181,21 @@ func (b *Bridge) serve(ctx context.Context, tcp net.Listener, udp *net.UDPConn) 
 	}
 }
 
-// accept registers gateways until the listener closes.
+// accept registers gateways until the listener closes or ctx ends.
 func (b *Bridge) accept(ctx context.Context, tcp net.Listener) {
 	for {
 		conn, err := tcp.Accept()
-		if err != nil {
+		if errors.Is(err, net.ErrClosed) {
 			return
+		}
+		if err != nil {
+			// Such as too many open files: others can still close theirs.
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(acceptRetry):
+			}
+			continue
 		}
 		var token id
 		rand.Read(token[:])

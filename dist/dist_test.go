@@ -1,6 +1,7 @@
 package dist
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"net/http"
@@ -8,7 +9,10 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
+	"time"
 )
 
 func TestResolve(t *testing.T) {
@@ -110,6 +114,66 @@ func TestDownloadVerifies(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, "bad.jar")); err == nil {
 		t.Error("kept a jar with a wrong digest")
+	}
+}
+
+// A pinned Java start keeps nothing of a failed installation, so one failed
+// request must not end it. All attempts share the timeout of a single one.
+func TestDownloadRetries(t *testing.T) {
+	const timeout = 10 * time.Minute
+	const hang = 0
+	good := hexSHA1([]byte("{}"))
+	for _, tc := range []struct {
+		name     string
+		statuses []int // one for each expected request
+		digest   string
+		took     time.Duration
+	}{
+		{"one failure", []int{503, 200}, good, time.Second},
+		{"an outage", []int{503, 503, 503}, good, 4 * time.Second},
+		{"a missing file", []int{404}, good, 0},
+		{"a hanging service", []int{hang}, good, timeout},
+		{"a hang after a failure", []int{503, hang}, good, timeout},
+		{"other content", []int{200}, strings.Repeat("0", 40), 0},
+	} {
+		check := func(name string, get func(context.Context, *Client) error) {
+			synctest.Test(t, func(t *testing.T) {
+				var requests atomic.Int32
+				srv := httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					status := tc.statuses[min(int(requests.Add(1)), len(tc.statuses))-1]
+					if status == hang {
+						<-r.Context().Done()
+						return
+					}
+					w.WriteHeader(status)
+					_, _ = io.WriteString(w, "{}")
+				}))
+				c := &Client{HTTP: srv.Client()}
+				c.HTTP.Timeout = timeout
+				start := time.Now()
+				err := get(t.Context(), c)
+				if took := time.Since(start); int(requests.Load()) != len(tc.statuses) || took != tc.took {
+					t.Errorf("%s, %s: %d requests in %s: %v", tc.name, name, requests.Load(), took, err)
+				}
+				last := tc.statuses[len(tc.statuses)-1]
+				if ok := last == 200 && tc.digest == good; (err == nil) != ok || Unverified(err) != (last == 503 || last == hang) {
+					t.Errorf("%s, %s: unverified = %t for %v", tc.name, name, Unverified(err), err)
+				}
+			})
+		}
+		dir := t.TempDir()
+		check("fetchVerified", func(ctx context.Context, c *Client) error {
+			return c.fetchVerified(ctx, "https://files.example/server.jar", "sha1", tc.digest, filepath.Join(dir, "server.jar"), 1<<20)
+		})
+		if files, _ := filepath.Glob(filepath.Join(dir, "*.part")); len(files) > 0 {
+			t.Errorf("%s left %s", tc.name, files)
+		}
+		if tc.digest == good {
+			check("getJSON", func(ctx context.Context, c *Client) error {
+				_, err := c.getJSON(ctx, "https://files.example/list", &struct{}{})
+				return err
+			})
+		}
 	}
 }
 

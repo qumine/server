@@ -17,6 +17,16 @@ import (
 	"github.com/qumine/server/fetch"
 )
 
+// errNoOrigin is an ErrConflict, since the origin may still arrive, that
+// does not blame another backup.
+type errNoOrigin struct{}
+
+func (errNoOrigin) Error() string {
+	return "waiting for the backup origin: set QUMINE_BACKUP_ORIGIN (backupOrigin in the server chart), or try again shortly if the operator manages this server"
+}
+
+func (errNoOrigin) Is(target error) bool { return target == ErrConflict }
+
 // The Operator projects the backup UID and origin into a read-only
 // Secret. Never use an earlier backup's pin while kubelet is catching up.
 func (m *Manager) liveOrigin(id string) (string, error) {
@@ -32,7 +42,7 @@ func (m *Manager) liveOrigin(id string) (string, error) {
 	}
 	uid, origin, ok := strings.Cut(string(data), "\n")
 	if !ok || uid != id || origin == "" {
-		return "", fmt.Errorf("%w: waiting for the backup origin", ErrConflict)
+		return "", errNoOrigin{}
 	}
 	return origin, nil
 }

@@ -103,6 +103,19 @@ func TestAdaptiveHeap(t *testing.T) {
 	}
 }
 
+// Java 11 doesn't log its maximum heap, so the agent estimates it.
+func TestMaxHeap(t *testing.T) {
+	for _, tc := range []struct {
+		java       int
+		limit, max int64
+	}{{11, 4 << 30, 3 << 30}, {11, 64 << 30, 30 << 30}, {11, 0, 0}, {17, 4 << 30, 0}} {
+		in := Input{JVM: runtimev1.JVM{HeapPercentage: 75}, Runtime: &config.RuntimeInfo{JavaMajor: tc.java}, MemoryLimit: tc.limit}
+		if got := MaxHeap(in); got != tc.max {
+			t.Errorf("Java %d with %d bytes: max heap %d, want %d", tc.java, tc.limit, got, tc.max)
+		}
+	}
+}
+
 func TestArgsZGC(t *testing.T) {
 	for java, generational := range map[int]bool{17: false, 21: true, 22: true, 25: false} {
 		args, _ := Args(Input{JVM: runtimev1.JVM{GarbageCollector: runtimev1.GarbageCollectorZGC, HeapPercentage: 75},

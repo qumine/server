@@ -256,7 +256,7 @@ func (m *Manager) live(ctx context.Context, origin string, req agentv1.BackupReq
 	var result agentv1.BackupOperation
 	if err == nil {
 		log.Info("world saved, archiving")
-		result, err = m.archive(ctx, origin, req)
+		result, err = m.archive(ctx, origin, req, log)
 	}
 	close(archived)
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
@@ -504,8 +504,8 @@ func confirmSaveOn(ctx context.Context, con Console) error {
 	}
 }
 
-func (m *Manager) archive(ctx context.Context, origin string, req agentv1.BackupRequest) (agentv1.BackupOperation, error) {
-	return archiveAndUpload(ctx, m.DataDir, m.Client, m.UserAgent, origin, req, func(size int64, parts int) {
+func (m *Manager) archive(ctx context.Context, origin string, req agentv1.BackupRequest, log *slog.Logger) (agentv1.BackupOperation, error) {
+	return archiveAndUpload(ctx, m.DataDir, m.Client, m.UserAgent, origin, req, log, func(size int64, parts int) {
 		m.mu.Lock()
 		defer m.mu.Unlock()
 		op := m.ops[req.ID]
@@ -518,7 +518,7 @@ func (m *Manager) archive(ctx context.Context, origin string, req agentv1.Backup
 var errUnfinishedRestore = errors.New("refusing to back up a data directory that holds an unfinished restore (" + datadir.Restoring + "), since its data may be partial; restore it again first")
 
 // ArchiveAndUpload archives dataDir as .tar.zst into the request's upload.
-func ArchiveAndUpload(ctx context.Context, dataDir string, client *http.Client, userAgent string, req agentv1.BackupRequest, progress func(int64, int)) (agentv1.BackupOperation, error) {
+func ArchiveAndUpload(ctx context.Context, dataDir string, client *http.Client, userAgent string, req agentv1.BackupRequest, log *slog.Logger, progress func(int64, int)) (agentv1.BackupOperation, error) {
 	// The one-shot Job reads a trusted, locally mounted request. With no
 	// explicit pin it still requires public HTTPS and checks every dial.
 	origin := os.Getenv("QUMINE_BACKUP_ORIGIN")
@@ -532,10 +532,10 @@ func ArchiveAndUpload(ctx context.Context, dataDir string, client *http.Client, 
 			client = publicUploadClient()
 		}
 	}
-	return archiveAndUpload(ctx, dataDir, client, userAgent, origin, req, progress)
+	return archiveAndUpload(ctx, dataDir, client, userAgent, origin, req, log, progress)
 }
 
-func archiveAndUpload(ctx context.Context, dataDir string, client *http.Client, userAgent, origin string, req agentv1.BackupRequest, progress func(int64, int)) (agentv1.BackupOperation, error) {
+func archiveAndUpload(ctx context.Context, dataDir string, client *http.Client, userAgent, origin string, req agentv1.BackupRequest, log *slog.Logger, progress func(int64, int)) (agentv1.BackupOperation, error) {
 	op := agentv1.BackupOperation{ID: req.ID, Phase: agentv1.PhaseRunning}
 	if err := datadir.CheckStateDir(dataDir); err != nil {
 		return op, err
@@ -548,7 +548,7 @@ func archiveAndUpload(ctx context.Context, dataDir string, client *http.Client, 
 		return op, err
 	}
 	up.userAgent = userAgent
-	if err := archive.Create(ctx, dataDir, up); err != nil {
+	if err := archive.CreateLogged(ctx, dataDir, up, log); err != nil {
 		up.Abort()
 		op.SizeBytes, op.Parts = up.uploaded, up.parts
 		return op, err

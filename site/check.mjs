@@ -2,7 +2,7 @@
 // rewritten repository Markdown. External sites stay out of the build.
 import assert from 'node:assert/strict';
 import { parse as parseYaml } from 'yaml';
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { parse } from 'parse5';
 import { site } from './url.mjs';
 
@@ -44,7 +44,8 @@ for (const [page, href] of links) {
   url.hash = url.search = '';
   const file = decodeURIComponent(url.pathname.slice(1));
   const ids = anchors.get(url.href);
-  if (ids ? fragment && !ids.has(fragment) : !file || !existsSync('dist/' + file)) {
+  // A page's directory without the final slash is no file: its anchors would go unchecked.
+  if (ids ? fragment && !ids.has(fragment) : !statSync('dist/' + file, { throwIfNoEntry: false })?.isFile()) {
     missing.add(page + ' → ' + href);
   }
 }

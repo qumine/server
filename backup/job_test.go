@@ -121,6 +121,9 @@ func TestEncodeResultFits(t *testing.T) {
 	long := strings.Repeat("é", 5000)
 	for name, res := range map[string]agentv1.JobResult{
 		"message": {Phase: agentv1.PhaseFailed, Message: long},
+		// JSON escapes these, so they take more bytes than the message has.
+		"escaped":      {Phase: agentv1.PhaseFailed, Message: "éé" + strings.Repeat("<", 1200)},
+		"escaped tail": {Phase: agentv1.PhaseFailed, Message: long[:3000] + strings.Repeat("\"\n", 50_000)},
 		// A failed backup repeats the message in the operation.
 		"backup": {Phase: agentv1.PhaseFailed, Message: long, Backup: &agentv1.BackupOperation{ID: "b", Phase: agentv1.PhaseFailed, Message: long}},
 	} {
@@ -132,7 +135,7 @@ func TestEncodeResultFits(t *testing.T) {
 		if err := json.Unmarshal(data, &back); err != nil || back.Phase != agentv1.PhaseFailed {
 			t.Fatalf("%s: %v %+v", name, err, back)
 		}
-		if len(back.Message) < maxResultBytes/2 || !strings.HasPrefix(back.Message, "éé") {
+		if len(data) < maxResultBytes-8 || !strings.HasPrefix(back.Message, "éé") {
 			t.Errorf("%s: message cut to %d bytes: %.20q", name, len(back.Message), back.Message)
 		}
 	}

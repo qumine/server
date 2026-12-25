@@ -301,7 +301,7 @@ func Retry(ctx context.Context, attempts int, fn func() error) error {
 	var err error
 	delay := time.Second
 	for i := range attempts {
-		if err = fn(); err == nil || !temporary(err) {
+		if err = fn(); err == nil || !Temporary(err) {
 			return err
 		}
 		if i == attempts-1 {
@@ -317,19 +317,48 @@ func Retry(ctx context.Context, attempts int, fn func() error) error {
 	return err
 }
 
-// temporary reports whether err is worth retrying.
-func temporary(err error) bool {
+// Temporary reports whether err is worth retrying: the network or the
+// service failed, not this host's disk, a check of ours or the content.
+func Temporary(err error) bool {
 	if he, ok := errors.AsType[*HTTPError](err); ok {
 		return he.Status >= 500 || he.Status == http.StatusTooManyRequests
 	}
 	if _, ok := errors.AsType[*MismatchError](err); ok || errors.Is(err, ErrTooLarge) || errors.Is(err, context.Canceled) {
 		return false
 	}
+	// A full disk reports a syscall.Errno, which is a net.Error too.
+	if _, ok := errors.AsType[*os.PathError](err); ok {
+		return false
+	}
+	if _, ok := errors.AsType[*os.LinkError](err); ok {
+		return false
+	}
+	// These wrappers are a net.Error whatever they hold, such as an untrusted
+	// certificate, a refused redirect or an address the dialer refused.
+	if ue, ok := errors.AsType[*url.Error](err); ok {
+		err = ue.Err
+	}
+	if oe, ok := errors.AsType[*net.OpError](err); ok && oe.Op == "dial" {
+		err = oe.Err
+	}
 	if _, ok := errors.AsType[net.Error](err); ok {
 		return true
 	}
-	return errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, errStalled)
+	if _, ok := errors.AsType[streamError](err); ok {
+		return true
+	}
+	return errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, errStalled)
 }
+
+// streamError matches net/http's internal HTTP/2 stream error, whose As
+// method converts it to any struct with these fields.
+type streamError struct {
+	StreamID uint32
+	Code     uint32
+	Cause    error
+}
+
+func (e streamError) Error() string { return fmt.Sprintf("HTTP/2 stream error %d", e.Code) }
 
 type watchdogReader struct {
 	r     io.Reader

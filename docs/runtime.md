@@ -57,7 +57,7 @@ kubectl -n games get configmap survival-server -o jsonpath='{.data.access\.json}
 
 ## `run`
 
-Keep the rendered Java and Bedrock `server.properties`, Pumpkin TOML, Paper, Spigot, Leaf and managed configuration files at or below 4 MiB each. Startup and live access merges allow up to 16 MiB per operator or allowlist file. The status report still reads up to 1 MiB per file. Volume reads must resolve to regular files inside the data directory.
+Keep the rendered Java and Bedrock `server.properties`, Pumpkin TOML, Paper, Spigot, Leaf and managed configuration files at or below 4 MiB each. Startup and live access merges allow up to 16 MiB per operator or allowlist file. The status report reads up to 1 MiB of each game file and up to 16 MiB of the agent's own `.qumine/access.json`. Volume reads must resolve to regular files inside the data directory.
 
 Optional `server.worldPolicy` defaults to `Auto`. Before starting the API or preparing the volume, `RequireExisting` requires a nonempty regular `world/level.dat` for Java or Pumpkin, or `worlds/world/level.dat` for Bedrock. Complete a restore before using this mode. `RequireNew` refuses an existing save and cannot be combined with an archive bootstrap. [Change the policy after first boot](helm.md#world-policy). Both strict modes reject unfinished restores and check for misplaced saves at the volume root and in immediate subdirectories of the root and `worlds/`. These checks do not verify world identity or replace compatibility checks.
 
@@ -85,7 +85,7 @@ The sequence below describes Java. See [Pumpkin](#pumpkin) and [native settings]
 5. **Paper, Purpur, Leaf and Folia configuration.** `proxies.proxy-protocol` in `config/paper-global.yml` follows `server.proxyProtocol`. The file is merged, so its other keys and comments survive. With only a legacy `paper.yml` (pre-1.19 imports), the setting goes there, so Paper's migration carries it over.
    - Velocity forwarding (`proxies.velocity.enabled`) and BungeeCord forwarding (`spigot.yml` `settings.bungeecord`) are forced off. Both trust identities forwarded by a proxy, which would defeat `online-mode`, and the gateway is not such a proxy.
    - Vanilla, Fabric, Quilt, Forge and NeoForge get none of this. The operator sends `None` for them.
-6. **Addons** are downloaded over https and verified with sha256 or sha512. They are cached by checksum under `cache/qumine/addons/`, which backups leave out, and installed to `plugins/<name>.jar`, `mods/<name>.jar` or `world/datapacks/<name>.zip`.
+6. **Addons** are downloaded over https and verified with sha256 or sha512. They are cached by checksum under `cache/qumine/addons/`, which backups leave out and the runtime does not clean behind a symbolic link, and installed to `plugins/<name>.jar`, `mods/<name>.jar` or `world/datapacks/<name>.zip`.
    - Mods are checked before any is installed, see [`Mod` addons](content.md#mod-addons).
    - A path the modpack installed (recorded in `.qumine/modpack.json`) is not the addons' own: an addon there fails the start with `AddonConflict`.
    - The runtime records what it installed in `.qumine/addons.json`.
@@ -96,7 +96,7 @@ The sequence below describes Java. See [Pumpkin](#pumpkin) and [native settings]
    - Allowlist names without a UUID are resolved once with Mojang and the result is kept. A name whose lookup fails is left out, and once the server runs it is retried like a live access change.
    - On a Java server with a Bedrock translator, players with a `.name` identity need a UUID.
 9. **JVM.** The agent chooses [heap, CPU and garbage collector settings](runtime.md#jvm-sizing) at startup.
-    - It passes `-XX:+PerfDisableSharedMem`, `-XX:+ExitOnOutOfMemoryError` and `-XX:+DisableExplicitGC`. On Java 11 and later it logs collections and the maximum heap capacity to `/tmp/qumine-gc.log` for the [HTTP API](api.md#http-api). The log rotates inside the container.
+    - It passes `-XX:+PerfDisableSharedMem`, `-XX:+ExitOnOutOfMemoryError` and `-XX:+DisableExplicitGC`. On Java 11 and later it logs collections to `/tmp/qumine-gc.log` for the [HTTP API](api.md#http-api). The log rotates inside the container. Java 17 and later also log the maximum heap capacity. On Java 11 the agent estimates it from the container memory limit and the heap percentage. Without a limit it reports the current heap capacity instead.
     - It adds the spec's `-D` properties and skips blocked prefixes.
     - Agent-owned options set the time zone, plain console mode, logging configuration and the absolute path to any unpacked game bundle.
     - The agent launches the prepared JAR or loader argument file from `/tmp/qumine-runtime` with `/data` as the working directory. The game gets `TZ` and `HOME=/tmp`. The agent strips `QUMINE_*` from the game environment and preserves `GEYSER_*` for a configured translator.
@@ -130,7 +130,9 @@ The agent merges its settings into `pumpkin.toml` at every start. Pumpkin rewrit
 
 Use [`configs` in standalone Helm](helm.md#plugin-configuration-and-ports). For a managed server use `spec.configs`. Files must be regular files under `plugins/` or `config/` with the matching extension. Exclude symlinks, agent-owned files and `config/paper-global.yml`. Invalid paths, parse errors and files over 4 MiB cause `ConfigFailed`.
 
-Properties use literal keys, YAML uses dotted paths and HOCON uses top-level keys. Changes preserve unrelated settings and comments. In YAML and HOCON only plain integers, decimals and lowercase true or false become typed values. Values such as 007 and yes stay strings.
+Properties use literal keys, YAML uses dotted paths and HOCON uses top-level keys. Changes preserve unrelated settings and comments. When a YAML or HOCON file repeats a key, the last entry is changed because that is the one that counts. In YAML and HOCON only plain integers, decimals and lowercase true or false become typed values. Values such as 007 and yes stay strings.
+
+Two kinds of YAML edit fail with `ConfigFailed` and leave the file as it is. One is a change to a file with more than one document. The other is a change that would alter other keys through an anchor or alias. Write the shared value out in the file, then restart. A file that already has the configured values is never rewritten or refused.
 
 ## Access changes
 

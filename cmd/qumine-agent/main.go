@@ -92,7 +92,9 @@ func run(args []string) int {
 		volume := fs.String("data", "", "optional existing volume to check read-only")
 		prepare := fs.Bool("prepare-runtime", false, "prepare unbundled Java software in this disposable image and report a reusable SHA-256 pin")
 		termination := fs.String("termination-log", "", "optional path for the result of an upgrade Job")
-		_ = fs.Parse(args)
+		if !parseFlags(fs, args) {
+			return 2
+		}
 		ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 		defer cancel()
 		return agent.CheckJob(ctx, paths, *versions, *volume, *termination, userAgent, *prepare)
@@ -102,7 +104,9 @@ func run(args []string) int {
 		timeout := fs.Duration("unresponsive-timeout", 0, "request stop after continuous status ping failures following readiness (0 disables)")
 		metrics := fs.String("metrics-bind-address", "0", "private Prometheus listener (0 disables)")
 		listen := fs.String("listen-address", listenDefault, "address of the agent API")
-		_ = fs.Parse(args)
+		if !parseFlags(fs, args) {
+			return 2
+		}
 		if *liveTimeout <= 0 {
 			fmt.Fprintln(os.Stderr, "--live-backup-timeout must be positive")
 			return 2
@@ -119,7 +123,9 @@ func run(args []string) int {
 		fs := flag.NewFlagSet("serve", flag.ExitOnError)
 		listen := fs.String("listen-address", listenDefault, "address of the agent API")
 		noServer := fs.Bool("no-server", false, "serve the API without starting the server (required)")
-		_ = fs.Parse(args)
+		if !parseFlags(fs, args) {
+			return 2
+		}
 		if !*noServer {
 			fmt.Fprintln(os.Stderr, "serve needs --no-server (use run to start the server)")
 			return 2
@@ -131,7 +137,9 @@ func run(args []string) int {
 		fs := flag.NewFlagSet("job", flag.ExitOnError)
 		request := fs.String("request", paths.JobRequest, "job request file")
 		termination := fs.String("termination-log", paths.Termination, "where the JobResult is written")
-		_ = fs.Parse(args)
+		if !parseFlags(fs, args) {
+			return 2
+		}
 		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 		defer stop()
 		return backup.RunJob(ctx, backup.JobOptions{RequestPath: *request, DataDir: paths.Data, TerminationPath: *termination, UserAgent: userAgent, Log: log})
@@ -144,6 +152,18 @@ func run(args []string) int {
 		return 2
 	}
 	return 0
+}
+
+// parseFlags refuses leftover arguments: package flag stops at the first one
+// and would ignore the flags after it.
+func parseFlags(fs *flag.FlagSet, args []string) bool {
+	_ = fs.Parse(args) // exits on an error
+	if fs.NArg() == 0 {
+		return true
+	}
+	fmt.Fprintf(fs.Output(), "unexpected argument %q\n", fs.Arg(0))
+	fs.Usage()
+	return false
 }
 
 func runSidecar(args []string, name string, run func(context.Context) error, log *slog.Logger) int {
