@@ -25,7 +25,7 @@ for (const file of readdirSync('dist', { recursive: true })) {
   inspect(parse(readFileSync('dist/' + file, 'utf8')), page);
 }
 
-// Check every link into Pages from the repository and packaged charts.
+// Check the links into Pages from the repository and chart READMEs.
 for (const file of ['README.md', 'charts/server/README.md', 'charts/mirror/README.md']) {
   const markdown = readFileSync('../' + file, 'utf8');
   for (const [href] of markdown.matchAll(/https:\/\/server\.qumine\.io\/[^)"\s]*/g)) {
@@ -42,9 +42,9 @@ for (const [page, href] of links) {
   if (url.origin !== site.origin) continue;
   const fragment = decodeURIComponent(url.hash.slice(1));
   url.hash = url.search = '';
-  const file = decodeURIComponent(url.pathname.slice(site.pathname.length));
+  const file = decodeURIComponent(url.pathname.slice(1));
   const ids = anchors.get(url.href);
-  if (!url.pathname.startsWith(site.pathname) || (ids ? fragment && !ids.has(fragment) : !file || !existsSync('dist/' + file))) {
+  if (ids ? fragment && !ids.has(fragment) : !file || !existsSync('dist/' + file)) {
     missing.add(page + ' → ' + href);
   }
 }
