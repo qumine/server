@@ -372,21 +372,23 @@ func TestLayouts(t *testing.T) {
 func TestCreateRoundTrip(t *testing.T) {
 	src := t.TempDir()
 	files := map[string]string{
-		"server.properties":         "level-name=world\n",
-		"world/level.dat":           "nbt",
-		"world/session.lock":        "lock",
-		"world/region/r.0.0.mca":    strings.Repeat("r", 100000),
-		"logs/latest.log":           "log",
-		"cache/qumine/addons/x":     "cached",
-		"libraries/a.jar":           "lib",
-		"versions/v.jar":            "ver",
-		"crash-reports/c.txt":       "crash",
-		"lost+found/x":              "fsck",
-		".qumine/addons.json":       "{}",
-		".qumine/tmp/download":      "partial",
-		"plugins/Plugin/config.yml": "a: 1",
-		"plugins/.paper-remapped/x": "remapped",
-		"plugins/logs/kept.txt":     "nested logs dirs are kept",
+		"server.properties":                  "level-name=world\n",
+		"world/level.dat":                    "nbt",
+		"world/session.lock":                 "lock",
+		"world/.big.zip.upload-0123456789ab": "half an upload",
+		"world/.big.zip.upload-notes":        "a user's file",
+		"world/region/r.0.0.mca":             strings.Repeat("r", 100000),
+		"logs/latest.log":                    "log",
+		"cache/qumine/addons/x":              "cached",
+		"libraries/a.jar":                    "lib",
+		"versions/v.jar":                     "ver",
+		"crash-reports/c.txt":                "crash",
+		"lost+found/x":                       "fsck",
+		".qumine/addons.json":                "{}",
+		".qumine/tmp/download":               "partial",
+		"plugins/Plugin/config.yml":          "a: 1",
+		"plugins/.paper-remapped/x":          "remapped",
+		"plugins/logs/kept.txt":              "nested logs dirs are kept",
 		// The mod loaders' caches; their own folders stay for detection.
 		".fabric/remappedJars/minecraft-1.21.1-0.20.1/server-intermediary.jar": "remapped",
 		".fabric/processedMods/mixinextras-0.5.5.jar":                          "jar-in-jar",
@@ -438,7 +440,7 @@ func TestCreateRoundTrip(t *testing.T) {
 	}
 	got := strings.Join(listTree(t, dst), ",")
 	want := ".cache/,.cache/kept.txt,.cache/quilt_loader/,.cache/quilt_loader/kept.txt,.fabric/,.fabric/kept.txt,.qumine/,.qumine/addons.json,.qumine/software.json,emptydir/,mods/,mods/sodium.jar,plugins/,plugins/Plugin/,plugins/Plugin/config.yml,plugins/logs/,plugins/logs/kept.txt," +
-		"server.properties,up -> .,world/,world/level.dat,world/link.dat -> level.dat,world/region/,world/region/r.0.0.mca"
+		"server.properties,up -> .,world/,world/.big.zip.upload-notes,world/level.dat,world/link.dat -> level.dat,world/region/,world/region/r.0.0.mca"
 	if got != want {
 		t.Errorf("tree = %s\nwant   %s", got, want)
 	}

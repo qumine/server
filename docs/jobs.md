@@ -14,6 +14,7 @@ The tar.zst root corresponds to `/data`. It includes the agent’s `.qumine/` st
 
 - Logs, downloads and transient files under `logs/`, `cache/`, `libraries/`, `versions/`, `crash-reports/`, `lost+found/` and `.qumine/tmp/`
 - Lock files matching `*.lock`, FIFOs and devices
+- Unfinished file API uploads, named `.<name>.upload-` and 12 hexadecimal digits. An agent killed during an upload leaves one behind. You can delete it.
 - Paper’s `plugins/.paper-remapped/`, Fabric’s `.fabric/remappedJars/` and `.fabric/processedMods/`, Quilt’s `.cache/quilt_loader/remappedJars/` and `.cache/quilt_loader/transform-cache-server/`, and NeoForge’s `.cache/jij/`
 
 ## `job`

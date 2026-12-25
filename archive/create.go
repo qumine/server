@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"os"
+	"path"
 	"strings"
 	"syscall"
 
@@ -17,8 +18,8 @@ import (
 	"github.com/qumine/server/datadir"
 )
 
-// Caches the runtime recreates, scratch space and lock files are not
-// backed up.
+// Caches the runtime recreates, scratch space, lock files and unfinished
+// uploads are not backed up.
 var excludedTop = map[string]bool{
 	"logs":          true,
 	"cache":         true,
@@ -53,7 +54,7 @@ func excluded(name string, isDir bool) bool {
 			return true
 		}
 	}
-	return !isDir && strings.HasSuffix(name, ".lock")
+	return !isDir && (strings.HasSuffix(name, ".lock") || datadir.IsUploadTemp(path.Base(name)))
 }
 
 type backupWriter struct {
