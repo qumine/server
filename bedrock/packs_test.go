@@ -97,6 +97,9 @@ func TestManagedPacks(t *testing.T) {
 	if err := apply(first, pin(manifestJSON, "other/manifest.json")); err == nil || !strings.Contains(err.Error(), "duplicate") {
 		t.Fatalf("expected a duplicate UUID error, got %v", err)
 	}
+	if err := apply(first, first); err == nil || !strings.Contains(err.Error(), "archive 2: duplicate") {
+		t.Fatalf("expected a duplicate archive error, got %v", err)
+	}
 	second := pin(strings.ReplaceAll(manifestJSON, "1.0.0", "2.0.0"), "manifest.json")
 	if err := apply(second); err != nil || !strings.Contains(read(), `"version":[2,0,0]`) {
 		t.Fatalf("upgrade: %s %v", read(), err)
