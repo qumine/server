@@ -11,6 +11,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"testing/synctest"
 
 	runtimev1 "github.com/qumine/server/api/runtime/v1"
 	"github.com/qumine/server/datadir"
@@ -118,5 +119,36 @@ func TestManagedPacks(t *testing.T) {
 	}
 	if err := apply(pin(strings.ReplaceAll(manifestJSON, `"data"`, `"resources"`), "manifest.json")); err == nil {
 		t.Fatal("followed a symlink at the pack root")
+	}
+}
+
+func TestPackDownloadIsRetried(t *testing.T) {
+	var pack bytes.Buffer
+	z := zip.NewWriter(&pack)
+	f, err := z.Create("manifest.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = f.Write([]byte(manifestJSON))
+	if err := z.Close(); err != nil {
+		t.Fatal(err)
+	}
+	spec := []runtimev1.BedrockPack{{URL: "https://files.example/pack", Checksum: fmt.Sprintf("sha256:%x", sha256.Sum256(pack.Bytes()))}}
+	for status, want := range map[int]int{http.StatusServiceUnavailable: 2, http.StatusNotFound: 1} {
+		synctest.Test(t, func(t *testing.T) {
+			requests := 0
+			host := httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				if requests++; requests == 1 {
+					w.WriteHeader(status)
+					return
+				}
+				_, _ = w.Write(pack.Bytes())
+			}))
+			p, err := Check(t.Context(), nil, &fetch.Downloader{Client: host.Client()}, "1.26.71.1", spec)
+			p.Close()
+			if requests != want || (err == nil) != (want == 2) {
+				t.Errorf("HTTP %d first: %d requests, %v", status, requests, err)
+			}
+		})
 	}
 }

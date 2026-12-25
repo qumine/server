@@ -42,6 +42,8 @@ func NewMirror(dir string, pins Releases) (*Mirror, error) {
 	m := &Mirror{dir: dir, files: map[string]*mirrorFile{}, slots: make(chan struct{}, 4)}
 	// Nothing from an inbound request is copied upstream.
 	m.client.HTTP = &http.Client{Timeout: 8 * time.Minute}
+	// Agents repeat a failed request themselves.
+	m.client.attempts = 1
 	index := mirrorIndex{paths: m.files, digests: map[string]*mirrorFile{}}
 	if err := index.add(defaultGeyserURL, "sha256", strings.TrimPrefix(defaultGeyserSum, "sha256:"), maxGeyserSize); err != nil {
 		return nil, err

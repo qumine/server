@@ -130,12 +130,11 @@ func Unverified(err error) bool {
 }
 
 func upstreamError(url string, status int) error {
-	err := fmt.Errorf("GET %s: HTTP %d", url, status)
 	// Fabric answers 400 for a game it never supported.
 	if status == http.StatusNotFound || status == http.StatusGone || status == http.StatusBadRequest {
-		return err
+		return fmt.Errorf("GET %s: HTTP %d", url, status)
 	}
-	return fmt.Errorf("%w: %v", ErrMetadata, err)
+	return fmt.Errorf("%w: GET %s: %w", ErrMetadata, url, &fetch.HTTPError{Status: status})
 }
 
 // Client queries the distributors' release APIs. The zero value uses the
@@ -155,6 +154,7 @@ type Client struct {
 	DownloadProxy string         // optional reverse proxy for verified downloads
 	Observe       func(Progress) // synchronous events during Install
 	sources       *sourceCache   // per-install verified inputs for an unpinned build
+	attempts      int            // per request, 3 if zero
 }
 
 func (c *Client) httpClient() *http.Client {
@@ -171,8 +171,28 @@ func (c *Client) httpClient() *http.Client {
 
 func (c *Client) userAgent() string { return cmp.Or(c.UserAgent, defaultUserAgent) }
 
+// retry repeats a request that fails with a temporary error. All attempts
+// share the client's timeout, so a hanging service delays a start no longer
+// than one request can.
+func (c *Client) retry(ctx context.Context, request func(context.Context) error) error {
+	if timeout := c.httpClient().Timeout; timeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, timeout)
+		defer cancel()
+	}
+	return fetch.Retry(ctx, cmp.Or(c.attempts, 3), func() error { return request(ctx) })
+}
+
 // get reads a metadata response of at most limit bytes.
-func (c *Client) get(ctx context.Context, url string, limit int64) ([]byte, error) {
+func (c *Client) get(ctx context.Context, url string, limit int64) (body []byte, err error) {
+	err = c.retry(ctx, func(ctx context.Context) error {
+		body, err = c.getOnce(ctx, url, limit)
+		return err
+	})
+	return body, err
+}
+
+func (c *Client) getOnce(ctx context.Context, url string, limit int64) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, err

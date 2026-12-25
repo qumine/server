@@ -99,7 +99,10 @@ func Check(ctx context.Context, d *datadir.Dir, dl *fetch.Downloader, game strin
 		if hit {
 			p.CacheHits++
 		} else {
-			file, n, err = dl.FetchFile(ctx, src.URL, tmp, sum, remaining)
+			err = fetch.Retry(ctx, 3, func() (err error) {
+				file, n, err = dl.FetchFile(ctx, src.URL, tmp, sum, remaining)
+				return err
+			})
 			if err != nil {
 				return nil, fmt.Errorf("Bedrock archive %d: %w", i+1, err)
 			}
