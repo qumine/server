@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"path/filepath"
 	"sync"
@@ -19,6 +20,7 @@ import (
 type fakeCgroup struct {
 	mu      sync.Mutex
 	usage   uint64
+	err     error
 	reads   int
 	running bool
 }
@@ -28,7 +30,7 @@ func (f *fakeCgroup) read() (cgroup.Reading, error) {
 	defer f.mu.Unlock()
 	f.reads++
 	return cgroup.Reading{At: time.Now(), CPUUsageMicros: f.usage, CPULimitMillis: 2000,
-		MemoryBytes: 300 << 20, MemoryLimitBytes: 1 << 30}, nil
+		MemoryBytes: 300 << 20, MemoryLimitBytes: 1 << 30}, f.err
 }
 
 func (f *fakeCgroup) set(fn func(f *fakeCgroup)) { f.mu.Lock(); fn(f); f.mu.Unlock() }
@@ -120,6 +122,29 @@ func TestSamplerOnlyWhileTheServerRuns(t *testing.T) {
 		synctest.Sleep(10 * time.Second)
 		if r := s.get(); r == nil || r.CPUMillis != 0 || r.CPUUsageMicros != 3_000_000 {
 			t.Fatalf("running again: %+v, want the counter without a rate", r)
+		}
+	})
+}
+
+// A failed read reports no resources instead of the last good ones, and the
+// next good reading starts a new rate.
+func TestSamplerReadFailure(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		cg := &fakeCgroup{usage: 1_000_000, running: true}
+		s, _ := startSampler(t, cg, &fakeHeap{})
+		synctest.Sleep(10 * time.Second)
+		if s.get() == nil {
+			t.Fatal("no resources before the failure")
+		}
+		cg.set(func(f *fakeCgroup) { f.err = errors.New("cpu.stat: no usage_usec") })
+		synctest.Sleep(10 * time.Second)
+		if r := s.get(); r != nil {
+			t.Fatalf("after a failed read: %+v", r)
+		}
+		cg.set(func(f *fakeCgroup) { f.err, f.usage = nil, 9_000_000 })
+		synctest.Sleep(10 * time.Second)
+		if r := s.get(); r == nil || r.CPUMillis != 0 || r.CPUUsageMicros != 9_000_000 {
+			t.Fatalf("after the failure: %+v, want the counter without a rate", r)
 		}
 	})
 }
