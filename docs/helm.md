@@ -136,7 +136,7 @@ helm install bedrock-world \
 kubectl -n games get service bedrock-world-server
 ```
 
-If the server sits behind NAT, set `properties` with `name: server-public-ip` and the reachable load balancer IP as the value. The standalone chart cannot discover an IP allocated after installation. Use `bedrockPacks` to activate resource and behavior packs. See [Bedrock setup and join checks](bedrock.md) before opening the server to players.
+If the server sits behind NAT, set `properties` with `name: server-public-ip` and the reachable load balancer IP as the value. The standalone chart cannot discover an IP allocated after installation. A property, MOTD, difficulty or game mode you remove from the values is removed from `server.properties` at the next start, so the game's default applies again. The agent keeps the world seed, values you edited in the file since, and values set by agents up to 0.5.0 until they are configured again. It tracks its own values in `.qumine/properties.json`. Use `bedrockPacks` to activate resource and behavior packs. See [Bedrock setup and join checks](bedrock.md) before opening the server to players.
 
 #### Start Pumpkin
 

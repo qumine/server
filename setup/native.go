@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/pelletier/go-toml/v2"
 
@@ -164,6 +165,12 @@ func copyBedrockConfig(d *datadir.Dir, src string) error {
 	return datadir.SyncDir(d.Path)
 }
 
+// bedrockPropertiesState is .qumine/properties.json on Bedrock: the values
+// the last start set from the configuration.
+type bedrockPropertiesState struct {
+	Values map[string]string `json:"values"`
+}
+
 // BDS uses literal UTF-8 values rather than Java's escaped properties.
 func bedrockProperties(d *datadir.Dir, srv runtimev1.ServerConfig) error {
 	const name = "server.properties"
@@ -171,16 +178,32 @@ func bedrockProperties(d *datadir.Dir, srv runtimev1.ServerConfig) error {
 	if err != nil {
 		return fmt.Errorf("%s: %w", name, err)
 	}
+	var st bedrockPropertiesState
+	if err := d.LoadState(propertiesState, &st); err != nil {
+		return err
+	}
 	settings := map[string]string{"allow-list": "false"}
 	for line := range strings.SplitSeq(string(old), "\n") {
 		k, v, ok := strings.Cut(strings.TrimSpace(line), "=")
-		if ok && !strings.HasPrefix(k, "#") {
-			settings[k] = v
+		if !ok || strings.HasPrefix(k, "#") {
+			continue
 		}
+		// Drop what the last start set. What is still configured is set
+		// again below. A value edited since belongs to the operator.
+		if set, ok := st.Values[k]; ok && v == set {
+			continue
+		}
+		settings[k] = v
 	}
 	delete(settings, "server-public-ip")
+	managed := map[string]string{}
+	set := func(k, v string) {
+		settings[k] = v
+		// The line is trimmed when it is read back.
+		managed[k] = strings.TrimRightFunc(v, unicode.IsSpace)
+	}
 	for _, p := range srv.Properties {
-		settings[p.Name] = p.Value
+		set(p.Name, p.Value)
 	}
 	settings["server-port"] = strconv.Itoa(runtimev1.BedrockPort)
 	settings["server-udp-ports"] = settings["server-port"]
@@ -191,13 +214,13 @@ func bedrockProperties(d *datadir.Dir, srv runtimev1.ServerConfig) error {
 	delete(settings, "server-ip")
 	settings["max-players"] = strconv.Itoa(int(srv.Game.MaxPlayers))
 	if srv.Game.MOTD != "" {
-		settings["server-name"] = strings.ReplaceAll(srv.Game.MOTD, "\n", " ")
+		set("server-name", strings.ReplaceAll(srv.Game.MOTD, "\n", " "))
 	}
 	if srv.Game.Difficulty != nil {
-		settings["difficulty"] = strings.ToLower(*srv.Game.Difficulty)
+		set("difficulty", strings.ToLower(*srv.Game.Difficulty))
 	}
 	if srv.Game.GameMode != nil {
-		settings["gamemode"] = strings.ToLower(*srv.Game.GameMode)
+		set("gamemode", strings.ToLower(*srv.Game.GameMode))
 	}
 	if seed := newWorldSeed(d, srv); seed != "" {
 		settings["level-seed"] = seed
@@ -206,5 +229,12 @@ func bedrockProperties(d *datadir.Dir, srv runtimev1.ServerConfig) error {
 	for _, k := range slices.Sorted(maps.Keys(settings)) {
 		fmt.Fprintf(&buf, "%s=%s\n", k, settings[k])
 	}
-	return writeConfig(d, name, []byte(buf.String()))
+	if err := writeConfig(d, name, []byte(buf.String())); err != nil {
+		return err
+	}
+	// These describe the world, so they outlive the configuration.
+	for _, k := range []string{"level-name", "level-seed", "level-type"} {
+		delete(managed, k)
+	}
+	return d.SaveState(propertiesState, bedrockPropertiesState{Values: managed})
 }

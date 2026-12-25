@@ -137,6 +137,40 @@ func TestNativeConfigErrorNamesFile(t *testing.T) {
 	}
 }
 
+func TestBedrockPropertiesNoLongerSet(t *testing.T) {
+	d := openDir(t, t.TempDir())
+	// Written by hand or by an agent that kept no record.
+	write(t, filepath.Join(d.Path, "server.properties"), "view-distance=6\n")
+	cfg := runtimev1.ServerConfig{
+		Game: runtimev1.Game{MOTD: "hi ", Difficulty: new("Hard")},
+		Properties: []runtimev1.Property{{Name: "tick-distance", Value: "12"}, {Name: "max-threads", Value: "8"},
+			{Name: "allow-list", Value: "true"}, {Name: "level-seed", Value: "42"}},
+	}
+	apply := func(cfg runtimev1.ServerConfig) string {
+		t.Helper()
+		if err := bedrockProperties(d, cfg); err != nil {
+			t.Fatal(err)
+		}
+		return read(t, filepath.Join(d.Path, "server.properties"))
+	}
+	got := apply(cfg)
+	if !strings.Contains(got, "tick-distance=12\n") {
+		t.Fatalf("not set: %s", got)
+	}
+	write(t, filepath.Join(d.Path, "server.properties"), strings.Replace(got, "max-threads=8", "max-threads=2", 1))
+	got = apply(runtimev1.ServerConfig{})
+	for _, k := range []string{"server-name=", "difficulty=", "tick-distance="} {
+		if strings.Contains(got, k) {
+			t.Errorf("%s kept once no longer set:\n%s", k, got)
+		}
+	}
+	for _, line := range []string{"view-distance=6\n", "max-threads=2\n", "allow-list=false\n", "level-seed=42\n"} {
+		if !strings.Contains(got, line) {
+			t.Errorf("missing %q in:\n%s", line, got)
+		}
+	}
+}
+
 // A copy that stops midway must not pass for the volume's config on the
 // next start.
 func TestBedrockConfigCopyInterrupted(t *testing.T) {
