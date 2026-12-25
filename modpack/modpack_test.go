@@ -888,6 +888,82 @@ func TestSyncResumesAfterAnInterruption(t *testing.T) {
 	}
 }
 
+// A killed install leaves its staged files behind. The next start removes
+// them, also when that pack is no longer wanted.
+func TestSyncRemovesLeftovers(t *testing.T) {
+	r := newRepo(t)
+	ctx := t.Context()
+	leftovers := func(dir string) (found []string) {
+		t.Helper()
+		if err := filepath.WalkDir(dir, func(p string, _ fs.DirEntry, err error) error {
+			if strings.HasPrefix(filepath.Base(p), tempPrefix) {
+				found = append(found, strings.TrimPrefix(p, dir+"/"))
+			}
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return found
+	}
+	s, dir := newSyncer(t, r)
+	write(t, filepath.Join(dir, "config/.modpack-notes"), "the user's")
+	old := r.build(t, packDef{files: []pf{file("mods/old.jar", "old")}})
+	if err := s.Sync(ctx, old, fabric, nil); err != nil {
+		t.Fatal(err)
+	}
+	spec := r.build(t, packDef{
+		files:   []pf{file("mods/a.jar", "a")},
+		entries: map[string]string{"overrides/config/a.toml": "a", "overrides/kubejs/x/b.js": "b"},
+	})
+	// The overrides are staged once a mod downloads. A copy of the volume
+	// from then is what a kill leaves.
+	var killed []string
+	r.onRequest = func(p string) {
+		if p == "/f/"+sha512hex([]byte("a")) {
+			for range 3 {
+				image := t.TempDir()
+				if err := os.CopyFS(image, os.DirFS(dir)); err != nil {
+					t.Error(err)
+				}
+				killed = append(killed, image)
+			}
+		}
+	}
+	if err := s.Sync(ctx, spec, fabric, nil); err != nil {
+		t.Fatal(err)
+	}
+	r.onRequest = nil
+	for i, next := range []*runtimev1.Modpack{spec, old, nil} {
+		image := killed[i]
+		if got := leftovers(image); len(got) != 3 {
+			t.Fatalf("staged = %q", got)
+		}
+		d, err := datadir.Open(image)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer d.Close()
+		s := &Syncer{Dir: d, Downloader: s.Downloader}
+		if err := s.Sync(ctx, next, fabric, nil); err != nil {
+			t.Fatal(err)
+		}
+		if got := leftovers(image); !slices.Equal(got, []string{"config/.modpack-notes"}) {
+			t.Errorf("start %d leaves %q", i, got)
+		}
+		if st := loadState(t, image); len(st.Staging) != 0 {
+			t.Errorf("start %d still records %q", i, st.Staging)
+		}
+	}
+	// Earlier versions did not record where they staged.
+	write(t, filepath.Join(dir, "config/.modpack-ABCDEFGHIJKLMNOPQRSTUVWXYZ"), "staged")
+	if err := s.Sync(ctx, spec, fabric, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := leftovers(dir); !slices.Equal(got, []string{"config/.modpack-notes"}) {
+		t.Errorf("a cached start leaves %q", got)
+	}
+}
+
 // Extracting an override stops at the running cap.
 func TestExtractCapsBytes(t *testing.T) {
 	r := newRepo(t)

@@ -23,6 +23,9 @@ func (s *Syncer) Apply(ctx context.Context, p *Plan) error {
 	if err := s.checkDestinations(st, p); err != nil {
 		return err
 	}
+	if err := s.removeLeftovers(st, p); err != nil {
+		return err
+	}
 	if p == nil {
 		if st.empty() {
 			return nil
@@ -39,6 +42,13 @@ func (s *Syncer) Apply(ctx context.Context, p *Plan) error {
 	overrideBytes, err := s.checkSpace(st, files, overrides)
 	if err != nil {
 		return err
+	}
+	// With only mods, installFiles records this before staging any.
+	st.Staging = p.dirs()
+	if len(overrides) > 0 {
+		if err := s.checkpoint(st); err != nil {
+			return err
+		}
 	}
 	// Stage every override before replacing a mod. A corrupt ZIP entry
 	// or a full volume must leave the old pack and its marker intact.
@@ -63,6 +73,7 @@ func (s *Syncer) Apply(ctx context.Context, p *Plan) error {
 
 	st.Pack, st.Exclude, st.Software = p.identity, p.exclude, p.sw.key()
 	st.Name, st.VersionID, st.LoaderVersion = p.Name, p.VersionID, p.sw.LoaderVersion
+	st.Staging = nil
 	if err := s.Dir.SaveState(stateFile, st); err != nil {
 		return err
 	}

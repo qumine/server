@@ -51,7 +51,7 @@ func (s *Syncer) extract(o override, limit int64, buf []byte) (string, []byte, i
 	if err := s.checkDir(path.Dir(o.rel)); err != nil {
 		return "", nil, 0, err
 	}
-	out, name, err := s.Dir.CreateTemp(path.Dir(o.rel), ".modpack-")
+	out, name, err := s.Dir.CreateTemp(path.Dir(o.rel), tempPrefix)
 	if err != nil {
 		return "", nil, 0, fmt.Errorf("installing %s: %w", o.rel, err)
 	}
