@@ -196,7 +196,10 @@ func (s *Syncer) placeOverride(st *state, o stagedOverride, saveDir string, buf 
 	}
 	// Not the runtime's, such as a configuration a mod wrote on an
 	// earlier start: replaced, after a copy is put aside.
-	saved := path.Join(saveDir, rel)
+	saved, err := s.savePath(saveDir, rel, buf)
+	if err != nil {
+		return false, fmt.Errorf("saving %s: %w", rel, err)
+	}
 	if err := s.checkDir(path.Dir(saved)); err != nil {
 		return false, err
 	}
@@ -213,6 +216,33 @@ func (s *Syncer) placeOverride(st *state, o stagedOverride, saveDir string, buf 
 	st.Replaced = slices.DeleteFunc(st.Replaced, func(r replacedRec) bool { return r.Path == rel && r.SavedAs == saved })
 	st.Replaced = append(st.Replaced, replacedRec{Path: rel, SavedAs: saved})
 	return recordNew()
+}
+
+// savePath returns where to put rel aside: in saveDir, or a numbered folder
+// next to it while that already holds other content for rel.
+func (s *Syncer) savePath(saveDir, rel string, buf []byte) (string, error) {
+	root := s.Dir.Root()
+	saved := path.Join(saveDir, rel)
+	if !exists(root, saved) {
+		return saved, nil
+	}
+	f, _, err := datadir.OpenRegular(root, rel)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.CopyBuffer(h, struct{ io.Reader }{f}, buf); err != nil {
+		return "", err
+	}
+	sum := fetch.Checksum{Algorithm: "sha256", Sum: h.Sum(nil)}
+	for n := 2; exists(root, saved); n++ {
+		if same, _ := verifyWithBuffer(root, saved, sum, buf); same {
+			break
+		}
+		saved = path.Join(fmt.Sprintf("%s-%d", saveDir, n), rel)
+	}
+	return saved, nil
 }
 
 // overrideUnchanged reports whether rec's file still has the content the

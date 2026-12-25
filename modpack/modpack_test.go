@@ -506,6 +506,27 @@ func TestSyncReplacesUnownedOverrideTargets(t *testing.T) {
 	if got := read(t, filepath.Join(dir, saved)); got != "written by the mod" {
 		t.Errorf("copy = %q", got)
 	}
+	// Installing the same pack again saves other content beside the first
+	// copy, and content it already saved only once.
+	numbered := strings.Replace(saved, "/config/", "-2/config/", 1)
+	for range 2 {
+		write(t, filepath.Join(dir, "config/gen.toml"), "regenerated")
+		if err := s.Sync(t.Context(), spec, fabric, nil); err != nil {
+			t.Fatal(err)
+		}
+		if st := loadState(t, dir); len(st.Replaced) != 1 || st.Replaced[0].SavedAs != numbered {
+			t.Errorf("replaced again = %+v", st.Replaced)
+		}
+		if err := s.Sync(t.Context(), nil, fabric, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if first, second := read(t, filepath.Join(dir, saved)), read(t, filepath.Join(dir, numbered)); first != "written by the mod" || second != "regenerated" {
+		t.Errorf("copies = %q, %q", first, second)
+	}
+	if copies, _ := os.ReadDir(filepath.Join(dir, replacedDir)); len(copies) != 2 {
+		t.Errorf("copies = %v", copies)
+	}
 }
 
 func TestSyncConflicts(t *testing.T) {
