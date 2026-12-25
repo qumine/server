@@ -52,7 +52,7 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: archive
-          image: ghcr.io/qumine/server:java25-v0.6.0
+          image: ghcr.io/qumine/server:java25-v0.7.0
           args: ["job"]
           securityContext:
             allowPrivilegeEscalation: false
