@@ -4,6 +4,8 @@ Changes are grouped by release, newest first. Upgrade notes call out steps for e
 
 ## Unreleased
 
+- NeoForge runs on Minecraft 1.20.1, for packs that name a 47.1 loader. NeoForge published it under Forge's name, so it could not be installed before. A world that ran there keeps NeoForge after a restore.
+
 ## 0.6.0 · 2026-12-25
 
 Existing worlds need no migration. Upgrade to manage players and settings on Pumpkin. **Apply this release's catalog before you upgrade QuMine Operator**: older native images refuse to start with the PROXY header or access lists that Operator then sends to Pumpkin.

@@ -19,7 +19,7 @@ For the same server under QuMine Operator put these fields in `spec.software` wi
 | Vanilla | The version must have a server download in Mojang's manifest. | Game version only |
 | Fabric and Quilt | Use the server profile for the exact game. A pack supplies its required loader. Without a pack or explicit loader, select a stable loader. | `loaderVersion` |
 | Forge | Use the requested game's installer. Without a pin use the recommended promotion, falling back to the latest one. | `loaderVersion` |
-| NeoForge | Select a non-prerelease installer for that game. A specific prerelease can be requested explicitly. | `loaderVersion` |
+| NeoForge | Select a non-prerelease installer for that game. A specific prerelease can be requested explicitly. For 1.20.1 the loader is a `47.1.x`, as in Modrinth packs. | `loaderVersion` |
 | Paper, Folia and Leaf | Select the newest stable build from the distributor. A release with only experimental builds requires an explicit selection. | `build` |
 | Purpur | Supply an exact build and its trusted SHA-256. The project API's MD5 alone is insufficient. | `build` and `buildSHA256` |
 | Pumpkin | Use the bundled pin, or the newest stable GitHub release for another game version, pinned by its `checksums.sha256`. | Game version only |

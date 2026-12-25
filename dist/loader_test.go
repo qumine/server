@@ -192,7 +192,7 @@ func TestFabricDownloadFailures(t *testing.T) {
 
 func TestNeoForgePrefix(t *testing.T) {
 	for game, want := range map[string]string{
-		"1.21": "21.0.", "1.20.4": "20.4.",
+		"1.21": "21.0.", "1.20.4": "20.4.", "1.20.1": "47.1.",
 		"26.1.2": "26.1.2.",
 		"1":      "", "1.21.1.1": "", "26.1.x": "", "0.1": "",
 	} {
@@ -204,7 +204,7 @@ func TestNeoForgePrefix(t *testing.T) {
 }
 
 func TestResolveNeoForge(t *testing.T) {
-	f, c := newLoaderFake(t, []byte("game"), "1.21.1", "26.1", "26.4", "25w14a")
+	f, c := newLoaderFake(t, []byte("game"), "1.20.1", "1.21.1", "26.1", "26.4", "25w14a")
 	f.files["/neo/api/maven/versions/releases/net/neoforged/neoforge"] = `{"isSnapshot":false,"versions":[
 		"0.25w14craftmine.3-beta","20.2.3-beta","21.1.9","21.1.268","21.1.100","21.10.64",
 		"26.1.0.0-alpha.1+snapshot-1","26.1.0.19-beta","26.1.1.15-beta","26.1.2.130",
@@ -224,6 +224,15 @@ func TestResolveNeoForge(t *testing.T) {
 	if a.LoaderVersion != "21.1.268" || a.URL != f.srv.URL+installer("21.1.268") || a.Algorithm != "sha256" ||
 		a.Digest != hexSHA256([]byte("installer 21.1.268")) || a.GameSHA1 != hexSHA1([]byte("game")) || a.Build != "" {
 		t.Errorf("1.21.1: %+v", a)
+	}
+	// 1.20.1 is published as Forge. Packs name the loader's part alone.
+	f.files["/neo/api/maven/versions/releases/net/neoforged/forge"] = `{"versions":["1.20.1-47.1.99","1.20.1-47.1.106","47.1.82"]}`
+	early := "/neo/releases/net/neoforged/forge/1.20.1-47.1.106/forge-1.20.1-47.1.106-installer.jar"
+	f.files[early+".sha256"] = hexSHA256([]byte("early"))
+	for _, pin := range []string{"", "47.1.106"} {
+		if a, err := c.Resolve(t.Context(), NeoForge, "1.20.1", pin); err != nil || a.LoaderVersion != "47.1.106" || a.URL != f.srv.URL+early {
+			t.Errorf("1.20.1@%s: %+v %v", pin, a, err)
+		}
 	}
 	// 26.1's prefix is 26.1.0., so 26.1.2.130 does not count: only
 	// pre-releases are left.
