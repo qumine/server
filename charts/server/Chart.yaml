@@ -6,6 +6,6 @@ icon: https://server.qumine.io/images/logo.png
 sources:
   - https://github.com/qumine/server
 type: application
-version: 0.5.0
-appVersion: "0.5.0"
+version: 0.6.0
+appVersion: "0.6.0"
 kubeVersion: ">=1.35.0-0"
