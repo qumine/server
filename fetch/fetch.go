@@ -301,7 +301,7 @@ func Retry(ctx context.Context, attempts int, fn func() error) error {
 	var err error
 	delay := time.Second
 	for i := range attempts {
-		if err = fn(); err == nil || !temporary(err) {
+		if err = fn(); err == nil || !Temporary(err) {
 			return err
 		}
 		if i == attempts-1 {
@@ -317,9 +317,9 @@ func Retry(ctx context.Context, attempts int, fn func() error) error {
 	return err
 }
 
-// temporary reports whether err is worth retrying: the network or the
+// Temporary reports whether err is worth retrying: the network or the
 // service failed, not this host's disk, a check of ours or the content.
-func temporary(err error) bool {
+func Temporary(err error) bool {
 	if he, ok := errors.AsType[*HTTPError](err); ok {
 		return he.Status >= 500 || he.Status == http.StatusTooManyRequests
 	}

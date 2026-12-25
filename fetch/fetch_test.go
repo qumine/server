@@ -107,19 +107,19 @@ func TestTemporary(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := (&Downloader{Client: tc.client}).Fetch(t.Context(), tc.url, tc.w, 1<<20)
-			if err == nil || temporary(err) != tc.want {
-				t.Errorf("Fetch: temporary = %t for %v", temporary(err), err)
+			if err == nil || Temporary(err) != tc.want {
+				t.Errorf("Fetch: temporary = %t for %v", Temporary(err), err)
 			}
 			resp, err := tc.client.Get(tc.url)
 			if err == nil {
 				resp.Body.Close()
-			} else if temporary(err) != tc.want {
-				t.Errorf("client: temporary = %t for %v", temporary(err), err)
+			} else if Temporary(err) != tc.want {
+				t.Errorf("client: temporary = %t for %v", Temporary(err), err)
 			}
 		})
 	}
 	err := os.Rename(filepath.Join(t.TempDir(), "missing"), "world.zip")
-	if temporary(err) {
+	if Temporary(err) {
 		t.Errorf("temporary: %v", err)
 	}
 }

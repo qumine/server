@@ -15,10 +15,12 @@ import (
 	"sigs.k8s.io/yaml"
 
 	"github.com/qumine/server/agent"
+	agentv1 "github.com/qumine/server/api/agent/v1"
 	runtimev1 "github.com/qumine/server/api/runtime/v1"
 	"github.com/qumine/server/config"
 	"github.com/qumine/server/dist"
 	"github.com/qumine/server/fetch"
+	"github.com/qumine/server/modpack"
 )
 
 // Preview reads exported ConfigMaps or plain runtime configurations. It
@@ -147,6 +149,14 @@ func classify(err error) string {
 		return "unverified"
 	}
 	if e, ok := errors.AsType[*fetch.HTTPError](err); ok && e.Status != 404 && e.Status != 410 {
+		return "unverified"
+	}
+	// A pack that is itself cut short fails to unpack with an interrupted
+	// download's error, but trying again cannot help.
+	if e, ok := errors.AsType[*modpack.Error](err); ok && e.Reason == agentv1.ReasonModpackInvalid {
+		return "blocked"
+	}
+	if fetch.Temporary(err) {
 		return "unverified"
 	}
 	return "blocked"
