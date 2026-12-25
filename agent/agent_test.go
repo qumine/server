@@ -468,8 +468,9 @@ const vanillaServer = `{"software": {"type": "Vanilla", "version": "26.3"}, "gam
 
 // One running agent serves resource samples and access changes together.
 // The GC log appears after launch, as it does when a real JVM starts. This
-// one is Java 11's, without the maximum.
+// one is Java 11's, without the maximum. The voice relay has no probe here.
 func TestRunningStatus(t *testing.T) {
+	t.Setenv("QUMINE_VOICE_RELAY", "true")
 	h := newHarness(t, vanillaServer)
 	ri, _ := json.Marshal(config.RuntimeInfo{Type: "Paper", Version: "26.3", JavaMajor: 11, DataVersion: 5023, ServerJar: "/opt/qumine/server.jar"})
 	if err := os.WriteFile(h.opts.Paths.RuntimeInfo, ri, 0o644); err != nil {
@@ -509,6 +510,7 @@ func TestRunningStatus(t *testing.T) {
 			t.Errorf("server did not receive %s: %s", want, h.output.String())
 		}
 	}
+	h.waitLog("shared voice unavailable")
 	// G1 reports the current committed capacity in parentheses, which can be
 	// lower than the maximum: 75% of the container's 1 GiB.
 	gcLog := "[1.234s] GC(0) Pause Young (Normal) (G1 Evacuation Pause) 158M->14M(512M) 0.745ms\n"

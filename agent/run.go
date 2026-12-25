@@ -214,6 +214,8 @@ func run(ctx context.Context, opts Options) (int, error) {
 		measurements = attachProbe(&spec, ri.Type == runtimev1.SoftwareFolia, st.voice != nil)
 		if measurements != nil {
 			defer spec.Telemetry.Close()
+		} else if st.voice != nil {
+			log.Warn("shared voice unavailable: the measurement probe is missing or failed to attach")
 		}
 	}
 	sw := cfg.Server.Software

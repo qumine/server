@@ -24,6 +24,6 @@ With the [agent helper](operations.md#read-status) and jq, check the bridge whil
 agent http://127.0.0.1:18080/v1/status | jq '.voice | {probe,gateways,registrations,flows,bidirectional}'
 ```
 
-A false probe indicates no recent observer report. Zero gateways points to the private control connection. Active flows without replies from the plugin call for checking its bind address and port.
+A false probe indicates no recent observer report. The agent logs `shared voice unavailable` at startup if a custom image or standalone binary has no probe. Zero gateways points to the private control connection. Active flows without replies from the plugin call for checking its bind address and port.
 
 Join through the public game address with two players. Confirm both clients connect to voice and can hear each other nearby. If the game works but voice fails, check public UDP reachability, the advertised voice address and both private bridge protocols.
