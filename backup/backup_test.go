@@ -1137,8 +1137,13 @@ func TestProjectedBackupOrigin(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		if _, err := m.Start(t.Context(), req); !errors.Is(err, tc.want) {
+		_, err := m.Start(t.Context(), req)
+		if !errors.Is(err, tc.want) {
 			t.Fatalf("pin %q: %v, want %v", tc.pin, err, tc.want)
+		}
+		// Nothing else runs, so the message must say what is missing.
+		if tc.want == ErrConflict && (!strings.Contains(err.Error(), "QUMINE_BACKUP_ORIGIN") || strings.Contains(err.Error(), "another backup")) {
+			t.Errorf("pin %q: %v", tc.pin, err)
 		}
 	}
 }
