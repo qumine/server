@@ -7,7 +7,7 @@ In this guide you’ll start a Paper world called `survival` in the `games` name
 ## How the pieces fit
 
 - [QuMine Server](https://server.qumine.io/docs/) runs one world. The standalone chart handles storage and game networking. You can play locally with the tunnel below.
-- [QuMine Gateway](https://gateway.qumine.io/docs/) can route multiple worlds through one public address. For example, a Gateway release `edge` in `qumine-system` exposes `edge-gateway`. Route `survival.example.org` to `survival-server` in `games`. Replace the sample hostname with a DNS name you control. Follow the Gateway guide for the `minecraft` routing example.
+- [QuMine Gateway](https://gateway.qumine.io/docs/) can route multiple worlds through one public address.
 - QuMine Operator adds managed lifecycle, automatic backups and wake-on-join. It requires a separate installation and managed resources. Avoid giving two workloads the same world.
 - The optional [mirror](mirror.md) caches verified game downloads across servers. A single world already caches its own installation.
 

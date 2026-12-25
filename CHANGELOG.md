@@ -64,8 +64,6 @@ Existing worlds need no migration. Review the backup deadline and Geyser mirror 
 
 The first release packages the standalone Helm chart, six multi-platform runtime images and a digest-pinned Operator catalog. See [installation](docs/quickstart.md) and [artifact verification](docs/releases.md#verify-delivery).
 
-<a id="security-and-upgrade-notes"></a><a id="operational-notes"></a><a id="changed"></a>
-
 ### Before upgrading
 
 - Use Kubernetes 1.35+ and explicitly accept the Minecraft EULA. Remove old software-specific tag overrides. The chart selects a shared runtime image for your [game version](docs/helm.md#software-and-versions).
@@ -73,15 +71,11 @@ The first release packages the standalone Helm chart, six multi-platform runtime
 - For managed live uploads, upgrade Operator first. Standalone users must configure the [trusted upload origin](docs/backups.md) and allow disk space for large parts.
 - [JVM sizing](docs/runtime.md#jvm-sizing) follows container limits. G1 uses HotSpot defaults. Java 17 starts with ZGC without unsupported generational flags.
 
-<a id="java-server-packs"></a><a id="restore-jobs"></a><a id="shared-voice"></a><a id="added"></a>
-
 ### Worlds and players
 
 - Run Java servers from selected legacy versions through 26.4, native Bedrock Dedicated Server or Pumpkin. Add [Geyser cross-play](docs/helm.md#bedrock-players-on-java), per-world Floodgate or [shared voice](docs/voice.md).
 - Install [Modrinth packs](docs/helm.md#modrinth-modpacks), [server ZIPs](docs/helm.md#bring-your-own-server-zip) and [Bedrock packs](docs/bedrock.md). Existing Modrinth settings keep working. Keep the archive available for exact loader checks on older installations.
 - Optionally [regenerate Nether or End terrain](docs/jobs.md#regenerating-terrain-during-a-restore) in a restored copy. Normal restores preserve dimensions.
-
-<a id="monitoring-and-distribution"></a><a id="distribution"></a><a id="fixed"></a><a id="runtime-safeguards"></a>
 
 ### Operations and fixes
 

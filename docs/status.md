@@ -25,7 +25,7 @@ With Operator, request `GET /v1/namespaces/{ns}/servers/{name}/stats` with permi
 
 ## Installation diagnostics
 
-Read `GET /v1/status` on the authenticated agent, or the operator's stats endpoint. The optional `installation` object covers this boot. Older agents and file-only sessions may omit it. The agent also logs a summary at first readiness.
+Read `GET /v1/status` on the authenticated agent, or the operator's stats endpoint. The optional `installation` object covers this boot. File-only sessions omit it. The agent also logs a summary at first readiness.
 
 | Field | Interpretation |
 |---|---|
@@ -51,4 +51,4 @@ When a game is running, the authenticated status endpoint can include `ticks` an
 
 The Java probe counts completed ticks over windows of about five seconds using the JVM's monotonic clock. TPS is completed ticks divided by elapsed seconds. MSPT is mean elapsed time inside those ticks, excluding the wait for the next tick. Catch-up work can briefly exceed 20 TPS. A deliberately changed tick rate affects the numbers. Bedrock omits MSPT. The agent never substitutes the interval between ticks for the time spent processing one.
 
-`players.online` and `players.max` remain the status counts. `roster.complete` distinguishes a complete list from a partial status sample. Names are bounded to 256 command-safe entries. Treat them as untrusted display data. Older clients can ignore both additions and older images still provide counts.
+`players.online` and `players.max` remain the status counts. `roster.complete` distinguishes a complete list from a partial status sample. Names are bounded to 256 command-safe entries. Treat them as untrusted display data.

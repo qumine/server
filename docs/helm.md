@@ -12,8 +12,6 @@ The [quickstart](quickstart.md) uses the latest stable OCI chart, starts Paper a
 
 The runtime includes [game measurements](status.md#game-measurements) without a chart setting or extra container. Use the authenticated status API for player counts, available names, TPS and supported tick durations.
 
-The standalone chart preserves existing dimensions at startup. Terrain regeneration is an explicit [restore job option](jobs.md#regenerating-terrain-during-a-restore).
-
 The [Wolfi runtime images](images.md#images) include Bash and BusyBox. For the quickstart server, open a shell with `kubectl -n games exec -it survival-server-0 -- sh` or copy a log with `kubectl -n games cp survival-server-0:/data/logs/latest.log ./latest.log`.
 
 ## Software and versions
@@ -54,7 +52,7 @@ For bundled selections the first start downloads the pinned game and prepares it
 
 ### Other Java versions
 
-Use an exact release, for example `--set software=Vanilla --set-string version=1.20.4`. On a loader without a pack, `--set-string loaderVersion=0.18.2` selects an exact upstream version. For Paper, Folia or Leaf, use `--set-string build=NUMBER` to select a particular build. An unbundled Purpur build also requires `--set-string buildSHA256=HEX`. Keep the native version and architecture checks for Bedrock and Pumpkin.
+Use an exact release, for example `--set software=Vanilla --set-string version=1.20.4`. On a loader without a pack, `--set-string loaderVersion=0.18.2` selects an exact upstream version. For Paper, Folia or Leaf, use `--set-string build=NUMBER` to select a particular build. An unbundled Purpur build also requires `--set-string buildSHA256=HEX`. With the published images, Bedrock runs only the bundled version, on amd64.
 
 On a standalone install, verified downloads are reused but unlisted selections can require network access to the version services at each start. Supply [`runtimeLock`](compatibility.md#keep-restarts-reproducible) to pin the complete installation. The agent refuses unknown game formats, invalid versions and incompatible worlds.
 
@@ -197,7 +195,7 @@ A request for `https://piston-data.mojang.com/v1/objects/<hash>/server.jar` beco
 
 For Java runtimes the chart defaults to G1 and `jvm.heapPercentage: auto`. The agent sizes the heap at each start from the container memory limit. The default `resources.limits.memory: 4Gi` gives Java a 1 GiB initial heap target and about 3.12 GiB maximum. The remaining memory covers native allocations, thread stacks and the agent. See [JVM sizing](runtime.md#jvm-sizing) for other limits.
 
-To keep a fixed share, set `jvm.heapPercentage` to an integer from 25 to 90. For example, `jvm.heapPercentage: 75` keeps the previous behavior. If an upgrade reuses that value, set `jvm.heapPercentage: auto` to enable adaptive sizing. The next start uses the new settings with the existing world.
+To keep a fixed share, set `jvm.heapPercentage` to an integer from 25 to 90. If an upgrade reuses a number, set `jvm.heapPercentage: auto` to enable adaptive sizing. The next start uses the new settings with the existing world.
 
 The default 500m CPU request affects scheduling. Set `resources.limits.cpu` if you need a hard CPU limit. For example, a limit of `1500m` lets Java size its thread pools for two processors if both are available. The kernel still enforces 1.5 CPUs. See [JVM sizing](runtime.md#jvm-sizing) for the collector settings.
 

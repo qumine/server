@@ -12,7 +12,7 @@ The Wolfi builder and Temurin images are pinned by digest. Wolfi package version
 
 ### Catalog
 
-The release catalog maps each software and game version to a digest-pinned shared image, the Java world data version and a loader version where applicable. Bedrock and Pumpkin use `dataVersion: 0` and separate formats. Upgrade the operator and its CRDs before applying a catalog with native entries.
+The [release catalog](https://github.com/qumine/server/releases/latest/download/catalog.yaml) maps each software and game version to a digest-pinned shared image, the Java world data version and a loader version where applicable. Bedrock and Pumpkin use `dataVersion: 0` and separate formats. Upgrade the operator and its CRDs before applying a catalog with native entries.
 
 ```sh
 go run ./cmd/catalog resolve vanilla:26.4 fabric:26.4@0.20.1
@@ -29,31 +29,9 @@ xargs go run ./cmd/catalog build \
   --name default --out catalog.yaml < catalog/release.txt
 ```
 
-`catalog build` validates the requested pins, builds each runtime once and checks that the registry serves its digest. `--release-version X.Y.Z` produces tags such as `java25-vX.Y.Z`. Without that flag the tag is simply `java25`. Use `--platform` for a multi-architecture registry. Bedrock requires linux/amd64 even when the native image supports both architectures. Apply the resulting file with `kubectl apply --server-side -f catalog.yaml` on the intended operator cluster.
+`catalog build` validates the requested pins, builds each runtime once and checks that the registry serves its digest. `--release-version X.Y.Z` produces tags such as `java25-vX.Y.Z`. Without that flag the tag is simply `java25`. Use `--platform` for a multi-architecture registry. Bedrock requires linux/amd64 even when the native image supports both architectures. Upgrade the operator and its CRDs before applying a catalog with native entries. Apply the resulting file with `kubectl apply --server-side -f catalog.yaml` on the intended operator cluster.
 
 The catalog CLI enables upstream resolution for the Java groups it publishes by default. The generated `spec.javaRuntimes` includes one approved digest per JVM. Set `catalog build --upstream=false` to restrict a catalog to the exact `spec.images` rows. A release build still requires locked defaults for every requested target. Additional versions selected by a server do not need entries in `release.txt`.
-
-### Sample catalog
-
-This example illustrates two entries sharing one digest. The digest and version numbers here are examples. Always use the generated catalog to deploy.
-
-```yaml
-apiVersion: qumine.io/v1alpha1
-kind: MinecraftRuntimeCatalog
-metadata:
-  name: default
-spec:
-  images:
-    - type: Vanilla
-      version: "26.4"
-      image: registry.example.com/qumine/server@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
-      dataVersion: 5136
-    - type: Fabric
-      version: "26.4"
-      image: registry.example.com/qumine/server@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
-      dataVersion: 5136
-      loaderVersion: "0.20.1"
-```
 
 ## Tests
 
@@ -76,7 +54,7 @@ Omit `SMOKE_START_ONLY` for the full modern Java test. The loader tests run the 
 ## Access reconciliation
 
 - **Access changes** are polled every 5 s. kubelet replaces the file through a symlink swap. A change is applied at the next poll. The latest valid file is applied again until all its console commands succeeded, also when it goes back to content applied before; after each failure the next attempt waits twice as long, from 5 s up to 5 minutes, so a rate-limited player lookup is not hammered.
-  - **Who wins.** The lists are asserted when the access file's `generation` changes (the operator changes it only when the operators or the allowlist change): listed operators and players are made present at their listed level, `white-list` is set as listed, entries the runtime added are removed once unlisted, and entries added in game are kept. Between changes, in-game changes stand, also to listed entries: a `/deop`, `/whitelist remove` or `/whitelist off` survives restarts until the next access change. Generation 0 (an older operator) is asserted at every change and every start, as before. Once a generation is asserted in full (every listed operator at its listed level, the allowlist written and reloaded, `whitelist on|off` answered), `.qumine/access.json` records it with the lists; a live change that cannot be exact yet (a level other than `op-permission-level`, a `bypassesPlayerLimit` change, a name not confirmed) is recorded only by the next start, which writes the files by UUID.
+  - **Who wins.** The lists are asserted when the access file's `generation` changes (the operator changes it only when the operators or the allowlist change): listed operators and players are made present at their listed level, `white-list` is set as listed, entries the runtime added are removed once unlisted, and entries added in game are kept. Between changes, in-game changes stand, also to listed entries: a `/deop`, `/whitelist remove` or `/whitelist off` survives restarts until the next access change. Generation 0 (the standalone chart) is asserted at every change and every start. Once a generation is asserted in full (every listed operator at its listed level, the allowlist written and reloaded, `whitelist on|off` answered), `.qumine/access.json` records it with the lists; a live change that cannot be exact yet (a level other than `op-permission-level`, a `bypassesPlayerLimit` change, a name not confirmed) is recorded only by the next start, which writes the files by UUID.
   - **At start**, an asserted generation leaves `ops.json`, `whitelist.json` and `white-list` as the game left them; only allowlist names resolved since are added. A new generation merges the lists into the files.
   - **Live**, a new generation is compared with the files, not with what the runtime last sent: a listed operator missing from `ops.json` is opped again, one at another level is set again with the steps below, `whitelist.json` is rewritten when a listed player is missing, and `whitelist on|off` runs when `server.properties` differs. The same generation sends nothing, except a reload for names resolved since.
   - `whitelist.json` is rewritten, then `whitelist reload` and `whitelist on|off` run. A failed reload is retried on its own; the rewritten file counts as written. A listed name whose lookup failed is left out for now and the change is retried; a name no account has waits for the next change or start.
@@ -101,23 +79,15 @@ The image supplies [a Java 8-compatible probe](../jvm/probe/) with checksum-pinn
 
 The JVM observer reads only the identifiers in the concurrent session indexes. SVC 2.6 uses player UUIDs. The experimental 2.7 adapter uses connection IDs and checks protocol 20 compatibility. This integration depends on internal class layouts. A changed layout can disable registration. Check `voice.probe` in the authenticated status API, and retest after SVC releases. `test/voice/check.sh` exercises mixed IDs with a synthetic 2.7 layout using a JDK and the pinned `ASM_JAR`.
 
-## Contract notes
-
-Where this runtime goes beyond or differs from `api/agent/v1` and `api/runtime/v1`:
-
-- **Folia** cannot take consistent live backups (no `save-all`). Such a backup fails with a message rather than a 409, so a future Folia with `save-all` works unchanged.
-- **`/readyz` without a server** (`serve --no-server`) answers 503 as specified. Probe `/healthz` for agent-only Pods.
-- **Backup excludes** add `plugins/.paper-remapped/` (Paper rebuilds it at start), the loaders' `.cache/quilt_loader/remappedJars/`, `.cache/quilt_loader/transform-cache-server/`, `.fabric/remappedJars/`, `.fabric/processedMods/` and `.cache/jij/` (rebuilt at start too), `lost+found/` and `.qumine/tmp/` to the documented list.
-- **Archive layout.** A single top-level folder that holds `level.dat` directly is moved to `world/` instead of being stripped, and a custom `level-name` is moved to `world` after a restore. Without both, imported worlds would be ignored, because the runtime enforces `level-name=world`.
-
 ## Layout
 
 | Path | Purpose |
 |---|---|
 | `cmd/qumine-agent` | Entrypoint |
-| `cmd/fetch-server` | Resolve, download and prepare artifacts, including the Java catalog lock step |
+| `cmd/fetch-server` | Prepare a Java installation and record its digest for `catalog lock` |
 | `cmd/qumine-mirror` | Serve verified runtime downloads from the private cache |
 | `cmd/catalog` | Image build and catalog tool |
+| `cmd/verify-backup` | Rehearse a restore from a local archive |
 | `agent` | Startup checks, supervision and API lifecycle |
 | `cgroup`, `gclog` | Container resource limits and JVM heap readings |
 | `voice`, `jvm/probe` | Voice bridge and in-process game telemetry |

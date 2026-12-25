@@ -23,7 +23,7 @@ kubectl -n games describe pod survival-server-0
 ```sh
 kubectl -n games logs survival-server-0 -c server --previous
 kubectl -n games get pod survival-server-0 \
-  -o jsonpath='{.status.containerStatuses[*].lastState.terminated.reason}{"\\n"}'
+  -o jsonpath='{.status.containerStatuses[*].lastState.terminated.reason}{"\n"}'
 ```
 
 - **Invalid configuration** — Compare your values with the [chart defaults](values.md). Quote the version. Check the selected game, loader and edition.

@@ -57,7 +57,6 @@ Use temporary directories and fake server processes for normal tests. Run `make 
 Format changed Go files with `gofmt` and run the checks relevant to your change. CI runs the full suite. To reproduce all the local checks, use the commands below.
 
 ```sh
-go mod tidy -diff
 go mod verify
 make lint verify vet server-build chart
 make test
@@ -69,21 +68,7 @@ make test
 
 Use a temporary data directory. Keep customer worlds, real server configs and private download URLs out of fixtures. The catalog build pushes images. Use a disposable local registry for publishing tests.
 
-```sh
-make server-image RUNTIME=java25 SERVER_IMAGE=qumine/server:dev
-```
-
-The build creates `qumine/server:dev` without downloading Minecraft. See [the runtime table](docs/helm.md#software-and-versions) for other values of `RUNTIME`. To change an upstream build or loader, [refresh its pin](docs/maintenance.md#prepare-a-version). With kind, use `kind load docker-image qumine/server:dev`. With minikube, use `minikube image load qumine/server:dev`. Clusters that share your Docker image store can use the image directly.
-
-Read the [Minecraft EULA](https://aka.ms/MinecraftEULA) first. Only run the install command if you accept it. Then [connect to the server](docs/quickstart.md#join-your-world).
-
-```sh
-helm upgrade --install survival charts/server \
-  -n games --create-namespace \
-  --set image.repository=qumine/server \
-  --set image.tag=dev \
-  --set eulaAccepted=true
-```
+[Build and install from source](docs/quickstart.md#from-source) covers the image, the local cluster and the chart. Use `helm upgrade --install` for repeated runs. To change an upstream build or loader, [refresh its pin](docs/maintenance.md#prepare-a-version).
 
 ## Commits and pull request titles
 
@@ -117,4 +102,4 @@ Keep one behavior change per pull request. Link any related issue, explain the u
 
 Update [the reference](docs/reference.md) and [chart guide](docs/helm.md) when applicable. Add a short entry under [Unreleased](CHANGELOG.md#unreleased) for user-facing changes. Keep examples free of private data.
 
-CI runs race-enabled tests, formatting and packaging checks, dependency integrity checks and component-specific safeguards. Dependabot proposes dependency updates separately. [Release steps](docs/maintenance.md) are for maintainers.
+[Release steps](docs/maintenance.md) are for maintainers.

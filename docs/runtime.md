@@ -65,7 +65,7 @@ After these checks the API starts (`/healthz` 200, `/readyz` 503, status `Starti
 
 The sequence below describes Java. See [native settings](helm.md#bedrock-and-pumpkin) for Bedrock and Pumpkin.
 
-1. **Config and game selection.** The agent checks EULA acceptance and reads the [bundled defaults](../charts/server/versions.json). For Java, [upstream resolution](compatibility.md) can supply other versions and exact pack loaders. An invalid pin, incompatible JVM or conflicting operator metadata prevents startup. Existing custom images can still supply a fixed `runtime.json` through `QUMINE_RUNTIME_INFO`.
+1. **Config and game selection.** The agent checks EULA acceptance and reads the [bundled defaults](../charts/server/versions.json). For Java, [upstream resolution](compatibility.md) can supply other versions and exact pack loaders. An invalid pin, incompatible JVM or conflicting operator metadata prevents startup. A custom image can still supply a fixed `runtime.json` through `QUMINE_RUNTIME_INFO`, but only while `QUMINE_RUNTIME` is empty. Clear it in an image built from a QuMine image.
 2. **Bootstrap** runs on an empty volume or resumes after interrupted extraction.
    - `archive`: downloaded into the data volume, verified, then extracted with the restore code. Applied once: a marker in `.qumine/bootstrap.json` stops a re-import when the archive had no world or the world is deleted later.
    - `newWorld`: applied through `server.properties` during property setup.
@@ -143,7 +143,7 @@ Java 8 and 11 images require G1. At each launch the agent reads the Java major v
 | 12 GiB | 88% | 10.56 GiB |
 | 16–32 GiB | 90% | 14.40–28.80 GiB |
 
-Above 32 GiB the target is the larger of 28.8 GiB and 75% of the limit. This avoids moving G1 past the compressed object reference range earlier than the previous default. For workloads with heavy native allocations, set a lower fixed percentage and check [container and heap metrics](monitoring.md#reading-the-metrics).
+Above 32 GiB the target is the larger of 28.8 GiB and 75% of the limit. The target stays at 28.8 GiB up to a 38.4 GiB limit, so G1 keeps compressed object references longer than it would at a constant 90%. For workloads with heavy native allocations, set a lower fixed percentage and check [container and heap metrics](monitoring.md#reading-the-metrics).
 
 **Runtime JSON.** The chart translates `auto` to `server.jvm.adaptiveHeap: true` with a required numeric `heapPercentage` of 75. Older agents ignore the new field. They and agents without a readable limit use the numeric percentage. Without `adaptiveHeap`, the numeric percentage stays fixed, including an explicit 75. Direct JSON writers should always supply an integer from 25 to 90 for `heapPercentage`.
 
