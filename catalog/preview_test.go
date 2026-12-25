@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -44,12 +45,7 @@ func testPreview(t *testing.T) {
 		}
 	}))
 	build := func(name string) input {
-		item := input{Name: name}
-		item.Server.Software = runtimev1.Software{Type: runtimev1.SoftwareFabric, Version: "1.21.1"}
-		item.Server.Game.MaxPlayers = 5
-		item.Server.TimeZone = "UTC"
-		item.Server.ProxyProtocol = runtimev1.ProxyProtocolNone
-		item.Server.JVM = runtimev1.JVM{GarbageCollector: runtimev1.GarbageCollectorG1, HeapPercentage: 75}
+		item := previewInput(name, runtimev1.Software{Type: runtimev1.SoftwareFabric, Version: "1.21.1"})
 		item.Server.Modpack = &runtimev1.Modpack{URL: host + "/test", Checksum: fmt.Sprintf("sha512:%x", sha512.Sum512(archive))}
 		return item
 	}
@@ -91,6 +87,91 @@ func testPreview(t *testing.T) {
 	if results[0].Proposed.LoaderVersion != "0.20.1" || !strings.Contains(results[4].Reason, "5023") || downloads.Load() != 2 {
 		t.Fatalf("report: %s, requests: %d", &out, downloads.Load())
 	}
+}
+
+// The Operator keeps a server on the software it already runs when an
+// administrator deprecates or removes it, and refuses it for any other. No
+// case needs the network: the running image has its own pins.
+func TestPreviewWithdrawnSoftware(t *testing.T) {
+	dir := t.TempDir()
+	const java, newer, native = "r/server@sha256:01", "r/server@sha256:02", "r/server@sha256:03"
+	catalog := func(images ...imageEntry) string {
+		cat := catalogFile{Kind: "MinecraftRuntimeCatalog"}
+		cat.Spec.Images = slices.Concat(images, []imageEntry{{Type: "Paper", Version: "1.21.11", Image: java, DataVersion: 4671}})
+		data, err := json.Marshal(cat)
+		if err != nil {
+			t.Fatal(err)
+		}
+		file := filepath.Join(dir, fmt.Sprintf("catalog-%d.yaml", len(images)))
+		if err := os.WriteFile(file, data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return file
+	}
+	removed := catalog()
+	deprecated := catalog(imageEntry{Type: "Paper", Version: "26.3", Image: newer, DataVersion: 5023, Build: "277", Deprecated: true},
+		imageEntry{Type: "Bedrock", Version: "1.26.60.2", Image: native, Deprecated: true})
+
+	paper := runtimev1.Runtime{Type: runtimev1.SoftwarePaper, Version: "26.3", Build: "277", DataVersion: 5023, Image: java}
+	unbundled := paper
+	unbundled.Build = "250"
+	bedrock := runtimev1.Runtime{Type: runtimev1.SoftwareBedrock, Version: "1.26.60.2", Image: native}
+	vanilla := runtimev1.Runtime{Type: runtimev1.SoftwareVanilla, Version: "26.3", DataVersion: 5023, Image: java}
+	for _, tc := range []struct {
+		name, catalog string
+		running       runtimev1.Runtime
+		selected      runtimev1.Software
+		image         string // proposed if compatible
+		want          string // reason if blocked
+	}{
+		{"deprecated, running", deprecated, paper, runtimev1.Software{Type: "Paper", Version: "26.3"}, newer, ""},
+		{"deprecated, running with its build pinned", deprecated, unbundled, runtimev1.Software{Type: "Paper", Version: "26.3", Build: "250"}, java, ""},
+		{"deprecated, running and no longer bundled", deprecated, bedrock, runtimev1.Software{Type: "Bedrock", Version: "1.26.60.2"}, native, ""},
+		{"deprecated, newly selected", deprecated, vanilla, runtimev1.Software{Type: "Paper", Version: "26.3"}, "", "deprecated"},
+		{"deprecated, another build selected", deprecated, paper, runtimev1.Software{Type: "Paper", Version: "26.3", Build: "250"}, "", "deprecated"},
+		{"removed, running", removed, paper, runtimev1.Software{Type: "Paper", Version: "26.3"}, java, ""},
+		{"removed, running and no longer bundled", removed, bedrock, runtimev1.Software{Type: "Bedrock", Version: "1.26.60.2"}, native, ""},
+		{"removed, newly selected", removed, vanilla, runtimev1.Software{Type: "Paper", Version: "26.3"}, "", "no eligible image"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			in := previewInput(tc.name, tc.selected)
+			in.Runtime = tc.running
+			data, err := json.Marshal(in)
+			if err != nil {
+				t.Fatal(err)
+			}
+			file := filepath.Join(t.TempDir(), "config.json")
+			if err := os.WriteFile(file, data, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			var out bytes.Buffer
+			err = Preview{Versions: "../" + VersionsFile, Catalog: tc.catalog, JSON: true}.Run(t.Context(), []string{file}, &out)
+			var got []result
+			if jerr := json.Unmarshal(out.Bytes(), &got); jerr != nil || len(got) != 1 {
+				t.Fatalf("report %s: %v", &out, jerr)
+			}
+			if tc.image == "" {
+				if err == nil || got[0].Status != "blocked" || !strings.Contains(got[0].Reason, tc.want) {
+					t.Errorf("%+v, want blocked: %s", got[0], tc.want)
+				}
+				return
+			}
+			if p := got[0].Proposed; err != nil || p.Version != tc.running.Version || p.Build != tc.running.Build || p.Image != tc.image || p.InstallSHA256 == strings.Repeat("0", 64) {
+				t.Errorf("%+v, %v", got[0], err)
+			}
+		})
+	}
+}
+
+// previewInput is a complete configuration for sw.
+func previewInput(name string, sw runtimev1.Software) input {
+	in := input{Name: name}
+	in.Server.Software = sw
+	in.Server.Game.MaxPlayers = 5
+	in.Server.TimeZone = "UTC"
+	in.Server.ProxyProtocol = runtimev1.ProxyProtocolNone
+	in.Server.JVM = runtimev1.JVM{GarbageCollector: runtimev1.GarbageCollectorG1, HeapPercentage: 75}
+	return in
 }
 
 // truncatedPack is a server ZIP whose compressed manifest ends early, so

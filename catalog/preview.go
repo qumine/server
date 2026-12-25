@@ -1,6 +1,7 @@
 package catalog
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -95,17 +96,23 @@ func inputs(filename string) ([]input, error) {
 	return list, nil
 }
 
-func (cat *catalogFile) candidate(cfg *runtimev1.Config) error {
-	sw := cfg.Server.Software
+// candidate sets cfg's runtime to what the Operator would select from the
+// catalog. It reports whether that is the running image and pins, which cfg
+// then keeps: a server stays on software that was deprecated or removed as
+// long as its selection does not change.
+func (cat *catalogFile) candidate(cfg *runtimev1.Config) (kept bool, err error) {
+	sw, old := cfg.Server.Software, cfg.Runtime
 	rt := runtimev1.Runtime{Type: sw.Type, Version: sw.Version, Resolve: sw.Type != runtimev1.SoftwareBedrock}
 	if cat == nil {
 		cfg.Runtime = rt
-		return nil
+		return false, nil
 	}
 	if !runtimev1.ValidPin(sw.Version) {
-		return errors.New("select an exact game version")
+		return false, errors.New("select an exact game version")
 	}
-	family, native := false, ""
+	same := old.Type == sw.Type && old.Version == sw.Version &&
+		(sw.Build == "" || sw.Build == old.Build) && (sw.LoaderVersion == "" || sw.LoaderVersion == old.LoaderVersion)
+	family, native, deprecated := false, "", false
 	for _, e := range cat.Spec.Images {
 		if e.Type != string(sw.Type) {
 			continue
@@ -116,13 +123,20 @@ func (cat *catalogFile) candidate(cfg *runtimev1.Config) error {
 		if e.Version != sw.Version {
 			continue
 		}
-		if e.Deprecated {
-			return fmt.Errorf("%s %s has been deprecated", sw.Type, sw.Version)
+		if e.Deprecated && !same {
+			return false, fmt.Errorf("%s %s has been deprecated", sw.Type, sw.Version)
 		}
+		deprecated = e.Deprecated
 		rt.Image, rt.LoaderVersion, rt.DataVersion = e.Image, e.LoaderVersion, e.DataVersion
 	}
 	rt.Resolve = false
-	if family && !sw.Type.Native() && (rt.Image == "" || cfg.Server.Modpack != nil || sw.Build != "" || sw.LoaderVersion != "" && sw.LoaderVersion != rt.LoaderVersion) {
+	override := sw.Build != "" || sw.LoaderVersion != "" && sw.LoaderVersion != rt.LoaderVersion
+	custom := override || cfg.Server.Modpack != nil
+	// A deprecated version is never resolved anew. A removed one is only if a
+	// check pinned it before, which needs a current image.
+	keep := deprecated && (custom || rt.Image == old.Image && rt.LoaderVersion == old.LoaderVersion) ||
+		same && rt.Image == "" && old.InstallSHA256 == ""
+	if family && !keep && !sw.Type.Native() && (rt.Image == "" || custom) {
 		for _, j := range cat.Spec.JavaRuntimes {
 			if j.JavaMajor == sw.JavaMajor() {
 				rt.Image, rt.Resolve = j.Image, true
@@ -131,17 +145,20 @@ func (cat *catalogFile) candidate(cfg *runtimev1.Config) error {
 		}
 	}
 	// Every Pumpkin release runs in the one native image.
-	if sw.Type == runtimev1.SoftwarePumpkin && rt.Image == "" && len(cat.Spec.JavaRuntimes) > 0 {
+	if sw.Type == runtimev1.SoftwarePumpkin && !keep && rt.Image == "" && len(cat.Spec.JavaRuntimes) > 0 {
 		rt.Image, rt.Resolve = native, native != ""
 	}
-	if rt.Image == "" {
-		return fmt.Errorf("catalog has no eligible image for %s %s", sw.Type, sw.Version)
+	if keep || same && rt.Image == "" {
+		return old.Image != "" && !old.Resolve, nil
 	}
-	if !rt.Resolve && (sw.Build != "" || sw.LoaderVersion != "" && sw.LoaderVersion != rt.LoaderVersion) {
-		return errors.New("catalog does not allow this build or loader override")
+	if rt.Image == "" {
+		return false, fmt.Errorf("catalog has no eligible image for %s %s", sw.Type, sw.Version)
+	}
+	if !rt.Resolve && override {
+		return false, errors.New("catalog does not allow this build or loader override")
 	}
 	cfg.Runtime = rt
-	return nil
+	return false, nil
 }
 
 func classify(err error) string {
@@ -173,7 +190,8 @@ func (cache checks) preview(ctx context.Context, in input, cat *catalogFile, rs 
 		row.Reason = fmt.Sprintf("world saved by %s cannot move to %s", old.Type, sw.Type)
 		return row
 	}
-	if err := cat.candidate(&in.Config); err != nil {
+	kept, err := cat.candidate(&in.Config)
+	if err != nil {
 		row.Reason = err.Error()
 		return row
 	}
@@ -193,6 +211,11 @@ func (cache checks) preview(ctx context.Context, in input, cat *catalogFile, rs 
 		row = cached
 		row.Name, row.Current = in.Name, old
 	} else {
+		if kept {
+			// The running image has its own pins, which this release may have
+			// dropped. With a digest the check takes the runtime as given.
+			in.Runtime.InstallSHA256 = cmp.Or(old.InstallSHA256, strings.Repeat("0", sha256.Size*2))
+		}
 		report, err := agent.Preview(ctx, &in.Config, rs, dl)
 		if err != nil {
 			row.Status, row.Reason = classify(err), err.Error()
@@ -201,6 +224,9 @@ func (cache checks) preview(ctx context.Context, in input, cat *catalogFile, rs 
 			row.Status, row.Source = "compatible", report.Source
 			row.Proposed = runtimev1.Runtime{Type: r.Type, Version: r.Version, LoaderVersion: r.LoaderVersion, Build: r.Build,
 				DataVersion: r.DataVersion, Image: in.Runtime.Image, InstallSHA256: report.InstallSHA256}
+			if kept {
+				row.Proposed = old
+			}
 		}
 		cache[key] = row
 	}
