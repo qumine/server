@@ -167,9 +167,19 @@ func (s *Syncer) removeIfUnchanged(in installed, replacement string) error {
 }
 
 // pruneCache removes cached files no listed addon uses, and stale
-// temporary downloads.
+// temporary downloads. Behind a symbolic link it could be the world.
 func (s *Syncer) pruneCache(keep map[string]bool) {
 	_ = s.Dir.Update(func() error {
+		for dir := cacheDir; dir != "."; dir = filepath.Dir(dir) {
+			fi, err := s.Dir.Root().Lstat(dir)
+			if errors.Is(err, fs.ErrNotExist) {
+				continue
+			}
+			if err != nil || !fi.IsDir() {
+				s.log().Warn("not cleaning the addon cache: expected a directory without symbolic links", "path", dir)
+				return nil
+			}
+		}
 		entries, err := fs.ReadDir(s.Dir.Root().FS(), cacheDir)
 		if err != nil {
 			return nil

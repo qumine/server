@@ -85,7 +85,7 @@ The sequence below describes Java. See [native settings](helm.md#bedrock-and-pum
 5. **Paper, Purpur, Leaf and Folia configuration.** `proxies.proxy-protocol` in `config/paper-global.yml` follows `server.proxyProtocol`. The file is merged, so its other keys and comments survive. With only a legacy `paper.yml` (pre-1.19 imports), the setting goes there, so Paper's migration carries it over.
    - Velocity forwarding (`proxies.velocity.enabled`) and BungeeCord forwarding (`spigot.yml` `settings.bungeecord`) are forced off. Both trust identities forwarded by a proxy, which would defeat `online-mode`, and the gateway is not such a proxy.
    - Vanilla, Fabric, Quilt, Forge and NeoForge get none of this. The operator sends `None` for them.
-6. **Addons** are downloaded over https and verified with sha256 or sha512. They are cached by checksum under `cache/qumine/addons/`, which backups leave out, and installed to `plugins/<name>.jar`, `mods/<name>.jar` or `world/datapacks/<name>.zip`.
+6. **Addons** are downloaded over https and verified with sha256 or sha512. They are cached by checksum under `cache/qumine/addons/`, which backups leave out and the runtime does not clean behind a symbolic link, and installed to `plugins/<name>.jar`, `mods/<name>.jar` or `world/datapacks/<name>.zip`.
    - Mods are checked before any is installed, see [`Mod` addons](content.md#mod-addons).
    - A path the modpack installed (recorded in `.qumine/modpack.json`) is not the addons' own: an addon there fails the start with `AddonConflict`.
    - The runtime records what it installed in `.qumine/addons.json`.
