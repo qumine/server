@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"log/slog"
 	"regexp"
 	"slices"
 	"strconv"
@@ -9,6 +10,8 @@ import (
 	"time"
 
 	agentv1 "github.com/qumine/server/api/agent/v1"
+
+	"github.com/qumine/server/console"
 )
 
 // Native executables have no JVM. Ask only while ready, and suppress just
@@ -110,4 +113,22 @@ func (m *nativeMetrics) observe(line string) bool {
 	}
 	m.requested = time.Time{}
 	return true
+}
+
+// setDifficulty applies the difficulty once Pumpkin accepts players: it never
+// reads default_difficulty, and a new world is always Normal. A hardcore world
+// is locked to Hard.
+func setDifficulty(ctx context.Context, st *state, con *console.Console, difficulty string, interval time.Duration, log *slog.Logger) {
+	t := time.NewTicker(interval)
+	defer t.Stop()
+	for !st.Ready() {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+	if err := con.Command("difficulty " + strings.ToLower(difficulty)); err != nil {
+		log.Warn("setting the difficulty", "err", err)
+	}
 }

@@ -48,6 +48,8 @@ type state struct {
 	// file with this generation (other than 0) is not asserted again.
 	AppliedGeneration int64    `json:"appliedGeneration,omitempty"`
 	Asserted          asserted `json:"asserted"`
+	// Managed: an access file listed operators or an allowlist once.
+	Managed bool `json:"managed,omitempty"`
 }
 
 // asserted are the lists of the access file of AppliedGeneration, with
@@ -62,6 +64,9 @@ type Manager struct {
 	Dir      *datadir.Dir
 	Resolver Resolver
 	Log      *slog.Logger
+	// Pumpkin keeps the lists in data/ and the allowlist's switch in
+	// pumpkin.toml, which the server itself never updates.
+	Pumpkin bool
 
 	mu     sync.Mutex
 	st     state
@@ -168,11 +173,11 @@ func (m *Manager) addResolved(players []player) (added bool, err error) {
 	if len(resolved) == 0 {
 		return false, nil
 	}
-	current, err := readJSONList[player](m.Dir, whitelistFile, m.log())
+	current, err := readJSONList[player](m.Dir, m.path(whitelistFile), m.log())
 	if err != nil {
 		return false, err
 	}
-	if err := writeJSONList(m.Dir, whitelistFile, merge(current, nil, resolved)); err != nil {
+	if err := writeJSONList(m.Dir, m.path(whitelistFile), merge(current, nil, resolved)); err != nil {
 		return false, fmt.Errorf("writing whitelist.json: %w", err)
 	}
 	m.st.Allowlist = append(m.st.Allowlist, resolved...)
@@ -206,11 +211,11 @@ func (m *Manager) Prepare(ctx context.Context, a *runtimev1.Access) (retry bool,
 	}
 	prev := slices.Concat(m.st.Operators, m.st.RemovedOperators, m.st.UncertainOperators)
 	err = m.Dir.Update(func() error {
-		currentOps, err := readJSONList[operator](m.Dir, opsFile, m.log())
+		currentOps, err := readJSONList[operator](m.Dir, m.path(opsFile), m.log())
 		if err != nil {
 			return err
 		}
-		currentPlayers, err := readJSONList[player](m.Dir, whitelistFile, m.log())
+		currentPlayers, err := readJSONList[player](m.Dir, m.path(whitelistFile), m.log())
 		if err != nil {
 			return err
 		}
@@ -224,13 +229,14 @@ func (m *Manager) Prepare(ctx context.Context, a *runtimev1.Access) (retry bool,
 		if err != nil {
 			return err
 		}
-		if err := m.Dir.WriteFile(whitelistFile, listData, 0644); err != nil {
+		if err := m.Dir.WriteFile(m.path(whitelistFile), listData, 0644); err != nil {
 			return fmt.Errorf("writing whitelist.json: %w", err)
 		}
-		if err := m.Dir.WriteFile(opsFile, opsData, 0644); err != nil {
+		if err := m.Dir.WriteFile(m.path(opsFile), opsData, 0644); err != nil {
 			return fmt.Errorf("writing ops.json: %w", err)
 		}
 		m.st.RemovedOperators, m.st.UncertainOperators = nil, nil
+		m.st.manage(a)
 		enabled := allowlistEnabled(a)
 		m.st.Operators, m.st.Allowlist, m.st.AllowlistEnabled = ops, players, &enabled
 		m.st.AppliedGeneration = a.Generation

@@ -346,6 +346,12 @@ configs:
 			t.Errorf("%s %s: %v %s", c.opts, c.version, err, out)
 		}
 	}
+	if out, err := render("--set", "eulaAccepted=true,software=Pumpkin,access.allowlist.enabled=true,properties[0].name=spawn_protection", "--set-string", "version=26.4,properties[0].value=3"); err != nil || !bytes.Contains(out, []byte("spawn_protection")) {
+		t.Errorf("Pumpkin access and properties: %v %s", err, out)
+	}
+	if _, err := render("--set", "eulaAccepted=true,software=Bedrock,access.allowlist.enabled=true", "--set-string", "version=1.26.71.1"); err == nil {
+		t.Error("accepted access lists on Bedrock")
+	}
 	// A portable lock deliberately chooses a non-default loader.
 	lock := "runtimeLock.installSHA256=" + strings.Repeat("b", 64)
 	pins := []string{"--set-string", "runtimeLock.runtime.type=Fabric", "--set-string", "runtimeLock.runtime.version=1.21.1", "--set-string", "runtimeLock.runtime.loaderVersion=0.18.2", "--set", "runtimeLock.runtime.dataVersion=3955", "--set-string", lock}

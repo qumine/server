@@ -65,6 +65,19 @@ func TestWire(t *testing.T) {
 				ProxyProtocol: ProxyProtocolNone,
 			},
 		}},
+		{"config-pumpkin.json", Config{
+			Runtime: Runtime{Type: SoftwarePumpkin, Version: "26.4",
+				Image: "ghcr.io/qumine/runtime@sha256:" + strings.Repeat("4", 64), Build: "0.3.0"},
+			Server: ServerConfig{
+				EULAAccepted:  true,
+				Software:      Software{Type: SoftwarePumpkin, Version: "26.4"},
+				Game:          Game{MaxPlayers: 20},
+				Properties:    []Property{{Name: "networking.java.view_distance", Value: "10"}},
+				Bedrock:       true,
+				TimeZone:      "UTC",
+				ProxyProtocol: ProxyProtocolV2,
+			},
+		}},
 		{"config-loader.json", Config{
 			Runtime: Runtime{Type: SoftwareFabric, Version: "1.21.1",
 				Image: "ghcr.io/qumine/runtime@sha256:" + strings.Repeat("3", 64), DataVersion: 3955, LoaderVersion: "0.16.10"},

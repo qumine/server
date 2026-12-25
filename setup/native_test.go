@@ -10,6 +10,8 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -97,41 +99,107 @@ func TestBedrockRestart(t *testing.T) {
 	}
 }
 
+// A second start keeps what the owner put in the file, resets what the
+// platform relies on, and gives a setting removed from the spec back to
+// Pumpkin's default.
 func TestPumpkinRestart(t *testing.T) {
 	d, err := datadir.Open(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer d.Close()
-	for name, data := range map[string]string{"world/level.dat": "save", "pumpkin.toml": "seed = \"existing\"\nview_distance = 7\n[networking.java]\nonline_mode = false\n"} {
+	for name, data := range map[string]string{"world/level.dat": "save", "pumpkin.toml": `
+seed = "existing"
+view_distance = 7
+white_list = true
+[chat]
+format = "mine"
+[networking.java]
+online_mode = false
+[networking.proxy.velocity]
+enabled = true
+[update_checker]
+enabled = true
+`} {
 		if err := d.WriteFile(name, []byte(data), 0644); err != nil {
 			t.Fatal(err)
 		}
 	}
-	cfg := runtimev1.ServerConfig{Game: runtimev1.Game{MaxPlayers: 14}, Bootstrap: &runtimev1.Bootstrap{NewWorld: &runtimev1.NewWorld{Seed: "different"}}}
-	if err := Pumpkin(d, cfg); err != nil {
-		t.Fatal(err)
+	start := func(in PumpkinInput) (map[string]any, []string) {
+		t.Helper()
+		skipped, err := Pumpkin(d, in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out map[string]any
+		if err := toml.Unmarshal([]byte(read(t, filepath.Join(d.Path, "pumpkin.toml"))), &out); err != nil {
+			t.Fatal(err)
+		}
+		return out, skipped
 	}
-	var out map[string]any
-	if err := toml.Unmarshal([]byte(read(t, filepath.Join(d.Path, "pumpkin.toml"))), &out); err != nil {
-		t.Fatal(err)
+	check := func(out map[string]any, want map[string]any) {
+		t.Helper()
+		for key, w := range want {
+			p := pumpkinSettings{cfg: out}
+			var got any
+			if section, name := p.table(key, false); section != nil {
+				got = section[name]
+			}
+			if !reflect.DeepEqual(got, w) {
+				t.Errorf("%s = %#v, want %#v", key, got, w)
+			}
+		}
 	}
-	java := out["networking"].(map[string]any)["java"].(map[string]any)
-	if out["seed"] != "existing" || out["view_distance"] != int64(7) || java["online_mode"] != true || java["max_players"] != int64(14) {
-		t.Fatalf("unexpected settings %v", out)
+	srv := runtimev1.ServerConfig{
+		Software:      runtimev1.Software{Type: runtimev1.SoftwarePumpkin, Version: "26.4"},
+		Game:          runtimev1.Game{MaxPlayers: 14, MOTD: "Two\nlines"},
+		Bootstrap:     &runtimev1.Bootstrap{NewWorld: &runtimev1.NewWorld{Seed: "different"}},
+		Bedrock:       true,
+		ProxyProtocol: runtimev1.ProxyProtocolV2,
+		Properties: []runtimev1.Property{
+			{Name: "networking.java.view_distance", Value: "9"}, {Name: "pvp.enabled", Value: "false"}, {Name: "tps", Value: "20"},
+			{Name: "resource_pack.java.sha1", Value: "1234567890"}, {Name: "initial_enabled_packs", Value: "vanilla, trade_rebalance"},
+			{Name: "networking.query.enabled", Value: "true"}, {Name: "accepts-transfers", Value: "false"},
+		},
+	}
+	// No allowlist was ever set through the platform, so the owner's stays on.
+	out, skipped := start(PumpkinInput{Server: srv, Access: &runtimev1.Access{Generation: 3}, BedrockIP: "192.0.2.1"})
+	check(out, map[string]any{
+		"seed": "existing", "view_distance": int64(7), "white_list": true, "chat.format": "mine",
+		"networking.java.online_mode": true, "networking.java.max_players": int64(14), "networking.java.motd": "Two\nlines",
+		"networking.java.view_distance": int64(9), "pvp.enabled": false, "tps": 20.0, "resource_pack.java.sha1": "1234567890",
+		"initial_enabled_packs": []any{"vanilla", "trade_rebalance"}, "accepts_transfers": true,
+		"networking.query.enabled": false, "networking.proxy.haproxy.enabled": true, "networking.proxy.velocity.enabled": false,
+		"networking.bedrock.enabled": true, "networking.bedrock.username_prefix": ".", "networking.bedrock.motd": "Two lines",
+		"networking.bedrock.nethernet.external_ip": "192.0.2.1", "update_checker.enabled": false,
+	})
+	if !slices.Equal(skipped, []string{"networking.query.enabled", "accepts-transfers"}) {
+		t.Errorf("skipped %q", skipped)
+	}
+
+	srv.Properties, srv.Bedrock, srv.ProxyProtocol = nil, false, runtimev1.ProxyProtocolNone
+	out, _ = start(PumpkinInput{Server: srv, Access: &runtimev1.Access{Generation: 4, Allowlist: &runtimev1.Allowlist{Enforce: true}}})
+	check(out, map[string]any{
+		"seed": "existing", "white_list": false, "enforce_whitelist": true, "networking.java.view_distance": nil, "tps": nil,
+		"networking.bedrock.enabled": false, "networking.bedrock.motd": nil, "networking.proxy.enabled": false,
+	})
+
+	srv.Properties = []runtimev1.Property{{Name: "networking.java", Value: "x"}}
+	if _, err := Pumpkin(d, PumpkinInput{Server: srv}); err == nil || !strings.Contains(err.Error(), "networking.java is a section") {
+		t.Errorf("a setting over a section: %v", err)
 	}
 }
 
 func TestNativeConfigErrorNamesFile(t *testing.T) {
 	for name, apply := range map[string]func(*datadir.Dir) error{
-		"pumpkin.toml":      func(d *datadir.Dir) error { return Pumpkin(d, runtimev1.ServerConfig{}) },
+		"pumpkin.toml":      func(d *datadir.Dir) error { _, err := Pumpkin(d, PumpkinInput{}); return err },
 		"server.properties": func(d *datadir.Dir) error { return Bedrock(d, t.TempDir(), runtimev1.ServerConfig{}) },
 	} {
 		d := openDir(t, t.TempDir())
 		if err := d.Root().Mkdir(name, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if err := apply(d); err == nil || !strings.HasPrefix(err.Error(), name+": ") {
+		if err := apply(d); err == nil || !strings.Contains(err.Error(), name+": ") {
 			t.Errorf("error does not name %s: %v", name, err)
 		}
 	}

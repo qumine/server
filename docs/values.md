@@ -19,14 +19,14 @@
 | `game.motd` | string | `"A QuMine server"` | Multiplayer description, up to two lines |
 | `timeZone` | string | `"UTC"` | Time zone such as Europe/Zurich |
 
-Optional game fields include `difficulty` (Peaceful, Easy, Normal, Hard), `gameMode` (Survival, Creative, Adventure, Spectator) and boolean `hardcore`. Bedrock excludes Spectator and hardcore. For Pumpkin use [pumpkin.toml](helm.md#bedrock-and-pumpkin) for server-specific settings.
+Optional game fields include `difficulty` (Peaceful, Easy, Normal, Hard), `gameMode` (Survival, Creative, Adventure, Spectator) and boolean `hardcore`. Bedrock excludes Spectator and hardcore. Pumpkin applies the difficulty once it runs.
 
 ## Content and access
 
 | Key | Type | Default | Purpose and choices |
 | --- | --- | --- | --- |
-| `properties` | list | `[]` | String name/value pairs for [server.properties](runtime.md#run). Reserved keys are managed by the agent. Unavailable on Pumpkin. |
-| `access` | map | `{}` | Java operators and allowlist. See [restart behavior](runtime.md#access-changes). |
+| `properties` | list | `[]` | String name/value pairs for [server.properties](runtime.md#run). Reserved keys are managed by the agent. On Pumpkin they are dotted keys of [pumpkin.toml](runtime.md#pumpkin). |
+| `access` | map | `{}` | Operators and allowlist on Java and Pumpkin. See [restart behavior](runtime.md#access-changes). |
 | `configs` | list | `[]` | Java [managed files](runtime.md#managed-configuration). Each needs path, format (Properties, YAML or HOCON) and a set list of string key/value pairs. |
 | `addons` | list | `[]` | Up to 128 [Java addons](customize.md#add-a-plugin). Each needs name (1–64 letters, digits, dots, hyphens or underscores, starting with a letter or digit), kind (Plugin, Mod or Datapack), HTTPS url and sha256: or sha512: checksum. |
 | `modpack` | map or null | `null` | [Modrinth](helm.md#modrinth-modpacks) by default or [ServerZip](helm.md#bring-your-own-server-zip). Set format, checksum, url or local file, and optional exclude patterns. |

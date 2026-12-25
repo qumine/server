@@ -120,10 +120,10 @@ To update, supply a new ZIP and checksum together. Keep the previous ZIP and a m
 
 ### Bedrock and Pumpkin
 
-Use a **new volume** for either native runtime. QuMine does not convert worlds between Java, Bedrock and Pumpkin. Leave Java addons, access lists and JVM options unset. Use stopped-volume backups.
+Use a **new volume** for either native runtime. QuMine does not convert worlds between Java, Bedrock and Pumpkin. Leave Java addons and JVM options unset, and access lists on Bedrock. Use stopped-volume backups.
 
 - **Bedrock** runs Microsoft's [dedicated server](https://www.minecraft.net/en-us/download/server/bedrock) on an amd64 node. It needs outbound Internet access for online services even on a cache hit. Use a load balancer that carries **TCP and UDP on port 19132** to one address. TCP-only port forwarding cannot carry the game traffic. Worlds live in `/data/worlds/world`. Access files include `allowlist.json` and `permissions.json`.
-- **Pumpkin** runs the [Rust implementation](https://github.com/Pumpkin-MC/Pumpkin) for Java clients on TCP 25565, with its Bedrock listener off. QuMine updates managed settings in `/data/pumpkin.toml`, preserving other settings and the world's seed. Use that file for server-specific options. Pumpkin is experimental.
+- **Pumpkin** runs the [Rust implementation](https://github.com/Pumpkin-MC/Pumpkin) for Java clients on TCP 25565, with its Bedrock listener off. Set operators and the allowlist under `access` and other settings by their dotted key under `properties`. See [how the agent applies them](runtime.md#pumpkin). It preserves other settings in `/data/pumpkin.toml` and the world's seed. Pumpkin is experimental.
 
 For a dedicated Bedrock world, run this only if you accept the [Minecraft EULA](https://aka.ms/MinecraftEULA).
 

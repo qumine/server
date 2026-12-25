@@ -12,79 +12,9 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/pelletier/go-toml/v2"
-
 	runtimev1 "github.com/qumine/server/api/runtime/v1"
 	"github.com/qumine/server/datadir"
 )
-
-// Pumpkin reads and expands pumpkin.toml on every boot. Preserve settings
-// the user owns, including the seed generated on first boot.
-func Pumpkin(d *datadir.Dir, srv runtimev1.ServerConfig) error {
-	const filename = "pumpkin.toml"
-	cfg := map[string]any{}
-	data, _, err := readConfig(d.Root(), filename)
-	if err != nil {
-		return fmt.Errorf("%s: %w", filename, err)
-	}
-	if err := toml.Unmarshal(data, &cfg); err != nil {
-		return fmt.Errorf("%s: %w", filename, err)
-	}
-	var sectionErr error
-	section := func(parent map[string]any, key string) map[string]any {
-		v, ok := parent[key].(map[string]any)
-		if !ok {
-			if parent[key] != nil && sectionErr == nil {
-				sectionErr = fmt.Errorf("%s: %s must be a table", filename, key)
-			}
-			v = map[string]any{}
-			parent[key] = v
-		}
-		return v
-	}
-	game := srv.Game
-	cfg["default_level_name"] = datadir.LevelName
-	if game.Difficulty != nil {
-		cfg["default_difficulty"] = *game.Difficulty
-	}
-	if game.GameMode != nil {
-		cfg["default_gamemode"] = *game.GameMode
-	}
-	if game.Hardcore != nil {
-		cfg["hardcore"] = *game.Hardcore
-	}
-	if seed := newWorldSeed(d, srv); seed != "" {
-		cfg["seed"] = seed
-	}
-	net := section(cfg, "networking")
-	java := section(net, "java")
-	java["enabled"] = true
-	java["online_mode"] = true
-	java["encryption"] = true
-	section(java, "authentication")["enabled"] = true
-	java["address"] = "0.0.0.0:25565"
-	java["max_players"] = game.MaxPlayers
-	if game.MOTD != "" {
-		java["motd"] = game.MOTD
-	}
-	section(net, "bedrock")["enabled"] = false
-	section(net, "management")["enabled"] = false
-	section(net, "query")["enabled"] = false
-	section(net, "proxy")["enabled"] = false
-	section(cfg, "telemetry")["enabled"] = false
-	commands := section(cfg, "commands")
-	commands["use_console"] = true
-	commands["use_tty"] = false
-	section(cfg, "logging")["color"] = false
-	if sectionErr != nil {
-		return sectionErr
-	}
-	buf, err := toml.Marshal(cfg)
-	if err != nil {
-		return err
-	}
-	return writeConfig(d, filename, buf)
-}
 
 func newWorldSeed(d *datadir.Dir, srv runtimev1.ServerConfig) string {
 	if b := srv.Bootstrap; b != nil && b.NewWorld != nil && !WorldExists(d.Path) {

@@ -236,10 +236,18 @@ func Message(line string) string {
 // Answer accepts a line whose message starts with one of want, in any
 // case: the server spells a player name as the account does.
 func Answer(want ...string) func(line string) bool {
-	return func(line string) bool {
-		msg := Message(line)
-		return slices.ContainsFunc(want, func(w string) bool {
-			return len(msg) >= len(w) && strings.EqualFold(msg[:len(w)], w)
-		})
-	}
+	return func(line string) bool { return startsWithAny(Message(line), want) }
+}
+
+// PlainAnswer is Answer for Pumpkin, which prints its answers to the console
+// without a prefix. Everything it logs, chat included, starts with the time,
+// so players cannot fake one.
+func PlainAnswer(want ...string) func(line string) bool {
+	return func(line string) bool { return startsWithAny(line, want) }
+}
+
+func startsWithAny(msg string, want []string) bool {
+	return slices.ContainsFunc(want, func(w string) bool {
+		return len(msg) >= len(w) && strings.EqualFold(msg[:len(w)], w)
+	})
 }

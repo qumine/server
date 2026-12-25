@@ -129,8 +129,8 @@
 {{- end }}
 {{- if $native }}
 {{- $_ := unset $server "jvm" }}
-{{- if or .Values.addons .Values.access $jvm.systemProperties (ne (int $jvm.heapPercentage) 75) (ne $jvm.garbageCollector "G1") }}{{ fail "Bedrock and Pumpkin manage their own access and cannot use Java addons or JVM properties" }}{{ end }}
-{{- if and (eq .Values.software "Pumpkin") .Values.properties }}{{ fail "Pumpkin uses pumpkin.toml instead of server.properties" }}{{ end }}
+{{- if or .Values.addons $jvm.systemProperties (ne (int $jvm.heapPercentage) 75) (ne $jvm.garbageCollector "G1") }}{{ fail "Bedrock and Pumpkin cannot use Java addons or JVM properties" }}{{ end }}
+{{- if and (eq .Values.software "Bedrock") .Values.access }}{{ fail "Bedrock manages its own access" }}{{ end }}
 {{- if and (eq .Values.software "Bedrock") (or .Values.game.hardcore (eq (default "" .Values.game.gameMode) "Spectator")) }}{{ fail "Bedrock supports Survival, Creative or Adventure as the default mode and cannot create hardcore worlds" }}{{ end }}
 {{- end }}
 apiVersion: v1
