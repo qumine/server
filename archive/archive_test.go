@@ -336,6 +336,12 @@ func TestLayouts(t *testing.T) {
 		{"strip folder with a world inside", []member{
 			{name: "export/world/level.dat", body: "x"}, {name: "export/world_nether/DIM-1/r", body: "x"},
 		}, "world/,world/level.dat,world_nether/,world_nether/DIM-1/,world_nether/DIM-1/r"},
+		{"Bedrock worlds folder stays", []member{
+			{name: "worlds/world/level.dat", body: "x"}, {name: "worlds/world/db/CURRENT", body: "x"},
+		}, "worlds/,worlds/world/,worlds/world/db/,worlds/world/db/CURRENT,worlds/world/level.dat"},
+		{"strip a folder of Java worlds named worlds", []member{
+			{name: "worlds/world/level.dat", body: "x"}, {name: "worlds/world_nether/DIM-1/r", body: "x"},
+		}, "world/,world/level.dat,world_nether/,world_nether/DIM-1/,world_nether/DIM-1/r"},
 		{"world folder becomes world", []member{
 			{name: "Singleplayer World/level.dat", body: "x"}, {name: "Singleplayer World/region/r.0.0.mca", body: "x"},
 		}, "world/,world/level.dat,world/region/,world/region/r.0.0.mca"},

@@ -39,7 +39,7 @@ The backup source must be stopped. Both live and offline backups reject unfinish
 ### World layout
 
 - An archive with `level.dat` at the root and no `server.properties` becomes `world/`.
-- A single enclosing directory containing `server.properties` or a child world is stripped. A single folder containing `level.dat` directly becomes `world/`.
+- A single enclosing directory containing `server.properties` or a child world is stripped. A Bedrock `worlds/` folder with `world/level.dat` and `world/db/` stays in place. A single folder containing `level.dat` directly becomes `world/`.
 - Custom `level-name` folders become `world`, including matching Bukkit dimension folders. Conflicting destinations or nested level names such as `worlds/survival` fail the restore.
 - Without a level name or `world/`, only one top-level folder may contain `level.dat`, excluding Bukkit dimension folders.
 
