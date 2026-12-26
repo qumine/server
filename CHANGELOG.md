@@ -4,6 +4,9 @@ Changes are grouped by release, newest first. Upgrade notes call out steps for e
 
 ## Unreleased
 
+- The Vanilla map leaves room for the world. BlueMap stops drawing when the volume has less than 10% or 1 GiB free, or runs low on inodes, and keeps showing what it drew. It draws again from 15% and 1.5 GiB. Before, a large map could fill the volume and keep the game from saving.
+- BlueMap no longer logs each request to the world's volume. You can delete an old `cache/bluemap/logs/webserver.log`.
+
 ## 0.7.0 · 2026-12-26
 
 Existing worlds need no migration, and game pins are unchanged.
