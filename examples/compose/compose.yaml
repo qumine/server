@@ -2,7 +2,7 @@ name: qumine-paper
 
 services:
   paper:
-    image: ghcr.io/qumine/server:java25-v0.7.0
+    image: ghcr.io/qumine/server:java25-v0.7.1
     command: ["run", "-listen-address=127.0.0.1:8080"]
     mem_limit: 2g
     stop_grace_period: 2m
