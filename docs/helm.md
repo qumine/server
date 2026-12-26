@@ -267,7 +267,7 @@ Changing these settings rolls the Pod. The outgoing Pod uses its existing grace 
 
 ## Choosing a release
 
-Helm selects the newest stable chart when you omit `--version`. The chart names the image built for that release, so a Pod restart keeps the same version. To repeat an installation, first set `CHART_VERSION=0.7.1` (replace with the verified release), then add `--version "$CHART_VERSION"` with the exact chart version. Review the [changelog](../CHANGELOG.md) before upgrading an existing installation.
+Helm selects the newest stable chart when you omit `--version`. The chart names the image built for that release, so a Pod restart keeps the same version. To repeat an installation, first set `CHART_VERSION=0.8.0` (replace with the verified release), then add `--version "$CHART_VERSION"` with the exact chart version. Review the [changelog](../CHANGELOG.md) before upgrading an existing installation.
 
 Upgrade with your complete values file. `helm upgrade --reuse-values` also works from any earlier release, but it keeps the old chart's defaults, such as the fixed heap percentage of v0.1.0. To take the new defaults and keep your own changes, use `--reset-then-reuse-values` with Helm 3.14 or later.
 

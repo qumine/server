@@ -9,7 +9,7 @@ See [Logs and metrics](monitoring.md) for cache hits, transferred bytes and upst
 This optional chart is built from source. Use Docker, a writable private registry, Kubernetes 1.35+, Helm 3.8+, kubectl, a storage provisioner and a network plugin enforcing NetworkPolicy. Check the target context and existing namespace labels. Run from the Server repository. Set `IMAGE` to a tag in your private registry and use the same Server revision as your runtime catalog. For repeatable deployments, install the image by its pushed digest.
 
 ```sh
-IMAGE=registry.example.org/qumine/mirror:v0.7.1  # Replace with your registry and tag
+IMAGE=registry.example.org/qumine/mirror:v0.8.0  # Replace with your registry and tag
 docker build --target mirror -t "$IMAGE" .
 docker push "$IMAGE"
 helm upgrade --install game ./charts/mirror -n qumine-cache --create-namespace \
