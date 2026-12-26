@@ -51,7 +51,7 @@ func TestDataVersion(t *testing.T) {
 	}{
 		"gzip":         {levelDat(t), 5023, nil},
 		"uncompressed": {uncompressed.Bytes(), 1343, nil},
-		"before 1.9":   {before19.Bytes(), 0, errNoDataVersion},
+		"before 1.9":   {before19.Bytes(), 0, errNoTag},
 	} {
 		if v, err := dataVersion(bytes.NewReader(c.data)); v != c.want || !errors.Is(err, c.err) {
 			t.Errorf("%s: got %d, %v", name, v, err)

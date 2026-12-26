@@ -1022,7 +1022,7 @@ func TestServeNoServer(t *testing.T) {
 func TestPumpkinDowngrade(t *testing.T) {
 	d := openDir(t, t.TempDir())
 	check := func(version string) error {
-		return checkPumpkinWorld(d, &config.RuntimeInfo{Type: runtimev1.SoftwarePumpkin, Version: version})
+		return checkNativeWorld(d, &config.RuntimeInfo{Type: runtimev1.SoftwarePumpkin, Version: version})
 	}
 	if err := d.SaveState("software.json", softwareMarker{Type: runtimev1.SoftwarePumpkin, Version: "26.10"}); err != nil {
 		t.Fatal(err)

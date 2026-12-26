@@ -31,8 +31,8 @@ const maxDepth = 512
 
 const maxSize = 64 << 20
 
-// errNoDataVersion: worlds from before Minecraft 1.9 have none.
-var errNoDataVersion = errors.New("level.dat has no Data.DataVersion")
+// errNoTag: Java worlds from before Minecraft 1.9 have no Data.DataVersion.
+var errNoTag = errors.New("level.dat has no such tag")
 
 // dataVersion returns Data.DataVersion of a level.dat, gzipped or not. It
 // streams and skips everything else, so a hostile file cannot make it
@@ -49,15 +49,8 @@ func dataVersion(r io.Reader) (int32, error) {
 		defer gz.Close()
 		src = gz
 	}
-	d := &decoder{r: bufio.NewReader(io.LimitReader(src, maxSize))}
-	typ, err := d.r.ReadByte()
-	if err != nil {
-		return 0, err
-	}
-	if typ != tagCompound {
-		return 0, fmt.Errorf("root tag is type %d, not a compound", typ)
-	}
-	if err := d.skipString(); err != nil {
+	d := &decoder{r: bufio.NewReader(io.LimitReader(src, maxSize)), order: binary.BigEndian}
+	if err := d.root(); err != nil {
 		return 0, err
 	}
 	if err := d.find(tagCompound, "Data", 1); err != nil {
@@ -69,8 +62,21 @@ func dataVersion(r io.Reader) (int32, error) {
 	return d.i32()
 }
 
+// decoder reads Java's big-endian NBT, or Bedrock's little-endian one.
 type decoder struct {
-	r *bufio.Reader
+	r     *bufio.Reader
+	order binary.ByteOrder
+}
+
+func (d *decoder) root() error {
+	typ, err := d.r.ReadByte()
+	if err != nil {
+		return err
+	}
+	if typ != tagCompound {
+		return fmt.Errorf("root tag is type %d, not a compound", typ)
+	}
+	return d.skipString()
 }
 
 // find skips the tags of a compound up to the payload of the named one.
@@ -81,7 +87,7 @@ func (d *decoder) find(typ byte, name string, depth int) error {
 			return err
 		}
 		if t == tagEnd {
-			return errNoDataVersion
+			return errNoTag
 		}
 		if t == typ && n == name {
 			return nil
@@ -116,7 +122,7 @@ func (d *decoder) u16() (uint16, error) {
 	if _, err := io.ReadFull(d.r, b[:]); err != nil {
 		return 0, unexpected(err)
 	}
-	return binary.BigEndian.Uint16(b[:]), nil
+	return d.order.Uint16(b[:]), nil
 }
 
 func (d *decoder) i32() (int32, error) {
@@ -124,7 +130,7 @@ func (d *decoder) i32() (int32, error) {
 	if _, err := io.ReadFull(d.r, b[:]); err != nil {
 		return 0, unexpected(err)
 	}
-	return int32(binary.BigEndian.Uint32(b[:])), nil
+	return int32(d.order.Uint32(b[:])), nil
 }
 
 func (d *decoder) discard(n int64) error {

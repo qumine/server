@@ -339,6 +339,18 @@ func TestLayouts(t *testing.T) {
 		{"Bedrock worlds folder stays", []member{
 			{name: "worlds/world/level.dat", body: "x"}, {name: "worlds/world/db/CURRENT", body: "x"},
 		}, "worlds/,worlds/world/,worlds/world/db/,worlds/world/db/CURRENT,worlds/world/level.dat"},
+		{"Bedrock worlds folder with a custom name stays", []member{
+			{name: "worlds/Bedrock level/level.dat", body: "x"}, {name: "worlds/Bedrock level/db/CURRENT", body: "x"},
+		}, "worlds/,worlds/Bedrock level/,worlds/Bedrock level/db/,worlds/Bedrock level/db/CURRENT,worlds/Bedrock level/level.dat"},
+		{"mcworld file", []member{
+			{name: "db/CURRENT", body: "x"}, {name: "level.dat", body: "x"}, {name: "levelname.txt", body: "x"},
+		}, "worlds/,worlds/world/,worlds/world/db/,worlds/world/db/CURRENT,worlds/world/level.dat,worlds/world/levelname.txt"},
+		{"Bedrock world folder named world", []member{
+			{name: "world/"}, {name: "world/level.dat", body: "x"}, {name: "world/db/CURRENT", body: "x"},
+		}, "worlds/,worlds/world/,worlds/world/db/,worlds/world/db/CURRENT,worlds/world/level.dat"},
+		{"strip a folder around Bedrock's worlds", []member{
+			{name: "backup/worlds/My World/level.dat", body: "x"}, {name: "backup/worlds/My World/db/CURRENT", body: "x"},
+		}, "worlds/,worlds/My World/,worlds/My World/db/,worlds/My World/db/CURRENT,worlds/My World/level.dat"},
 		{"strip a folder of Java worlds named worlds", []member{
 			{name: "worlds/world/level.dat", body: "x"}, {name: "worlds/world_nether/DIM-1/r", body: "x"},
 		}, "world/,world/level.dat,world_nether/,world_nether/DIM-1/,world_nether/DIM-1/r"},

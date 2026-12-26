@@ -43,7 +43,7 @@ func Inspect(dataDir string) (agentv1.WorldInfo, error) {
 	default:
 		dv, err := dataVersion(f)
 		f.Close()
-		if err != nil && !errors.Is(err, errNoDataVersion) {
+		if err != nil && !errors.Is(err, errNoTag) {
 			return info, fmt.Errorf("reading %s/level.dat: %w", datadir.LevelName, err)
 		}
 		info.DataVersion = dv
@@ -269,13 +269,17 @@ func jarLoader(root *os.Root, name string) runtimev1.SoftwareType {
 // level-name or a "world" folder, the only world there is counts as the
 // active one. It fails, and moves nothing, when the world is in a
 // subfolder, a destination exists or the world is ambiguous: the server
-// would start another world than the active one.
+// would start another world than the active one. A Bedrock world moves to
+// "worlds/world" in the same way.
 func NormalizeLevelName(dataDir string) (string, error) {
 	root, err := os.OpenRoot(dataDir)
 	if err != nil {
 		return "", err
 	}
 	defer root.Close()
+	if old, found, err := normalizeBedrock(root); found || err != nil {
+		return old, err
+	}
 	data, err := datadir.ReadRegular(root, "server.properties", datadir.MaxConfigBytes)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return "", err

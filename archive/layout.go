@@ -59,11 +59,15 @@ func (m mapping) apply(name string) (string, bool) {
 	return name, true
 }
 
-// decideLayout maps a world folder to "world": an archive root with
-// level.dat but no server.properties, or a single top-level directory with
-// level.dat. It strips a single top-level directory that holds
-// server.properties or <x>/level.dat, unless that is Bedrock's worlds/world,
-// which has its chunks in db/.
+// bedrockWorld is where Bedrock keeps the world the runtime runs.
+const bedrockWorld = "worlds/" + datadir.LevelName
+
+// decideLayout maps a world folder to "world", or a Bedrock one to
+// "worlds/world": an archive root with level.dat but no server.properties,
+// as in a .mcworld, or a single top-level directory with level.dat. It strips
+// a single top-level directory that holds server.properties, <x>/level.dat or
+// a Bedrock server's worlds folder, unless it is that folder itself. Bedrock
+// worlds have their chunks in db/.
 func decideLayout(entries []entryInfo) mapping {
 	tops := map[string]bool{}
 	fileAtTop, levelDat, serverProperties := false, false, false
@@ -79,7 +83,13 @@ func decideLayout(entries []entryInfo) mapping {
 			serverProperties = serverProperties || e.name == "server.properties"
 		}
 	}
+	has := func(pattern ...string) bool {
+		return slices.ContainsFunc(entries, func(e entryInfo) bool { return e.kind == kindFile && matches(e.name, pattern) })
+	}
 	if levelDat && !serverProperties {
+		if has("db", "CURRENT") {
+			return mapping{to: bedrockWorld}
+		}
 		return mapping{to: datadir.LevelName}
 	}
 	if len(tops) != 1 || fileAtTop {
@@ -89,36 +99,33 @@ func decideLayout(entries []entryInfo) mapping {
 	for t := range tops {
 		d = t
 	}
-	has := func(rel string) bool {
-		for _, e := range entries {
-			if e.name == d+"/"+rel && e.kind == kindFile {
-				return true
-			}
-		}
-		return false
-	}
-	hasNestedWorld := func() bool {
-		for _, e := range entries {
-			parts := strings.Split(e.name, "/")
-			if len(parts) == 3 && parts[0] == d && parts[2] == "level.dat" && e.kind == kindFile {
-				return true
-			}
-		}
-		return false
-	}
-	bedrock := d == "worlds" && slices.ContainsFunc(entries, func(e entryInfo) bool {
-		return strings.HasPrefix(e.name, "worlds/world/db/")
-	})
 	switch {
-	case has("server.properties"):
+	case has(d, "server.properties"):
 		return mapping{from: d}
-	case has("level.dat"):
+	case has(d, "level.dat"):
+		if has(d, "db", "CURRENT") {
+			return mapping{from: d, to: bedrockWorld}
+		}
 		if d == datadir.LevelName {
 			return mapping{}
 		}
 		return mapping{from: d, to: datadir.LevelName}
-	case hasNestedWorld() && !bedrock:
+	case d == "worlds" && has(d, "*", "db", "CURRENT"):
+		return mapping{}
+	case has(d, "*", "level.dat"), has(d, "worlds", "*", "db", "CURRENT"):
 		return mapping{from: d}
 	}
 	return mapping{}
+}
+
+// matches reports whether name has exactly these parts, where "*" is any.
+func matches(name string, parts []string) bool {
+	for i, want := range parts {
+		part, rest, more := strings.Cut(name, "/")
+		if want != "*" && part != want || more != (i < len(parts)-1) {
+			return false
+		}
+		name = rest
+	}
+	return true
 }
