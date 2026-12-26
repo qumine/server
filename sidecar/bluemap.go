@@ -26,8 +26,9 @@ func RunBlueMap(ctx context.Context, userAgent string, log *slog.Logger) error {
 	if err := os.Chdir(blueMapDir); err != nil {
 		return err
 	}
+	space := &disk{free: volume("cache")}
 	supervise(ctx, log, "BlueMap stopped, the map is offline", func(ctx context.Context) error {
-		return startBlueMap(ctx, userAgent, version)
+		return startBlueMap(ctx, userAgent, version, space, log)
 	})
 	return nil
 }
@@ -41,6 +42,8 @@ func writeBlueMapConfig(dir string) error {
 	for name, text := range map[string]string{
 		"core.conf":   "accept-download: true\ndata: \"cache\"\nmetrics: false\n",
 		"webapp.conf": "webroot: \"cache/web\"\n",
+		// BlueMap's own file would log every request to the world's volume.
+		"webserver.conf": "enabled: true\nwebroot: \"cache/web\"\nport: 8100\n",
 	} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0600); err != nil {
 			return err
@@ -66,7 +69,9 @@ func waitForWorld(ctx context.Context, level string) error {
 	}
 }
 
-func startBlueMap(ctx context.Context, userAgent, version string) error {
+// startBlueMap draws the map and serves it until BlueMap exits. While the
+// volume is nearly full, it only serves what is drawn already.
+func startBlueMap(ctx context.Context, userAgent, version string, space *disk, log *slog.Logger) error {
 	const config = "/tmp/config"
 	if err := writeBlueMapConfig(config); err != nil {
 		return err
@@ -81,12 +86,39 @@ func startBlueMap(ctx context.Context, userAgent, version string) error {
 	if err := waitForWorld(ctx, "world/level.dat"); err != nil {
 		return err
 	}
-	args := []string{"-Xms64m", "-Xmx640m", "-XX:ActiveProcessorCount=2", "-XX:+ExitOnOutOfMemoryError", "-Duser.home=/tmp", "-jar", jar, "-c", config, "-r", "-u", "-w"}
+	return drawWithin(ctx, space, log, func(ctx context.Context, draw bool) error {
+		return runJava(ctx, blueMapArgs(jar, config, version, draw)...)
+	})
+}
+
+func blueMapArgs(jar, config, version string, draw bool) []string {
+	args := []string{"-Xms64m", "-Xmx640m", "-XX:ActiveProcessorCount=2", "-XX:+ExitOnOutOfMemoryError", "-Duser.home=/tmp", "-jar", jar, "-c", config}
+	if draw {
+		args = append(args, "-r", "-u")
+	}
+	args = append(args, "-w")
 	if version != "" {
 		args = append(args, "-v", version)
 	}
-	if err := runJava(ctx, args...); err != nil {
-		return err
+	return args
+}
+
+// drawWithin keeps BlueMap running, drawing only while space has room, and
+// returns once it exits by itself.
+func drawWithin(ctx context.Context, space *disk, log *slog.Logger, run func(ctx context.Context, draw bool) error) error {
+	for {
+		low := space.check()
+		if low {
+			log.Warn("the volume is nearly full, so BlueMap shows the map but draws nothing new until there is room")
+		}
+		changed, err := space.until(ctx, low, func(ctx context.Context) error { return run(ctx, !low) })
+		switch {
+		case ctx.Err() != nil:
+			return ctx.Err()
+		case !changed && err != nil:
+			return err
+		case !changed:
+			return errors.New("BlueMap exited")
+		}
 	}
-	return errors.New("BlueMap exited")
 }
