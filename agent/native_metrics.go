@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"log/slog"
+	"maps"
 	"regexp"
 	"slices"
 	"strconv"
@@ -10,7 +11,9 @@ import (
 	"time"
 
 	agentv1 "github.com/qumine/server/api/agent/v1"
+	runtimev1 "github.com/qumine/server/api/runtime/v1"
 
+	"github.com/qumine/server/access"
 	"github.com/qumine/server/console"
 )
 
@@ -20,7 +23,7 @@ import (
 var (
 	pumpkinTicks = regexp.MustCompile(`^TPS: ([0-9.]+) MSPT: ([0-9.]+)ms$`)
 	bedrockTime  = regexp.MustCompile(`^\[[0-9 :.-]+ INFO\] Gametime is ([0-9]+)$`)
-	bedrockJoin  = regexp.MustCompile(`^\[[0-9 :.-]+ INFO\] Player (connected|disconnected): ([^,]+), xuid:`)
+	bedrockJoin  = regexp.MustCompile(`^\[[0-9 :.-]+ INFO\] Player (connected|disconnected): ([^,]+), xuid: ?([0-9]*)`)
 )
 
 type nativeMetrics struct {
@@ -28,7 +31,8 @@ type nativeMetrics struct {
 	requested time.Time
 	baseline  time.Time
 	gameTime  uint64
-	names     map[string]bool
+	// players are the connected Bedrock players: XUIDs by name.
+	players map[string]string
 }
 
 func (m *nativeMetrics) run(ctx context.Context) {
@@ -62,20 +66,30 @@ func (m *nativeMetrics) observe(line string) bool {
 	defer s.mu.Unlock()
 	if s.bedrock {
 		if match := bedrockJoin.FindStringSubmatch(line); match != nil {
-			if m.names == nil {
-				m.names = map[string]bool{}
+			if m.players == nil {
+				m.players = map[string]string{}
 			}
 			if match[1] == "disconnected" {
-				delete(m.names, match[2])
-			} else if len(m.names) < 256 && playerName.MatchString(match[2]) {
-				m.names[match[2]] = true
+				delete(m.players, match[2])
+			} else {
+				m.players[match[2]] = match[3]
 			}
-			names := make([]string, 0, len(m.names))
-			for n := range m.names {
-				names = append(names, n)
+			s.online = map[string]string{}
+			r := &agentv1.Roster{Names: []string{}, XUIDs: map[string]string{}, Complete: true}
+			for _, name := range slices.Sorted(maps.Keys(m.players)) {
+				id := m.players[name]
+				if id != "" {
+					s.online[id] = name
+				}
+				if len(r.Names) == 256 || !runtimev1.ValidGamertag(name) {
+					continue
+				}
+				r.Names = append(r.Names, name)
+				if id != "" {
+					r.XUIDs[name] = id
+				}
 			}
-			slices.Sort(names)
-			s.roster = &agentv1.Roster{Names: names, Complete: true}
+			s.roster = r
 		}
 	}
 	now := time.Now()
@@ -113,6 +127,32 @@ func (m *nativeMetrics) observe(line string) bool {
 	}
 	m.requested = time.Time{}
 	return true
+}
+
+// onlinePlayers returns the connected Bedrock players' names by XUID.
+func (s *state) onlinePlayers() map[string]string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.online // replaced, never changed
+}
+
+// learnPlayers keeps the XUIDs the server finds for allowlisted names.
+func learnPlayers(ctx context.Context, m *access.BedrockManager, interval time.Duration, log *slog.Logger) {
+	t := time.NewTicker(interval)
+	defer t.Stop()
+	failed := false
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+		err := m.Learn()
+		if err != nil && !failed {
+			log.Warn("recording allowlisted players", "err", err)
+		}
+		failed = err != nil
+	}
 }
 
 // setDifficulty applies the difficulty once Pumpkin accepts players: it never

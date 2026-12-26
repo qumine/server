@@ -34,4 +34,4 @@ A passing result requires the in-game observations in **all three rounds**. Play
 
 ### Local evidence
 
-The disposable image test in [test/smoke](../test/smoke/smoke_test.go) reads the server card from the Docker host and checks a linked resource and behavior pair on initial startup, cached restart and a fresh-volume restore. It checks BDS's behavior stack, both manifests and activation files, a saved world marker and the number of archive downloads. These checks do not certify public gameplay or a cloud provider.
+The disposable image test in [test/smoke](../test/smoke/smoke_test.go) reads the server card from the Docker host and checks a linked resource and behavior pair with a script on initial startup, cached restart and a fresh-volume restore. It checks BDS's behavior stack, both manifests and activation files, a saved world marker and the number of archive downloads. It also changes the operators and the allowlist while the server runs. These checks do not certify public gameplay or a cloud provider.

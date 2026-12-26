@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"slices"
+	"strconv"
 	"time"
 
 	agentv1 "github.com/qumine/server/api/agent/v1"
@@ -74,10 +76,20 @@ func prepare(ctx context.Context, opts Options, cfg *runtimev1.Config, acc *runt
 		*ri = *installed
 	}
 	opts.observe(dist.Progress{Phase: "ApplyingContent"})
+	if b := acc.Bedrock; b != nil && b.Allowlist != nil {
+		srv.Properties = append(slices.Clone(srv.Properties), runtimev1.Property{Name: "allow-list", Value: strconv.FormatBool(b.Allowlist.Enabled)})
+	}
 	am := &access.Manager{Dir: d, Resolver: opts.Resolver, Log: log, Pumpkin: ri.Type == runtimev1.SoftwarePumpkin}
 	if ri.Type.Native() {
-		if err := applyNative(opts, srv, acc, ri, bedrockPlan, d); err != nil || !am.Pumpkin {
+		if err := applyNative(opts, srv, acc, ri, bedrockPlan, d); err != nil {
 			return false, err
+		}
+		if !am.Pumpkin {
+			bm := &access.BedrockManager{Dir: d, Log: log}
+			if err := bm.Prepare(acc); err != nil {
+				return false, fail(agentv1.ReasonPrepareFailed, err)
+			}
+			return false, nil
 		}
 		retry, err := am.Prepare(ctx, acc)
 		if err != nil {

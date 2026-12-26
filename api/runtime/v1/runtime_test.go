@@ -120,6 +120,10 @@ func TestWire(t *testing.T) {
 			Generation: 7,
 		}},
 		{"access-empty.json", Access{}},
+		{"access-bedrock.json", Access{Generation: 7, Bedrock: &BedrockAccess{
+			Operators: []BedrockPlayer{{XUID: "2535400000000001", Name: "Good Player"}},
+			Allowlist: &BedrockAllowlist{Enabled: true, Players: []BedrockPlayer{{Name: "Ærø#1234"}}},
+		}}},
 	} {
 		t.Run(tc.file, func(t *testing.T) {
 			fixture, err := os.ReadFile(filepath.Join("testdata", tc.file))

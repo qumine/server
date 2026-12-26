@@ -39,6 +39,18 @@ func TestNativeMeasurements(t *testing.T) {
 	if want := []string{"Alex", "Jo", "Kim", "Max", "Robin", "Sam"}; !slices.Equal(s.roster.Names, want) {
 		t.Fatalf("roster %v, want a stable order %v", s.roster.Names, want)
 	}
+	// One name left out would hide the whole list, as it no longer matches
+	// the player count.
+	for _, name := range []string{"Good Player", "Ærø#1234", "@a", `x" y`} {
+		m.observe("[2026-12-19 02:39:46:829 INFO] Player connected: " + name + ", xuid: 1")
+	}
+	m.observe("[2026-12-19 02:39:47:829 INFO] Player disconnected: Alex, xuid: 1, pfid: 2")
+	if want := []string{"Good Player", "Jo", "Kim", "Max", "Robin", "Sam", "Ærø#1234"}; !slices.Equal(s.roster.Names, want) {
+		t.Fatalf("roster %v, want %v", s.roster.Names, want)
+	}
+	if s.roster.XUIDs["Good Player"] != "1" || s.online["1"] == "" {
+		t.Fatalf("XUIDs %v, online %v", s.roster.XUIDs, s.online)
+	}
 	m.requested = time.Now()
 	s.bedrock = false
 	if !m.observe("TPS: 20.0 MSPT: 0.24ms") || s.ticks == nil || s.ticks.MSPT == nil || *s.ticks.MSPT != 0.24 || m.observe("TPS: 20.0 MSPT: 0.24ms") {

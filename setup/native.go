@@ -95,6 +95,23 @@ func copyBedrockConfig(d *datadir.Dir, src string) error {
 	return datadir.SyncDir(d.Path)
 }
 
+// BedrockAllowlist returns the allowlist's switch without an access file that
+// sets it: the configured property, or the one in the file when the access
+// file didn't set that.
+func BedrockAllowlist(d *datadir.Dir, srv runtimev1.ServerConfig, inFile bool) bool {
+	on, configured := false, false
+	for _, p := range srv.Properties {
+		if p.Name == "allow-list" {
+			on, configured = p.Value == "true", true
+		}
+	}
+	if configured || !inFile {
+		return on
+	}
+	data, _, err := readConfig(d.Root(), "server.properties")
+	return err == nil && slices.Contains(strings.Split(string(data), "\n"), "allow-list=true")
+}
+
 // bedrockPropertiesState is .qumine/properties.json on Bedrock: the values
 // the last start set from the configuration.
 type bedrockPropertiesState struct {

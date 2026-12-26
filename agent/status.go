@@ -8,6 +8,7 @@ import (
 
 	agentv1 "github.com/qumine/server/api/agent/v1"
 
+	"github.com/qumine/server/access"
 	"github.com/qumine/server/console"
 	"github.com/qumine/server/datadir"
 	"github.com/qumine/server/dist"
@@ -36,6 +37,10 @@ type state struct {
 	install      agentv1.Installation
 	resources    *sampler       // nil without a server process
 	access       accessReporter // reported once the server was started
+	// bedrockAccess replaces access on Bedrock, and online are the players
+	// there: names by XUID.
+	bedrockAccess *access.BedrockManager
+	online        map[string]string
 }
 
 // observe records a transition or completed transfer. An interruption
@@ -155,8 +160,12 @@ func (s *state) snapshotLocked() (agentv1.Status, accessReporter) {
 func (s *state) Status() agentv1.Status {
 	s.mu.Lock()
 	st, acc := s.snapshotLocked()
+	started := s.proc != nil
 	s.mu.Unlock()
 	st.DataUsedBytes, _ = s.usage.sample(s.dataDir, true)
+	if s.bedrockAccess != nil && started {
+		st.BedrockAccess = s.bedrockAccess.Report()
+	}
 	if acc != nil {
 		// Reads files, so without the lock.
 		st.Access = acc.Report()

@@ -46,6 +46,10 @@ func TestWire(t *testing.T) {
 		{"status-starting-resources.json", Status{State: StateStarting, StartedAt: started,
 			Resources: &Resources{At: sampled, Session: "8d0f6c2a4b1e4f3a", CPUUsageMicros: 2500000, MemoryBytes: 512 << 20},
 			Access:    &AccessReport{Generation: 7, Error: "reading ops.json: unexpected end of JSON input"}}},
+		{"status-bedrock.json", Status{State: StateRunning, Players: Players{Online: 1, Max: 20}, StartedAt: started,
+			Roster: &Roster{Names: []string{"Good Player"}, Complete: true, XUIDs: map[string]string{"Good Player": "2535400000000001"}},
+			BedrockAccess: &BedrockAccessReport{Generation: 7, Operators: []BedrockPlayer{{XUID: "2535400000000001", Name: "Good Player"}},
+				Allowlist: []BedrockPlayer{{XUID: "2535400000000001", Name: "Good Player"}, {Name: "Sam"}}, More: 2, Error: "permissions.json: unexpected end of JSON input"}}},
 		{"files.json", []FileInfo{
 			{Name: "world", ModTime: started, Dir: true},
 			{Name: "server.properties", Size: 1234, ModTime: started},
