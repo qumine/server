@@ -112,6 +112,28 @@ The agent merges its settings into `pumpkin.toml` at every start. Pumpkin rewrit
 - **PROXY v2** needs 26.4 or later.
 - **Bedrock** (`server.bedrock`) opens Pumpkin's listener on TCP and UDP 19132. Names get a leading `.` and underscores for spaces. A Bedrock player's UUID comes from their Xbox account, so an allowlist entry needs it. A player who tried to join can be added by name in the console, and the agent reports the UUID. Keep `nethernet-key.der` with the world: returning clients check it.
 
+### Bedrock
+
+Bedrock Dedicated Server knows players by Xbox ID (XUID), so its lists have their own `bedrock` section in the access file. The other lists are refused there, and this section elsewhere.
+
+```json
+{
+  "generation": 7,
+  "bedrock": {
+    "operators": [{"xuid": "2535400000000001", "name": "Good Player"}],
+    "allowlist": {"enabled": true, "players": [{"name": "Another Player"}]}
+  }
+}
+```
+
+- **Who wins.** As on Java, a new `generation` asserts the lists, and in-game changes stand until the next one. The agent removes only what it added. Without the `bedrock` section, a server that never had one keeps its files as they are.
+- **Operators** need an XUID and a name. An operator taken off the list gets the default role again. Member and visitor roles in `permissions.json` stay.
+- **Allowlist** entries can have a name only. The spelling must match exactly, capitals included. The server adds the XUID when that player first joins, and the entry then follows the account through a rename. Operators are always on the allowlist, because Bedrock has no exception for them. `enabled` replaces the `allow-list` property.
+- **Live changes** apply within seconds. The agent has the server read the files again, checks that the server didn't overwrite them, and kicks players online who are no longer on the allowlist. A change that fails is retried.
+- **Refused joins** are not logged by the server, so nothing can report them.
+
+The authenticated status reports the server's lists as `bedrockAccess`, in-game changes included, and the XUIDs of players online in `roster.xuids`.
+
 ## Supervision
 
 - The agent is PID 1 and reaps orphans. Console commands go to the server's stdin. stdout and stderr pass through to the container log and fill a 10 000-line ring buffer for `/v1/logs`.
@@ -177,7 +199,7 @@ Run this from a Server checkout with the candidate runtime JSON. The optional `-
 go run ./cmd/qumine-agent check --config config.json --versions charts/server/versions.json --data ./world-snapshot
 ```
 
-A successful check prints JSON with the selected runtime, pack information when applicable and `worldChecked`. A failure exits nonzero with the reason. The check does not start Minecraft, install the game or write into the world. Without `--data`, the agent validates the policy value and reports `worldChecked: false`. Supply a data directory to check the world policy, world format, known Java data version, modpack and individual addon destinations, available space and existing Bedrock pack activations. Legacy worlds without a recorded Java data version cannot establish a downgrade on their own.
+A successful check prints JSON with the selected runtime, pack information when applicable and `worldChecked`. A failure exits nonzero with the reason. The check does not start Minecraft, install the game or write into the world. Without `--data`, the agent validates the policy value and reports `worldChecked: false`. Supply a data directory to check the world policy, world format, known Java data version, the oldest version a Bedrock world allows, the version that last ran a Pumpkin world, modpack and individual addon destinations, available space and existing Bedrock pack activations. Legacy worlds without a recorded Java data version cannot establish a downgrade on their own.
 
 Read the report before upgrading.
 

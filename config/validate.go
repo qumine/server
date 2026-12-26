@@ -343,8 +343,32 @@ func validateBootstrap(b *runtimev1.Bootstrap) []error {
 	return errs
 }
 
+func validateBedrockAccess(b *runtimev1.BedrockAccess) []error {
+	var errs []error
+	check := func(list string, p runtimev1.BedrockPlayer, needsXUID bool) {
+		if !runtimev1.ValidGamertag(p.Name) {
+			errs = append(errs, fmt.Errorf("%s name %.64q is invalid", list, p.Name))
+		}
+		if (p.XUID != "" || needsXUID) && !runtimev1.ValidXUID(p.XUID) {
+			errs = append(errs, fmt.Errorf("%s player %.64q has an invalid xuid", list, p.Name))
+		}
+	}
+	for _, p := range b.Operators {
+		check("bedrock.operators", p, true)
+	}
+	if b.Allowlist != nil {
+		for _, p := range b.Allowlist.Players {
+			check("bedrock.allowlist", p, false)
+		}
+	}
+	return errs
+}
+
 func validateAccess(a *runtimev1.Access) error {
 	var errs []error
+	if b := a.Bedrock; b != nil {
+		errs = append(errs, validateBedrockAccess(b)...)
+	}
 	for _, op := range a.Operators {
 		if !uuidPattern.MatchString(op.UUID) {
 			errs = append(errs, fmt.Errorf("operator %q has an invalid uuid", op.Name))

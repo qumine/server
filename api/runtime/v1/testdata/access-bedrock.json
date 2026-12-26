@@ -1,0 +1,19 @@
+{
+  "generation": 7,
+  "bedrock": {
+    "operators": [
+      {
+        "xuid": "2535400000000001",
+        "name": "Good Player"
+      }
+    ],
+    "allowlist": {
+      "enabled": true,
+      "players": [
+        {
+          "name": "Ærø#1234"
+        }
+      ]
+    }
+  }
+}

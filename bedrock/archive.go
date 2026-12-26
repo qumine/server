@@ -14,10 +14,10 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/qumine/server/datadir"
 	"github.com/qumine/server/zipguard"
 )
 
@@ -29,9 +29,17 @@ const (
 	maxJSON     = 1 << 20
 )
 
-type version [3]uint32
+var (
+	errTooMany  = fmt.Errorf("more than %d Bedrock packs", maxPacks)
+	errTooLarge = errors.New("Bedrock packs exceed the extracted size or file limit")
+)
 
-func (v *version) parse(s string) error {
+// Version is the three-part version of a pack or of the engine.
+type Version [3]uint32
+
+func (v Version) String() string { return fmt.Sprintf("%d.%d.%d", v[0], v[1], v[2]) }
+
+func (v *Version) parse(s string) error {
 	parts := strings.Split(s, ".")
 	if len(parts) != 3 {
 		return errors.New("expected a three-part version")
@@ -46,7 +54,7 @@ func (v *version) parse(s string) error {
 	return nil
 }
 
-func (v *version) UnmarshalJSON(b []byte) error {
+func (v *Version) UnmarshalJSON(b []byte) error {
 	if len(b) > 0 && b[0] == '"' {
 		var s string
 		if err := json.Unmarshal(b, &s); err != nil {
@@ -67,85 +75,173 @@ type manifest struct {
 	Header struct {
 		UUID    string   `json:"uuid"`
 		Name    string   `json:"name"`
-		Version *version `json:"version"`
-		Minimum *version `json:"min_engine_version"`
+		Version *Version `json:"version"`
+		Minimum *Version `json:"min_engine_version"`
 	} `json:"header"`
 	Modules []struct {
-		Type    string   `json:"type"`
-		UUID    string   `json:"uuid"`
-		Version *version `json:"version"`
+		Type     string   `json:"type"`
+		UUID     string   `json:"uuid"`
+		Version  *Version `json:"version"`
+		Language string   `json:"language"`
+		Entry    string   `json:"entry"`
 	} `json:"modules"`
-	Dependencies []dependency `json:"dependencies"`
+	// A dependency names another pack or a script API. The versions of
+	// script APIs can carry a suffix, such as 2.0.0-beta.
+	Dependencies []struct {
+		UUID    string          `json:"uuid"`
+		Module  string          `json:"module_name"`
+		Version json.RawMessage `json:"version"`
+	} `json:"dependencies"`
 }
 
-type dependency struct {
-	UUID    string   `json:"uuid"`
-	Version *version `json:"version"`
-	Module  string   `json:"module_name"`
+// Dependency is another pack a pack needs.
+type Dependency struct {
+	UUID    string  `json:"uuid"`
+	Version Version `json:"version"`
+}
+
+// ScriptAPI is a script module of the game a pack uses, such as
+// @minecraft/server.
+type ScriptAPI struct {
+	Name    string `json:"name"`
+	Version string `json:"version"`
 }
 
 var uuid = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
-func (p *Plan) addManifest(root *os.Root, dir string) error {
-	if len(p.Packs) >= maxPacks {
-		return fmt.Errorf("more than %d Bedrock packs", maxPacks)
+const nilUUID = "00000000-0000-0000-0000-000000000000"
+
+func parseUUID(s string) (string, error) {
+	id := strings.ToLower(s)
+	if !uuid.MatchString(id) || id == nilUUID {
+		return "", fmt.Errorf("invalid pack/module UUID %.64q", s)
 	}
+	return id, nil
+}
+
+func readManifest(root *os.Root, dir string) (*Pack, error) {
 	data, err := root.ReadFile(filepath.Join(dir, "manifest.json"))
 	if err != nil {
-		return err
+		return nil, err
 	}
 	var m manifest
 	if err := json.Unmarshal(bytes.TrimPrefix(data, []byte("\xef\xbb\xbf")), &m); err != nil {
-		return fmt.Errorf("invalid manifest.json: %w", err)
+		return nil, fmt.Errorf("invalid manifest.json: %w", err)
 	}
 	h := m.Header
-	if m.Format != 2 || h.Name == "" || h.Version == nil || h.Minimum == nil || len(m.Modules) == 0 {
-		return errors.New("expected a format 2 manifest with name, version, min_engine_version and modules")
+	if m.Format != 2 && m.Format != 3 || h.Name == "" || h.Version == nil || h.Minimum == nil || len(m.Modules) == 0 {
+		return nil, errors.New("expected a format 2 or 3 manifest with name, version, min_engine_version and modules")
 	}
-	if slices.Compare(h.Minimum[:], p.engine[:]) > 0 {
-		return fmt.Errorf("pack %s requires Bedrock %v, selected %v", h.UUID, *h.Minimum, p.engine)
-	}
-	register := func(s string) (string, error) {
-		id := strings.ToLower(s)
-		if !uuid.MatchString(id) || id == "00000000-0000-0000-0000-000000000000" || p.ids[id] {
-			return "", fmt.Errorf("invalid or duplicate pack/module UUID %q", s)
-		}
-		p.ids[id] = true
-		return id, nil
-	}
-	id, err := register(h.UUID)
+	id, err := parseUUID(h.UUID)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	var kind string
-	for _, m := range m.Modules {
-		if _, err := register(m.UUID); err != nil {
+	p := &Pack{ID: id, Name: packName(root, dir, h.Name), Version: *h.Version, MinEngine: *h.Minimum, dir: filepath.Join(root.Name(), dir)}
+	if err := p.addModules(root, dir, &m); err != nil {
+		return nil, err
+	}
+	return p, p.addDependencies(&m)
+}
+
+// A behavior pack holds data, scripts or both, and a resource pack only
+// resources.
+func (p *Pack) addModules(root *os.Root, dir string, m *manifest) error {
+	for _, mod := range m.Modules {
+		id, err := parseUUID(mod.UUID)
+		if err != nil {
 			return err
 		}
-		if m.Version == nil {
-			return fmt.Errorf("module %s has no version", m.UUID)
+		if mod.Version == nil {
+			return fmt.Errorf("module %s has no version", id)
 		}
-		if kind != "" && kind != m.Type {
-			return fmt.Errorf("pack %s mixes module types", id)
+		p.Modules = append(p.Modules, id)
+		folder := "behavior_packs"
+		switch mod.Type {
+		case "data":
+		case "resources":
+			folder = "resource_packs"
+		case "script":
+			if mod.Language != "" && !strings.EqualFold(mod.Language, "javascript") {
+				return fmt.Errorf("pack %s has scripts in unsupported language %.64q, expected javascript", p.ID, mod.Language)
+			}
+			entry, err := filepath.Localize(mod.Entry)
+			if err != nil || !validEntryName(mod.Entry) {
+				return fmt.Errorf("pack %s has an invalid script entry %.128q", p.ID, mod.Entry)
+			}
+			if info, err := root.Stat(filepath.Join(dir, entry)); err != nil || !info.Mode().IsRegular() {
+				return fmt.Errorf("pack %s has no script file %.128q", p.ID, mod.Entry)
+			}
+			p.Scripts = true
+		default:
+			return fmt.Errorf("pack %s has unsupported module type %.64q, expected data, script or resources", p.ID, mod.Type)
 		}
-		kind = m.Type
+		if p.Folder != "" && p.Folder != folder {
+			return fmt.Errorf("pack %s mixes resources with behavior modules", p.ID)
+		}
+		p.Folder = folder
 	}
-	var folder string
-	switch kind {
-	case "data":
-		folder = "behavior_packs"
-	case "resources":
-		folder = "resource_packs"
-	default:
-		return fmt.Errorf("pack %s has unsupported module type %q, expected data or resources", id, kind)
-	}
-	p.Packs = append(p.Packs, Pack{ID: id, Version: *h.Version, Folder: folder, Dependencies: m.Dependencies, dir: filepath.Join(root.Name(), dir)})
 	return nil
+}
+
+func (p *Pack) addDependencies(m *manifest) error {
+	for _, dep := range m.Dependencies {
+		if dep.Module != "" {
+			api := ScriptAPI{Name: dep.Module}
+			if dep.UUID != "" || json.Unmarshal(dep.Version, &api.Version) != nil {
+				return fmt.Errorf("pack %s has an invalid dependency on %.128q", p.ID, dep.Module)
+			}
+			// BDS starts without the scripts of a pack that needs an
+			// experiment, and only its log says so.
+			var v Version
+			if err := v.parse(api.Version); err != nil {
+				return fmt.Errorf("pack %s needs %.128s %.64q: only stable script APIs are supported, not beta versions", p.ID, api.Name, api.Version)
+			}
+			p.ScriptAPIs = append(p.ScriptAPIs, api)
+			continue
+		}
+		id, err := parseUUID(dep.UUID)
+		var v Version
+		if err != nil || id == p.ID || dep.Version == nil || json.Unmarshal(dep.Version, &v) != nil {
+			return fmt.Errorf("invalid dependency in pack %s", p.ID)
+		}
+		p.Dependencies = append(p.Dependencies, Dependency{UUID: id, Version: v})
+	}
+	return nil
+}
+
+// packName is the pack's name in English when the manifest has the usual
+// placeholder.
+func packName(root *os.Root, dir, name string) string {
+	const placeholder = "pack.name"
+	if name != placeholder {
+		return name
+	}
+	data, err := datadir.ReadRegular(root, filepath.Join(dir, "texts", "en_US.lang"), maxJSON)
+	if err != nil {
+		return name
+	}
+	for line := range strings.Lines(strings.TrimPrefix(string(data), "\ufeff")) {
+		if v, ok := strings.CutPrefix(line, placeholder+"="); ok {
+			// A tab and "#" start a comment.
+			v, _, _ = strings.Cut(v, "\t#")
+			if v = strings.TrimSpace(v); v != "" {
+				return v
+			}
+		}
+	}
+	return name
 }
 
 // The byte and entry budgets cover all input archives, including .mcpack
 // files inside an .mcaddon. Only one level of nesting is supported.
-func (p *Plan) extract(ctx context.Context, filename string) error {
+type extraction struct {
+	tmp      string
+	packs    []Pack
+	entries  int
+	expanded int64
+}
+
+func (p *extraction) extract(ctx context.Context, filename string) error {
 	f, err := os.Open(filename)
 	if err != nil {
 		return err
@@ -154,7 +250,7 @@ func (p *Plan) extract(ctx context.Context, filename string) error {
 	return p.extractFile(ctx, f, false)
 }
 
-func (p *Plan) extractFile(ctx context.Context, f *os.File, nested bool) error {
+func (p *extraction) extractFile(ctx context.Context, f *os.File, nested bool) error {
 	info, err := f.Stat()
 	if err != nil {
 		return err
@@ -176,7 +272,7 @@ func (p *Plan) extractFile(ctx context.Context, f *os.File, nested bool) error {
 		return err
 	}
 	defer root.Close()
-	before := len(p.Packs)
+	before := len(p.packs)
 	packDirs, embedded, err := p.unzip(ctx, z, root, nested)
 	if err != nil {
 		return err
@@ -190,9 +286,14 @@ func (p *Plan) extractFile(ctx context.Context, f *os.File, nested bool) error {
 				return errors.New("one pack contains another manifest")
 			}
 		}
-		if err := p.addManifest(root, packDir); err != nil {
+		if len(p.packs) >= maxPacks {
+			return errTooMany
+		}
+		pack, err := readManifest(root, packDir)
+		if err != nil {
 			return err
 		}
+		p.packs = append(p.packs, *pack)
 	}
 	for _, child := range embedded {
 		file, err := root.Open(child)
@@ -205,7 +306,7 @@ func (p *Plan) extractFile(ctx context.Context, f *os.File, nested bool) error {
 			return err
 		}
 	}
-	if len(p.Packs) == before {
+	if len(p.packs) == before {
 		return errors.New("no Bedrock manifest.json in archive")
 	}
 	return nil
@@ -213,7 +314,7 @@ func (p *Plan) extractFile(ctx context.Context, f *os.File, nested bool) error {
 
 // unzip extracts z into root. It returns the directories that hold a
 // manifest and the .mcpack files found.
-func (p *Plan) unzip(ctx context.Context, z *zip.Reader, root *os.Root, nested bool) (packDirs, embedded []string, err error) {
+func (p *extraction) unzip(ctx context.Context, z *zip.Reader, root *os.Root, nested bool) (packDirs, embedded []string, err error) {
 	buf := make([]byte, 32<<10)
 	seen := map[string]bool{}
 	for _, entry := range z.File {
@@ -222,7 +323,7 @@ func (p *Plan) unzip(ctx context.Context, z *zip.Reader, root *os.Root, nested b
 		}
 		p.entries++
 		if p.entries > maxEntries || entry.UncompressedSize64 > uint64(maxExpanded-p.expanded) {
-			return nil, nil, errors.New("Bedrock pack exceeds the extracted size or file limit")
+			return nil, nil, errTooLarge
 		}
 		p.expanded += int64(entry.UncompressedSize64)
 		name := strings.TrimSuffix(entry.Name, "/")

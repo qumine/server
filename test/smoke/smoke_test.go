@@ -584,10 +584,14 @@ func checkRestart(t *testing.T, pin dist.Release, image, dir, data string) {
 		packs = newTLSServer(t)
 		pack := bedrockAddon(t)
 		packs.put("/pair.mcaddon", pack)
-		cfg = strings.Replace(cfg, `"game":`, fmt.Sprintf(`"bedrockPacks":[{"url":%q,"checksum":"sha256:%x"}],"game":`, packs.url+"/pair.mcaddon", sha256.Sum256(pack)), 1)
+		cfg = strings.Replace(cfg, `"game":`, fmt.Sprintf(`"properties":[{"name":"content-log-console-output-enabled","value":"true"}],"bedrockPacks":[{"url":%q,"checksum":"sha256:%x"}],"game":`, packs.url+"/pair.mcaddon", sha256.Sum256(pack)), 1)
 		boots = append(boots, "restored")
 	}
-	for file, body := range map[string]string{"config/config.json": cfg, "access/access.json": "{}", "agent/token": token} {
+	acc := "{}"
+	if packs != nil {
+		acc = `{"generation":1,"bedrock":{"operators":[{"xuid":"2535400000000001","name":"Good Player"}],"allowlist":{"enabled":true,"players":[{"name":"Sam"}]}}}`
+	}
+	for file, body := range map[string]string{"config/config.json": cfg, "access/access.json": acc, "agent/token": token} {
 		path := filepath.Join(dir, file)
 		mkdir(t, filepath.Dir(path))
 		if err := os.WriteFile(path, []byte(body), 0644); err != nil {
@@ -657,6 +661,9 @@ func checkRestart(t *testing.T, pin dist.Release, image, dir, data string) {
 			if !strings.Contains(logs, "Pack Stack - [00] QuMine data (id: "+behaviorID) {
 				t.Error("BDS did not load the behavior pack")
 			}
+			if !strings.Contains(logs, "QuMine script loaded") {
+				t.Error("BDS did not run the behavior pack's script")
+			}
 			for folder, id := range map[string]string{"behavior_packs": behaviorID, "resource_packs": resourcesID} {
 				b, err := os.ReadFile(filepath.Join(level, "world_"+folder+".json"))
 				var active []struct {
@@ -675,6 +682,9 @@ func checkRestart(t *testing.T, pin dist.Release, image, dir, data string) {
 				t.Fatalf("pack downloaded %d times, wanted once", got)
 			}
 		}
+		if packs != nil && i == 0 {
+			checkBedrockAccess(t, srv, dir)
+		}
 		docker(t, "stop", "-t", "120", srv.name)
 		if code := docker(t, "inspect", "-f", "{{.State.ExitCode}}", srv.name); code != "0" {
 			t.Fatalf("boot %d: exit %s", i+1, code)
@@ -690,18 +700,60 @@ func checkRestart(t *testing.T, pin dist.Release, image, dir, data string) {
 	}
 }
 
+// The server's own answers to an access change. Joining needs an account.
+func checkBedrockAccess(t *testing.T, srv *server, dir string) {
+	t.Helper()
+	lists := func() *agentv1.BedrockAccessReport {
+		var status agentv1.Status
+		if code, body := srv.request(http.MethodGet, agentv1.PathStatus, nil); code != 200 || json.Unmarshal(body, &status) != nil || status.BedrockAccess == nil {
+			t.Fatalf("status without Bedrock access: %d %s", code, body)
+		}
+		return status.BedrockAccess
+	}
+	if got := lists(); got.Generation != 1 || got.Error != "" || len(got.Operators) != 1 || len(got.Allowlist) != 2 {
+		t.Fatalf("access before the start: %+v", got)
+	}
+	file := filepath.Join(dir, "access", "access.json")
+	// Each switch also when it is set already, as after the start.
+	for i, on := range []bool{true, false, false, true} {
+		gen, want := int64(i+2), "Turned off the allowlist"
+		if on {
+			want = "Turned on the allowlist"
+		}
+		change := fmt.Sprintf(`{"generation":%d,"bedrock":{"allowlist":{"enabled":%t,"players":[{"name":"Ærø#1234"}]}}}`, gen, on)
+		if err := os.WriteFile(file+".new", []byte(change), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(file+".new", file); err != nil {
+			t.Fatal(err)
+		}
+		deadline := time.Now().Add(40 * time.Second)
+		for lists().Generation != gen {
+			if time.Now().After(deadline) {
+				t.Fatalf("generation %d not applied:\n%s", gen, srv.logs(60))
+			}
+			time.Sleep(500 * time.Millisecond)
+		}
+		if got := lists(); len(got.Operators) != 0 || len(got.Allowlist) != 1 || got.Allowlist[0].Name != "Ærø#1234" || !strings.Contains(srv.logs(100), want) {
+			t.Fatalf("access after generation %d: %+v", gen, got)
+		}
+	}
+}
+
 const (
 	resourcesID = "b569c414-d6b2-41dd-ac2a-528daa414d7f"
 	behaviorID  = "3d71c8cc-954f-425b-a87c-1a68e531f1e1"
 )
 
-// A behavior pack that requires the exact version of its resource pack.
+// A behavior pack with a script that requires its resource pack.
 func bedrockAddon(t *testing.T) []byte {
-	manifest := func(id, module, kind, dep string) string {
-		return fmt.Sprintf(`{"format_version":2,"header":{"name":"QuMine %s","description":"Smoke pack","uuid":%q,"version":[1,0,0],"min_engine_version":[1,21,0]},"modules":[{"type":%q,"uuid":%q,"version":[1,0,0]}]%s}`, kind, id, kind, module, dep)
+	manifest := func(id, module, kind, more string) string {
+		return fmt.Sprintf(`{"format_version":2,"header":{"name":"QuMine %s","description":"Smoke pack","uuid":%q,"version":[1,0,0],"min_engine_version":[1,21,0]},"modules":[{"type":%q,"uuid":%q,"version":[1,0,0]}%s}`, kind, id, kind, module, more)
 	}
-	rp := zipOf(t, map[string]string{"manifest.json": manifest(resourcesID, "c92cdfbc-3521-4ffc-a34b-d2efb95d7f62", "resources", ""), "texts/en_US.lang": "qumine.test=hello\n"})
-	bp := zipOf(t, map[string]string{"manifest.json": manifest(behaviorID, "a560e32d-8902-4236-b1b3-7b0fe512b8dd", "data", `,"dependencies":[{"uuid":"`+resourcesID+`","version":[1,0,0]}]`), "functions/qumine.mcfunction": "say QuMine pack loaded\n"})
+	rp := zipOf(t, map[string]string{"manifest.json": manifest(resourcesID, "c92cdfbc-3521-4ffc-a34b-d2efb95d7f62", "resources", "]"), "texts/en_US.lang": "qumine.test=hello\n"})
+	bp := zipOf(t, map[string]string{"manifest.json": manifest(behaviorID, "a560e32d-8902-4236-b1b3-7b0fe512b8dd", "data",
+		`,{"type":"script","language":"javascript","entry":"scripts/main.js","uuid":"5f0c6a8e-8f0e-4b57-9d0c-2f1f7a3f6f10","version":[1,0,0]}],"dependencies":[{"uuid":"`+resourcesID+`","version":[1,0,0]},{"module_name":"@minecraft/server","version":"2.0.0"}]`),
+		"functions/qumine.mcfunction": "say QuMine pack loaded\n", "scripts/main.js": "import \"@minecraft/server\";\nconsole.warn(\"QuMine script loaded\");\n"})
 	return zipOf(t, map[string]string{"rp.mcpack": string(rp), "bp.mcpack": string(bp)})
 }
 

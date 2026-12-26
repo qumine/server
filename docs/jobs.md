@@ -38,9 +38,9 @@ The backup source must be stopped. Both live and offline backups reject unfinish
 
 ### World layout
 
-- An archive with `level.dat` at the root and no `server.properties` becomes `world/`.
-- A single enclosing directory containing `server.properties` or a child world is stripped. A Bedrock `worlds/` folder with `world/level.dat` and `world/db/` stays in place. A single folder containing `level.dat` directly becomes `world/`.
-- Custom `level-name` folders become `world`, including matching Bukkit dimension folders. Conflicting destinations or nested level names such as `worlds/survival` fail the restore.
+- An archive with `level.dat` at the root and no `server.properties` becomes `world/`. With a Bedrock `db/` beside it, as in a `.mcworld` file, it becomes `worlds/world/`.
+- A single enclosing directory containing `server.properties` or a child world is stripped. So is one around a Bedrock `worlds/` folder, which itself stays in place. A single folder containing `level.dat` directly becomes `world/`, or `worlds/world/` for Bedrock.
+- Custom `level-name` folders become `world`, including matching Bukkit dimension folders. Conflicting destinations or nested level names such as `worlds/survival` fail the restore. A Bedrock world moves to `worlds/world`: the only one, or the one `level-name` selects.
 - Without a level name or `world/`, only one top-level folder may contain `level.dat`, excluding Bukkit dimension folders.
 
 The result’s `restore.world` reports the data version from `world/level.dat` and a software hint. Detection looks for loader files, the agent’s software marker, then matching metadata in up to 32 mod JARs. A JAR for several loaders is ignored. NeoForge 1.20.2 to 1.20.4 used Forge’s `META-INF/mods.toml`, so a world with only such mods reports Vanilla. The agent then lets only Forge or NeoForge open it. Paper also covers Purpur, Folia, Spigot and Bukkit. A Java world without stronger evidence falls back to Vanilla. Confirm the original loader and version independently.

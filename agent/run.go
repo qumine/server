@@ -153,10 +153,17 @@ func run(ctx context.Context, opts Options) (int, error) {
 	d.Freeze()
 	am := &access.Manager{Dir: d, Resolver: opts.Resolver, Log: log, Pumpkin: ri.Type == runtimev1.SoftwarePumpkin}
 	st := &state{dataDir: paths.Data, preparing: true, bedrock: ri.Type == runtimev1.SoftwareBedrock, usage: usageCache{log: log}}
-	if ri.Type != runtimev1.SoftwareBedrock {
+	var bm *access.BedrockManager
+	switch {
+	case ri.Type != runtimev1.SoftwareBedrock && acc.Bedrock != nil:
+		return 1, fail(agentv1.ReasonInvalidConfig, errors.New("access.bedrock is for Bedrock Dedicated Server only"))
+	case ri.Type != runtimev1.SoftwareBedrock:
 		st.access = am
-	} else if len(acc.Operators) > 0 || acc.Allowlist != nil && (acc.Allowlist.Enabled || len(acc.Allowlist.Players) > 0) {
-		return 1, fail(agentv1.ReasonInvalidConfig, errors.New("Bedrock Dedicated Server manages player access in its own files"))
+	case len(acc.Operators) > 0 || acc.Allowlist != nil && (acc.Allowlist.Enabled || len(acc.Allowlist.Players) > 0):
+		return 1, fail(agentv1.ReasonInvalidConfig, errors.New("Bedrock Dedicated Server takes its operators and allowlist from access.bedrock"))
+	default:
+		bm = &access.BedrockManager{Dir: d, Log: log, Online: st.onlinePlayers}
+		st.bedrockAccess = bm
 	}
 	logs := console.NewBuffer(10000)
 	con := console.New(logs)
@@ -258,7 +265,15 @@ func run(ctx context.Context, opts Options) (int, error) {
 	if g := cfg.Server.Game; ri.Type == runtimev1.SoftwarePumpkin && g.Difficulty != nil && (g.Hardcore == nil || !*g.Hardcore) {
 		wg.Go(func() { setDifficulty(runCtx, st, con, *g.Difficulty, opts.PingInterval, log) })
 	}
-	if ri.Type != runtimev1.SoftwareBedrock {
+	if bm != nil {
+		bm.AllowlistDefault = setup.BedrockAllowlist(d, cfg.Server, acc.Bedrock == nil || acc.Bedrock.Allowlist == nil)
+		wg.Go(func() {
+			watchAccess(runCtx, paths.Access, accData, nil, opts.AccessPollInterval, log, func(a *runtimev1.Access) error {
+				return bm.ApplyLive(runCtx, a, con)
+			})
+		})
+		wg.Go(func() { learnPlayers(runCtx, bm, opts.AccessPollInterval, log) })
+	} else {
 		opLevel := setup.OpPermissionLevel(d)
 		if ri.Type == runtimev1.SoftwarePumpkin {
 			opLevel = setup.PumpkinOpLevel(d)

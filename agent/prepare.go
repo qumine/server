@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"slices"
+	"strconv"
 	"time"
 
 	agentv1 "github.com/qumine/server/api/agent/v1"
@@ -63,7 +65,7 @@ func prepare(ctx context.Context, opts Options, cfg *runtimev1.Config, acc *runt
 	if _, err := world.CheckUpgrade(d.Path, srv.Software.Type, ri.DataVersion); err != nil {
 		return false, fail(agentv1.ReasonInvalidConfig, err)
 	}
-	if err := checkPumpkinWorld(d, ri); err != nil {
+	if err := checkNativeWorld(d, ri); err != nil {
 		return false, fail(agentv1.ReasonInvalidConfig, err)
 	}
 	if opts.releases != nil {
@@ -74,10 +76,20 @@ func prepare(ctx context.Context, opts Options, cfg *runtimev1.Config, acc *runt
 		*ri = *installed
 	}
 	opts.observe(dist.Progress{Phase: "ApplyingContent"})
+	if b := acc.Bedrock; b != nil && b.Allowlist != nil {
+		srv.Properties = append(slices.Clone(srv.Properties), runtimev1.Property{Name: "allow-list", Value: strconv.FormatBool(b.Allowlist.Enabled)})
+	}
 	am := &access.Manager{Dir: d, Resolver: opts.Resolver, Log: log, Pumpkin: ri.Type == runtimev1.SoftwarePumpkin}
 	if ri.Type.Native() {
-		if err := applyNative(opts, srv, acc, ri, bedrockPlan, d); err != nil || !am.Pumpkin {
+		if err := applyNative(opts, srv, acc, ri, bedrockPlan, d); err != nil {
 			return false, err
+		}
+		if !am.Pumpkin {
+			bm := &access.BedrockManager{Dir: d, Log: log}
+			if err := bm.Prepare(acc); err != nil {
+				return false, fail(agentv1.ReasonPrepareFailed, err)
+			}
+			return false, nil
 		}
 		retry, err := am.Prepare(ctx, acc)
 		if err != nil {
@@ -240,9 +252,13 @@ func writeSoftwareMarker(d *datadir.Dir, srv runtimev1.ServerConfig, ri *config.
 	})
 }
 
-// checkPumpkinWorld refuses to open a world with an older game than last
-// ran it. Java worlds have a data version for that. Pumpkin's don't.
-func checkPumpkinWorld(d *datadir.Dir, ri *config.RuntimeInfo) error {
+// checkNativeWorld refuses to open a world with an older game than last ran
+// it, as CheckUpgrade does for Java. A Bedrock world says itself which games
+// can open it. A Pumpkin world doesn't.
+func checkNativeWorld(d *datadir.Dir, ri *config.RuntimeInfo) error {
+	if ri.Type == runtimev1.SoftwareBedrock {
+		return world.CheckBedrockVersion(d.Path, ri.Version)
+	}
 	if ri.Type != runtimev1.SoftwarePumpkin || !setup.WorldExists(d.Path) {
 		return nil
 	}

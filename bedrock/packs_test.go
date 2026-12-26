@@ -152,3 +152,101 @@ func TestPackDownloadIsRetried(t *testing.T) {
 		})
 	}
 }
+
+// A dashboard checks an upload before any server uses it, then a selection
+// from the stored results.
+func TestInspect(t *testing.T) {
+	const (
+		script = `{"type":"script","language":"javascript","entry":"scripts/main.js","uuid":"e0a6b1a3-6d0e-4a51-8a4f-0f1f3f1c2d3e","version":[1,0,0]}`
+		data   = `{"type":"data","uuid":"15bdde14-622e-468e-977b-7b8bea0f9ff0","version":[1,0,0]}`
+		res    = `{"type":"resources","uuid":"0b0f4a0e-4c55-4a07-9f0b-0f1b6f6f2a11","version":[1,0,0]}`
+		dep    = `{"uuid":"62d032d1-5e95-40e8-9f6c-ff77f677a7eb","version":[1,2,0]}`
+	)
+	inspect := func(manifest string) (*Archive, error) {
+		t.Helper()
+		f, err := os.CreateTemp(t.TempDir(), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		z := zip.NewWriter(f)
+		for name, body := range map[string]string{"manifest.json": manifest, "scripts/main.js": "1", "texts/en_US.lang": "\ufeff## x\r\npack.name=Better Mobs\t## shown\r\n"} {
+			w, err := z.Create(name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, _ = w.Write([]byte(body))
+		}
+		if err := z.Close(); err != nil {
+			t.Fatal(err)
+		}
+		return Inspect(t.Context(), f.Name())
+	}
+	pack := func(id, version, modules, deps string) string {
+		return fmt.Sprintf(`{"format_version":2,"header":{"name":"pack.name","uuid":%q,"version":%s,"min_engine_version":[1,21,0]},"modules":[%s],"dependencies":[%s]}`, id, version, modules, deps)
+	}
+	const id, other = "a7294810-52a7-47b6-b612-c9ae1de331b9", "62d032d1-5e95-40e8-9f6c-ff77f677a7eb"
+	api := func(version string) string { return `{"module_name":"@minecraft/server","version":"` + version + `"}` }
+
+	got, err := inspect(pack(id, "[1,0,0]", data+","+script, api("2.0.0")+","+dep))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p := got.Packs[0]; p.Name != "Better Mobs" || p.Folder != "behavior_packs" || !p.Scripts || len(p.Modules) != 2 || len(p.ScriptAPIs) != 1 || len(p.Dependencies) != 1 || got.Entries != 3 || got.Bytes == 0 || got.Expanded == 0 {
+		t.Fatalf("inspected %+v", got)
+	}
+	v3 := strings.NewReplacer(`"format_version":2`, `"format_version":3`, "[1,0,0]", `"1.0.0"`, "[1,21,0]", `"1.21.0"`).Replace(pack(id, "[1,0,0]", script, api("1.11.0")))
+	if _, err := inspect(v3); err != nil {
+		t.Errorf("format 3 with only scripts: %v", err)
+	}
+	for name, c := range map[string]struct{ manifest, want string }{
+		"beta API":         {pack(id, "[1,0,0]", script, api("2.0.0-beta")), "only stable script APIs"},
+		"no script file":   {pack(id, "[1,0,0]", strings.Replace(script, "main.js", "other.js", 1), ""), "no script file"},
+		"script elsewhere": {pack(id, "[1,0,0]", strings.Replace(script, "scripts/main.js", "../main.js", 1), ""), "invalid script entry"},
+		"mixed":            {pack(id, "[1,0,0]", res+","+script, ""), "mixes resources"},
+		"own dependency":   {pack(id, "[1,0,0]", data, strings.Replace(dep, other, id, 1)), "invalid dependency"},
+	} {
+		if _, err := inspect(c.manifest); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: %v, want %q", name, err, c.want)
+		}
+	}
+
+	// The checks across archives must also work on a stored result.
+	stored, err := json.Marshal(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var first Archive
+	if err := json.Unmarshal(stored, &first); err != nil {
+		t.Fatal(err)
+	}
+	resources := func(version string) Archive {
+		a, err := inspect(pack(other, version, res, ""))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return *a
+	}
+	for _, version := range []string{"[1,2,0]", "[1,10,0]"} {
+		if err := CheckSelection("1.26.71.1", []Archive{first, resources(version)}); err != nil {
+			t.Errorf("dependency at %s: %v", version, err)
+		}
+	}
+	big := resources("[1,2,0]")
+	big.Bytes = maxDownload
+	for name, c := range map[string]struct {
+		game     string
+		archives []Archive
+		want     string
+	}{
+		"missing dependency": {"1.26.71.1", []Archive{first}, "requires " + other},
+		"old dependency":     {"1.26.71.1", []Archive{first, resources("[1,1,9]")}, "1.2.0 or later"},
+		"old game":           {"1.20.81.1", []Archive{first, resources("[1,2,0]")}, "requires Bedrock 1.21.0"},
+		"twice":              {"1.26.71.1", []Archive{first, resources("[1,2,0]"), first}, "duplicate"},
+		"too large":          {"1.26.71.1", []Archive{first, big}, "256 MiB"},
+	} {
+		if err := CheckSelection(c.game, c.archives); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: %v, want %q", name, err, c.want)
+		}
+	}
+}

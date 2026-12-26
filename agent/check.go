@@ -87,6 +87,9 @@ func checkConfig(ctx context.Context, cfg *runtimev1.Config, ri *config.RuntimeI
 		if err != nil {
 			return nil, fail(agentv1.ReasonInvalidConfig, err)
 		}
+		if err := checkNativeWorld(d, ri); err != nil {
+			return nil, fail(agentv1.ReasonInvalidConfig, err)
+		}
 	}
 	s.Dir = d
 	if ri.Type == runtimev1.SoftwareFabric {

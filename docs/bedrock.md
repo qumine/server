@@ -39,17 +39,28 @@ Use HTTPS without embedded credentials. Obtain the hash from a trusted publisher
 | Supported input | What the agent checks |
 |---|---|
 | ZIP, `.mcpack`, `.mcaddon` | A manifest at the root, one per sibling folder or one level of embedded `.mcpack` files. Nested manifests, duplicate paths, special files and unsafe paths fail. |
-| [Manifest format 2](https://learn.microsoft.com/en-us/minecraft/creator/reference/content/addonsreference/packmanifest?view=minecraft-bedrock-stable) | Pack and module UUIDs must be unique. Versions use a three-part vector or numeric string. The selected engine must satisfy `min_engine_version`. |
-| Resource or behavior packs | Each pack contains `resources` or `data` modules. Declare all UUID dependencies at their exact versions in the same selection. Script modules, mixed types, script APIs and world templates are unsupported. |
+| [Manifest formats 2 and 3](https://learn.microsoft.com/en-us/minecraft/creator/reference/content/addonsreference/packmanifest?view=minecraft-bedrock-stable) | Pack and module UUIDs must be unique. Versions use a three-part vector or numeric string. The selected engine must satisfy `min_engine_version`. |
+| Resource or behavior packs | A resource pack contains `resources` modules, a behavior pack `data` modules, `script` modules or both. Select every pack another one depends on, at that version or later. World templates are unsupported. |
+| Scripts | JavaScript with its entry file in the pack. Script APIs need a stable version, such as `@minecraft/server` 2.0.0. Packs that need a beta API are refused, because Bedrock starts without their scripts and only logs it. |
 | One server | At most 16 input archives, 32 packs, 32,768 entries, 256 MiB total input and 512 MiB total expanded content, including embedded archives. Each manifest is limited to 1 MiB. |
 
 ## What survives a restart
 
 The agent keeps verified archives and the ownership record `.qumine/bedrock-packs.json` on the data volume. It checks each archive again on restart and rebuilds the private game installation. Installed resources live in `resource_packs` and behaviors in `behavior_packs` under that installation. The installation is disposable.
 
-The world under `/data/worlds/world` keeps its own `world_resource_packs.json` and `world_behavior_packs.json`. The runtime preserves unrelated activations and refuses to take over a locally managed pack ID. New activations follow the selected order within each group. Use `bedrockPacks: []` to remove managed activations. A validation error stops startup with `BedrockPackFailed`.
+The world under `/data/worlds/world` keeps its own `world_resource_packs.json` and `world_behavior_packs.json`. The runtime preserves unrelated activations and refuses to take over a locally managed pack ID. New activations follow the selected order within each group. **The first pack wins** when two change the same thing, and packs activated by hand come before the selected ones. Use `bedrockPacks: []` to remove managed activations. A validation error stops startup with `BedrockPackFailed`.
 
 Include the world, both activation lists and `.qumine` in a **stopped-volume backup**. A restored volume can reuse its verified pack archives. The game itself is downloaded again because the game cache is excluded. Keep the corresponding desired configuration with the backup. A different selection takes effect at the next start.
+
+## Bring an existing world
+
+[Restore or bootstrap](jobs.md#world-layout) from a `.mcworld` file, a ZIP of the world folder or a ZIP of the whole server folder. The world can have any name. If the archive holds several, `level-name` in `server.properties` selects one. Packs inside the world folder keep working. Packs in the server's own `behavior_packs` and `resource_packs` folders are not loaded: add them to `bedrockPacks`, because Bedrock removes blocks and entities whose pack is missing.
+
+A world records the oldest Bedrock version that can open it. The agent refuses to start an older one, which Bedrock itself would do without a warning. Restore a backup from before the update to go back.
+
+## Operators and the allowlist
+
+The [access file](runtime.md#bedrock) manages both. The standalone chart has no setting for it: edit `permissions.json` and `allowlist.json` on the volume, or use the console commands `op`, `allowlist add` and `allowlist reload`. To turn the allowlist on for good, set the `allow-list` property, because `allowlist on` lasts until the next restart. Neither command kicks players who are online.
 
 ## Check a player connection
 

@@ -22,6 +22,7 @@ verify:
 fuzz:
 	go test -run='^$$' -fuzz='^FuzzParse$$' -fuzztime=$(FUZZTIME) ./props
 	go test -run='^$$' -fuzz='^FuzzDataVersion$$' -fuzztime=$(FUZZTIME) ./world
+	go test -run='^$$' -fuzz='^FuzzMinimumVersion$$' -fuzztime=$(FUZZTIME) ./world
 
 server-build:
 	go build -o bin/ ./cmd/...

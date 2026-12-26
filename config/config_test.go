@@ -58,6 +58,20 @@ func TestValidateConfig(t *testing.T) {
 }
 
 func TestAccess(t *testing.T) {
+	for _, c := range []struct {
+		access string
+		ok     bool
+	}{
+		{`{"operators":[{"xuid":"2535400000000001","name":"Good Player"}],"allowlist":{"enabled":true,"players":[{"name":"Ærø#1234"}]}}`, true},
+		{`{"operators":[{"name":"Good Player"}]}`, false},
+		{`{"operators":[{"xuid":"25354\" x","name":"Good Player"}]}`, false},
+		{`{"allowlist":{"enabled":true,"players":[{"name":"x\" y"}]}}`, false},
+		{`{"allowlist":{"enabled":true,"players":[{"xuid":"2535400000000001"}]}}`, false},
+	} {
+		if _, err := ParseAccess([]byte(`{"bedrock":` + c.access + `}`)); (err == nil) != c.ok {
+			t.Errorf("%s: %v", c.access, err)
+		}
+	}
 	if _, err := ParseAccess([]byte(`{"operators":[{"uuid":"nope","name":"x","level":4}]}`)); err == nil {
 		t.Error("invalid uuid accepted")
 	}

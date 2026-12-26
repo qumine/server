@@ -4,8 +4,20 @@ Changes are grouped by release, newest first. Upgrade notes call out steps for e
 
 ## Unreleased
 
+Existing worlds need no migration.
+
 - Forge for Minecraft 1.9.4, 1.10 and 1.20.3 installs. So do loaders that a pack pins for 1.8 to 1.10.2 and that Forge published under a longer name.
 - Forge before 1.14 can be answered from the console. If a world has blocks of a mod that is gone, Forge waits at startup for `fml confirm` or `fml cancel`. It only took them with a slash, which the API refuses, and ignored a stop until the Pod was killed.
+
+### Bedrock
+
+- Behavior packs can contain scripts that use stable script APIs, on their own or beside data. Packs that need a beta API are refused, as Bedrock would start without their scripts.
+- Manifest format 3 is supported, and a pack accepts a later version of a pack it depends on.
+- The agent refuses to open a world with a Bedrock version older than the world allows. Bedrock opens such a world without a warning.
+- Bedrock worlds restore from a `.mcworld` file, a world folder or a server folder with any world name. They used to be taken for Java worlds.
+- Operators and the allowlist can be managed through [the access file](docs/runtime.md#bedrock), live and at start. Players who lose access are kicked, which Bedrock doesn't do itself. Servers without this setting keep their own files. The standalone chart has no setting for it.
+- The status API lists the operators and allowlisted players of a Bedrock server, and the Xbox IDs of players online.
+- The player list includes names with spaces and other scripts. One such player used to hide everyone's name.
 
 ## 0.7.1 · 2026-12-26
 
