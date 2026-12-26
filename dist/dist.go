@@ -129,10 +129,13 @@ func Unverified(err error) bool {
 	return ok
 }
 
+// errAbsent is a definite answer that a file or version doesn't exist.
+var errAbsent = errors.New("not found")
+
 func upstreamError(url string, status int) error {
 	// Fabric answers 400 for a game it never supported.
 	if status == http.StatusNotFound || status == http.StatusGone || status == http.StatusBadRequest {
-		return fmt.Errorf("GET %s: HTTP %d", url, status)
+		return fmt.Errorf("GET %s: HTTP %d: %w", url, status, errAbsent)
 	}
 	return fmt.Errorf("%w: GET %s: %w", ErrMetadata, url, &fetch.HTTPError{Status: status})
 }
@@ -144,17 +147,19 @@ type Client struct {
 	ManifestURL string
 	// Purpur publishes no strong checksum through its build API. The
 	// administrator can supply one for an exact build from the official host.
-	PurpurSHA256  string
-	FillURL       string
-	FabricURL     string // Fabric meta
-	NeoForgeURL   string // NeoForge's Maven
-	PumpkinURL    string // Pumpkin's release downloads
-	PumpkinAPIURL string // Pumpkin's list of releases
-	UserAgent     string
-	DownloadProxy string         // optional reverse proxy for verified downloads
-	Observe       func(Progress) // synchronous events during Install
-	sources       *sourceCache   // per-install verified inputs for an unpinned build
-	attempts      int            // per request, 3 if zero
+	PurpurSHA256       string
+	FillURL            string
+	FabricURL          string // Fabric meta
+	NeoForgeURL        string // NeoForge's Maven
+	ForgeURL           string // Forge's folder in its Maven
+	ForgePromotionsURL string // Forge's recommended and latest loaders
+	PumpkinURL         string // Pumpkin's release downloads
+	PumpkinAPIURL      string // Pumpkin's list of releases
+	UserAgent          string
+	DownloadProxy      string         // optional reverse proxy for verified downloads
+	Observe            func(Progress) // synchronous events during Install
+	sources            *sourceCache   // per-install verified inputs for an unpinned build
+	attempts           int            // per request, 3 if zero
 }
 
 func (c *Client) httpClient() *http.Client {

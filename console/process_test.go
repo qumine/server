@@ -94,3 +94,18 @@ func TestReapsOnlyItsOwnChild(t *testing.T) {
 		t.Errorf("the sibling's wait = %v, want exit status 23", err)
 	}
 }
+
+func TestRewriteCommands(t *testing.T) {
+	logs := NewBuffer(10)
+	c := New(logs)
+	if err := c.Start(Spec{Path: "/bin/sh", Args: []string{"-c", "read a && echo got $a"}, Rewrite: func(s string) string { return "/" + s }}); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Command("stop"); err != nil {
+		t.Fatal(err)
+	}
+	<-c.Done()
+	if got := logs.Tail(1); len(got) != 1 || got[0] != "got /stop" {
+		t.Errorf("the process read %q", got)
+	}
+}

@@ -4,6 +4,9 @@ Changes are grouped by release, newest first. Upgrade notes call out steps for e
 
 ## Unreleased
 
+- Forge for Minecraft 1.9.4, 1.10 and 1.20.3 installs. So do loaders that a pack pins for 1.8 to 1.10.2 and that Forge published under a longer name.
+- Forge before 1.14 can be answered from the console. If a world has blocks of a mod that is gone, Forge waits at startup for `fml confirm` or `fml cancel`. It only took them with a slash, which the API refuses, and ignored a stop until the Pod was killed.
+
 ## 0.7.1 · 2026-12-26
 
 Existing worlds need no migration, and game pins are unchanged. BlueMap stays at 5.31.

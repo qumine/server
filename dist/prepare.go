@@ -261,6 +261,10 @@ func installForge(ctx context.Context, a *Artifact, dir, java, argFile string, s
 		jarName = "server-" + a.Version + "-bundled.jar"
 	}
 	raw, err := os.ReadFile(filepath.Join(libs, module, "unix_args.txt"))
+	if a.Software == Forge && errors.Is(err, os.ErrNotExist) {
+		// Forge 1.20.3 installs the shim without a file that launches it.
+		raw, err = []byte("-jar "+forgeShim(a)), nil
+	}
 	if err != nil {
 		return "", fmt.Errorf("%s installer output: %w", a.Software, err)
 	}

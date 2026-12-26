@@ -19,9 +19,21 @@ import (
 )
 
 const (
-	forgePromotions = "https://files.minecraftforge.net/net/minecraftforge/forge/promotions_slim.json"
-	forgeMaven      = "https://maven.minecraftforge.net/net/minecraftforge/forge"
+	defaultForgePromotionsURL = "https://files.minecraftforge.net/net/minecraftforge/forge/promotions_slim.json"
+	defaultForgeURL           = "https://maven.minecraftforge.net/net/minecraftforge/forge"
 )
+
+// Some Maven versions from Forge for 1.8 to 1.10.2 repeat the game after the
+// loader. The way of each game's promoted loader comes first.
+var forgeSuffixes = map[string][]string{
+	"1.8":    {"", "-1.8"},
+	"1.8.8":  {"", "-1.8.8"},
+	"1.8.9":  {"-1.8.9", ""},
+	"1.9":    {"", "-1.9", "-1.9.0"},
+	"1.9.4":  {"-1.9.4", ""},
+	"1.10":   {"-1.10.0"},
+	"1.10.2": {"", "-1.10.0"},
+}
 
 var forgeVersion = regexp.MustCompile(`^[0-9]+(?:\.[0-9]+){2,3}$`)
 
@@ -32,7 +44,7 @@ func (c *Client) resolveForge(ctx context.Context, a *Artifact, pin string) erro
 		var releases struct {
 			Promos map[string]string `json:"promos"`
 		}
-		if _, err := c.getJSON(ctx, forgePromotions, &releases); err != nil {
+		if _, err := c.getJSON(ctx, cmp.Or(c.ForgePromotionsURL, defaultForgePromotionsURL), &releases); err != nil {
 			return err
 		}
 		pin = cmp.Or(releases.Promos[a.Version+"-recommended"], releases.Promos[a.Version+"-latest"])
@@ -40,25 +52,37 @@ func (c *Client) resolveForge(ctx context.Context, a *Artifact, pin string) erro
 	if !forgeVersion.MatchString(pin) {
 		return fmt.Errorf("no valid Forge loader for Minecraft %s (got %q)", a.Version, pin)
 	}
-	v := a.Version + "-" + pin
-	if a.Version == "1.8.9" {
-		v += "-1.8.9"
+	suffixes, ok := forgeSuffixes[a.Version]
+	if !ok {
+		suffixes = []string{""}
 	}
-	installer := fmt.Sprintf("%s/%s/forge-%s-installer.jar", forgeMaven, v, v)
-	alg, digest, err := c.sidecar(ctx, installer)
+	var installer, alg, digest string
+	var err error
+	for _, suffix := range suffixes {
+		v := a.Version + "-" + pin + suffix
+		installer = fmt.Sprintf("%s/%s/forge-%s-installer.jar", cmp.Or(c.ForgeURL, defaultForgeURL), v, v)
+		// Only a definite answer leads to the next name.
+		if alg, digest, err = c.sidecar(ctx, installer); err == nil || !errors.Is(err, errAbsent) {
+			break
+		}
+	}
 	if err != nil {
-		return fmt.Errorf("Forge %s installer: %w", v, err)
+		return fmt.Errorf("Forge %s for Minecraft %s: installer: %w", pin, a.Version, err)
 	}
 	a.LoaderVersion = pin
 	a.URL, a.Algorithm, a.Digest = installer, alg, digest
 	return nil
 }
 
+func forgeShim(a *Artifact) string {
+	return "forge-" + a.Version + "-" + a.LoaderVersion + "-shim.jar"
+}
+
 // Forge's shim looks for libraries relative to the current directory.
 // Resolve its class path during installation so it can launch from /data with
 // no library copies or links out of the writable world volume.
 func forgeArgs(a *Artifact, loader, libs, raw string) (string, int, error) {
-	shim := "forge-" + a.Version + "-" + a.LoaderVersion + "-shim.jar"
+	shim := forgeShim(a)
 	prefix, ok := strings.CutSuffix(strings.TrimSpace(raw), "-jar "+shim)
 	if !ok {
 		return "", 0, errors.New("unrecognized Forge launch file")
