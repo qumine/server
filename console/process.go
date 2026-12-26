@@ -21,8 +21,9 @@ type Spec struct {
 	Args      []string // without argv[0]
 	Dir       string
 	Env       []string
-	Telemetry *os.File  // optional write end of a private pipe, child fd 3
-	Output    io.Writer // stdout and stderr, also kept in the console's buffer
+	Telemetry *os.File            // optional write end of a private pipe, child fd 3
+	Rewrite   func(string) string // optional: a command as the process wants it
+	Output    io.Writer           // stdout and stderr, also kept in the console's buffer
 }
 
 // Console is the server process. It exists before the process starts, so
@@ -36,6 +37,7 @@ type Console struct {
 	startedAt time.Time
 	stdinMu   sync.Mutex
 	stdin     *os.File
+	rewrite   func(string) string
 	done      chan struct{}
 	exitCode  int
 }
@@ -80,7 +82,7 @@ func (c *Console) Start(spec Spec) error {
 	}
 	// Running is true from startedAt on, so commands must find stdin set.
 	c.stdinMu.Lock()
-	c.stdin = stdinW
+	c.stdin, c.rewrite = stdinW, spec.Rewrite
 	c.stdinMu.Unlock()
 	c.procMu.Lock()
 	c.proc, c.startedAt = proc, time.Now()
@@ -153,6 +155,9 @@ func (c *Console) Command(line string) error {
 	defer c.stdinMu.Unlock()
 	if c.stdin == nil {
 		return ErrNotRunning
+	}
+	if c.rewrite != nil {
+		line = c.rewrite(line)
 	}
 	_ = c.stdin.SetWriteDeadline(time.Now().Add(10 * time.Second))
 	_, err := io.WriteString(c.stdin, line+"\n")

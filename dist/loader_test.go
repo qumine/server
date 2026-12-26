@@ -256,6 +256,37 @@ func TestResolveNeoForge(t *testing.T) {
 	}
 }
 
+// Forge repeats the game in some Maven versions, and only a definite "not
+// found" may lead to the next name.
+func TestResolveForge(t *testing.T) {
+	f, c := newLoaderFake(t, bundlerJar("1.12.2"), "1.8.9", "1.9.4", "1.10", "1.10.2", "1.12.2")
+	c.ForgeURL, c.ForgePromotionsURL = f.srv.URL+"/forge", f.srv.URL+"/promotions"
+	f.files["/promotions"] = `{"promos":{"1.8.9-recommended":"11.15.1.2318","1.9.4-recommended":"12.17.0.2317","1.10-latest":"12.18.0.2000","1.12.2-recommended":"14.23.5.2859"}}`
+	installer := func(v string) string { return "/forge/" + v + "/forge-" + v + "-installer.jar" }
+	for _, v := range []string{"1.8.9-11.15.1.2318-1.8.9", "1.8.9-11.15.0.1656", "1.9.4-12.17.0.2317-1.9.4", "1.10-12.18.0.2000-1.10.0", "1.10.2-12.18.0.2007-1.10.0", "1.12.2-14.23.5.2859"} {
+		f.files[installer(v)+".sha1"] = strings.Repeat("a", 40)
+	}
+	for _, tc := range []struct{ game, pin, want string }{
+		{"1.8.9", "", "1.8.9-11.15.1.2318-1.8.9"}, {"1.8.9", "11.15.0.1656", "1.8.9-11.15.0.1656"},
+		{"1.9.4", "", "1.9.4-12.17.0.2317-1.9.4"}, {"1.10", "", "1.10-12.18.0.2000-1.10.0"},
+		{"1.10.2", "12.18.0.2007", "1.10.2-12.18.0.2007-1.10.0"}, {"1.12.2", "", "1.12.2-14.23.5.2859"},
+	} {
+		a, err := c.Resolve(t.Context(), Forge, tc.game, tc.pin)
+		if err != nil || a.URL != f.srv.URL+installer(tc.want) || !strings.HasPrefix(tc.want, tc.game+"-"+a.LoaderVersion) {
+			t.Errorf("%s %s: %+v, %v", tc.game, tc.pin, a, err)
+		}
+	}
+	if _, err := c.Resolve(t.Context(), Forge, "1.12.2", "14.23.5.1"); err == nil || Unverified(err) {
+		t.Errorf("a loader that doesn't exist: %v", err)
+	}
+	// 1.8.9 tries the name with the game first. While its checksum can't be
+	// read, the other name proves nothing.
+	f.files[installer("1.8.9-11.15.0.1656-1.8.9")+".sha256"] = "<html>try again later</html>"
+	if a, err := c.Resolve(t.Context(), Forge, "1.8.9", "11.15.0.1656"); err == nil {
+		t.Errorf("took %s although the first name gave no definite answer", a.URL)
+	}
+}
+
 // The two formats of unix_args.txt, shortened from NeoForge 21.1.268 and 26.3.0.119.
 const (
 	unixArgs1211 = `-p libraries/cpw/mods/bootstraplauncher/2.0.2/bootstraplauncher-2.0.2.jar:libraries/cpw/mods/securejarhandler/3.0.8/securejarhandler-3.0.8.jar

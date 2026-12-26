@@ -364,8 +364,22 @@ func launchSpec(opts Options, cfg *runtimev1.Config, ri *config.RuntimeInfo) con
 		if len(refused) > 0 {
 			opts.Log.Warn("ignoring system properties the runtime manages", "properties", refused)
 		}
+		if ri.Type == runtimev1.SoftwareForge && dist.CompareVersions(ri.Version, "1.14") < 0 {
+			spec.Rewrite = oldForgeCommand
+		}
 	}
 	return spec
+}
+
+// oldForgeCommand is a command as Forge before 1.14 wants it. If a world has
+// blocks of a mod that is gone, it asks before it starts, and takes these
+// answers only with a slash. They mean the same with one later on.
+func oldForgeCommand(cmd string) string {
+	switch strings.ToLower(strings.TrimSpace(cmd)) {
+	case "fml confirm", "fml cancel", "stop":
+		return "/" + strings.TrimSpace(cmd)
+	}
+	return cmd
 }
 
 func jvmInput(cfg *runtimev1.Config, ri *config.RuntimeInfo) jvm.Input {

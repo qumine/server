@@ -112,7 +112,8 @@ func (c *Client) resolveKnot(ctx context.Context, a *Artifact, pin string) error
 	return nil
 }
 
-// sidecar reads Maven's checksum file beside u: .sha256, else .sha1.
+// sidecar reads Maven's checksum file beside u: .sha256, else .sha1. The error
+// is errAbsent only if neither exists.
 func (c *Client) sidecar(ctx context.Context, u string) (algorithm, digest string, err error) {
 	var errs []error
 	for _, alg := range []struct {
@@ -129,6 +130,9 @@ func (c *Client) sidecar(ctx context.Context, u string) (algorithm, digest strin
 			return alg.name, fields[0], nil
 		}
 		errs = append(errs, fmt.Errorf("%s.%s: not a checksum", u, alg.name))
+	}
+	if found := slices.DeleteFunc(slices.Clone(errs), func(err error) bool { return errors.Is(err, errAbsent) }); len(found) > 0 {
+		errs = found
 	}
 	return "", "", fmt.Errorf("no checksum: %w", errors.Join(errs...))
 }

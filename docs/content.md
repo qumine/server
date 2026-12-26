@@ -8,6 +8,7 @@ The catalog supplies a default `loaderVersion` for Fabric, Quilt, Forge and NeoF
 
 - Fabric and Quilt use their respective locked profiles, the verified Mojang JAR and pinned libraries.
 - Forge through 1.16 uses the classic installer and an executable JAR on Java 8. Newer Forge and NeoForge releases use an argument file. For the Forge bootstrap launcher, the agent verifies its library list and prepares absolute paths.
+- Forge before 1.14 asks at startup when a world has blocks or items of a mod that is gone, and waits. Send `fml confirm` [as a console command](operations.md) to remove them for good, or `fml cancel` to stop and put the mod back. Forge zips the world into the data directory before it removes anything, so delete that file once you no longer need it.
 - A Vanilla world can move to a supported Java loader. A world saved by Fabric, Quilt, Forge or NeoForge keeps its loader. Changing loaders can lose data. The operator checks the recorded world type and Java data version.
 
 ### `Mod` addons

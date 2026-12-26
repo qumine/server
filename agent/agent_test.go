@@ -1037,3 +1037,26 @@ func TestPumpkinDowngrade(t *testing.T) {
 		t.Fatalf("26.4: %v, 26.10: %v, 26.11: %v", check("26.4"), check("26.10"), check("26.11"))
 	}
 }
+
+// Forge before 1.14 asks at startup whether a removed mod's blocks may go, and
+// takes the answers, and a stop, only with a slash.
+func TestOldForgePrompt(t *testing.T) {
+	for _, tc := range []struct {
+		typ           runtimev1.SoftwareType
+		version       string
+		command, want string
+	}{
+		{runtimev1.SoftwareForge, "1.12.2", "fml confirm", "/fml confirm"}, {runtimev1.SoftwareForge, "1.8", "FML cancel ", "/FML cancel"},
+		{runtimev1.SoftwareForge, "1.13.2", "stop", "/stop"}, {runtimev1.SoftwareForge, "1.12.2", "say stop", "say stop"},
+		{runtimev1.SoftwareForge, "1.14.4", "stop", "stop"}, {runtimev1.SoftwareForge, "26.3", "stop", "stop"}, {runtimev1.SoftwarePaper, "1.12.2", "stop", "stop"},
+	} {
+		spec := launchSpec(Options{Log: slog.New(slog.DiscardHandler)}, &runtimev1.Config{}, &config.RuntimeInfo{Type: tc.typ, Version: tc.version, JavaMajor: 8, ServerJar: "/server.jar"})
+		got := tc.command
+		if spec.Rewrite != nil {
+			got = spec.Rewrite(got)
+		}
+		if got != tc.want {
+			t.Errorf("%s %s: %q became %q", tc.typ, tc.version, tc.command, got)
+		}
+	}
+}
