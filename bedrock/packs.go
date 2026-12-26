@@ -23,11 +23,21 @@ import (
 // backups therefore carry the exact bytes, including for an offline restore.
 const stateFile = "bedrock-packs.json"
 
+var errDownload = errors.New("Bedrock pack archives exceed 256 MiB")
+
+// Pack is one resource or behavior pack of an archive.
 type Pack struct {
-	ID           string       `json:"pack_id"`
-	Version      version      `json:"version"`
+	ID string `json:"pack_id"`
+	// Name is for display. Its author chose it: treat it as untrusted.
+	Name      string  `json:"name,omitempty"`
+	Version   Version `json:"version"`
+	MinEngine Version `json:"min_engine_version"`
+	// Folder is behavior_packs or resource_packs.
 	Folder       string       `json:"folder"`
-	Dependencies []dependency `json:"dependencies,omitempty"`
+	Modules      []string     `json:"modules,omitempty"`
+	Dependencies []Dependency `json:"dependencies,omitempty"`
+	Scripts      bool         `json:"scripts,omitempty"`
+	ScriptAPIs   []ScriptAPI  `json:"scriptAPIs,omitempty"`
 	dir          string
 }
 
@@ -40,11 +50,111 @@ type Plan struct {
 	state
 	CacheHits int `json:"cacheHits"`
 	tmp       string
-	ids       map[string]bool
-	engine    version
-	entries   int
-	expanded  int64
 	downloads map[string]string
+}
+
+// Archive is what Inspect found in one .zip, .mcpack or .mcaddon.
+type Archive struct {
+	Packs []Pack `json:"packs"`
+	// Bytes, Entries and Expanded count towards the limits of a selection.
+	Bytes    int64 `json:"bytes"`
+	Entries  int   `json:"entries"`
+	Expanded int64 `json:"expanded"`
+}
+
+// Inspect reads the archive in filename and checks all that doesn't depend
+// on the server or on other archives. CheckSelection does the rest, so a
+// stored result can be checked again without the archive.
+func Inspect(ctx context.Context, filename string) (*Archive, error) {
+	info, err := os.Stat(filename)
+	if err != nil {
+		return nil, err
+	}
+	if info.Size() > maxDownload {
+		return nil, errDownload
+	}
+	tmp, err := os.MkdirTemp("", "qumine-bedrock-")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(tmp)
+	x := extraction{tmp: tmp}
+	if err := x.extract(ctx, filename); err != nil {
+		return nil, err
+	}
+	a := &Archive{Packs: x.packs, Bytes: info.Size(), Entries: x.entries, Expanded: x.expanded}
+	return a, unique(a.Packs)
+}
+
+// CheckSelection checks that archives work together on the game version, such
+// as 1.26.71.1. BDS itself starts without a missing dependency, and logs
+// nothing.
+func CheckSelection(game string, archives []Archive) error {
+	var bytes, expanded int64
+	var entries int
+	var packs []Pack
+	for _, a := range archives {
+		bytes += a.Bytes
+		entries += a.Entries
+		expanded += a.Expanded
+		packs = append(packs, a.Packs...)
+	}
+	switch {
+	case len(packs) > maxPacks:
+		return errTooMany
+	case bytes > maxDownload:
+		return errDownload
+	case entries > maxEntries || expanded > maxExpanded:
+		return errTooLarge
+	}
+	return checkPacks(game, packs)
+}
+
+func checkPacks(game string, packs []Pack) error {
+	engine, err := engineVersion(game)
+	if err != nil {
+		return err
+	}
+	if err := unique(packs); err != nil {
+		return err
+	}
+	for _, pack := range packs {
+		if slices.Compare(pack.MinEngine[:], engine[:]) > 0 {
+			return fmt.Errorf("pack %s requires Bedrock %v, selected %v", pack.ID, pack.MinEngine, engine)
+		}
+		for _, dep := range pack.Dependencies {
+			i := slices.IndexFunc(packs, func(other Pack) bool { return other.ID == dep.UUID })
+			if i < 0 {
+				return fmt.Errorf("pack %s requires %s version %v in bedrockPacks", pack.ID, dep.UUID, dep.Version)
+			}
+			if have := packs[i].Version; slices.Compare(have[:], dep.Version[:]) < 0 {
+				return fmt.Errorf("pack %s requires %s version %v or later, bedrockPacks has %v", pack.ID, dep.UUID, dep.Version, have)
+			}
+		}
+	}
+	return nil
+}
+
+// unique refuses packs and modules that share a UUID.
+func unique(packs []Pack) error {
+	seen := map[string]bool{}
+	for _, pack := range packs {
+		for _, id := range append([]string{pack.ID}, pack.Modules...) {
+			if seen[id] {
+				return fmt.Errorf("duplicate pack/module UUID %s in pack %s", id, pack.ID)
+			}
+			seen[id] = true
+		}
+	}
+	return nil
+}
+
+func engineVersion(game string) (v Version, err error) {
+	parts := strings.Split(game, ".")
+	if len(parts) < 3 || v.parse(strings.Join(parts[:3], ".")) != nil {
+		return v, fmt.Errorf("invalid Bedrock version %q", game)
+	}
+	return v, nil
 }
 
 func (p *Plan) Close() {
@@ -60,14 +170,10 @@ func Check(ctx context.Context, d *datadir.Dir, dl *fetch.Downloader, game strin
 	if len(spec) == 0 {
 		return nil, nil
 	}
-	p := &Plan{ids: map[string]bool{}, downloads: map[string]string{}}
-	parts := strings.Split(game, ".")
-	if len(parts) < 3 {
-		return nil, fmt.Errorf("invalid Bedrock version %q", game)
-	}
-	if err := p.engine.parse(strings.Join(parts[:3], ".")); err != nil {
+	if _, err := engineVersion(game); err != nil {
 		return nil, err
 	}
+	p := &Plan{downloads: map[string]string{}}
 	tmp, err := os.MkdirTemp("", "qumine-bedrock-")
 	if err != nil {
 		return nil, err
@@ -79,6 +185,7 @@ func Check(ctx context.Context, d *datadir.Dir, dl *fetch.Downloader, game strin
 			p.Close()
 		}
 	}()
+	x := extraction{tmp: tmp}
 	remaining := int64(maxDownload)
 	for i, src := range spec {
 		sum, err := fetch.ParseChecksum(src.Checksum)
@@ -89,7 +196,7 @@ func Check(ctx context.Context, d *datadir.Dir, dl *fetch.Downloader, game strin
 			return nil, fmt.Errorf("Bedrock archive %d: duplicate of archive %d", i+1, first+1)
 		}
 		if remaining <= 0 {
-			return nil, errors.New("Bedrock pack downloads exceed 256 MiB")
+			return nil, errDownload
 		}
 		file := filepath.Join(tmp, sum.FileName())
 		n, hit, err := cached(d, file, sum, remaining)
@@ -109,21 +216,14 @@ func Check(ctx context.Context, d *datadir.Dir, dl *fetch.Downloader, game strin
 			p.downloads[sum.String()] = file
 		}
 		remaining -= n
-		if err := p.extract(ctx, file); err != nil {
+		if err := x.extract(ctx, file); err != nil {
 			return nil, fmt.Errorf("Bedrock archive %d: %w", i+1, err)
 		}
 		p.Checksums = append(p.Checksums, sum.String())
 	}
-	for _, pack := range p.Packs {
-		for _, dep := range pack.Dependencies {
-			id := strings.ToLower(dep.UUID)
-			if dep.Module != "" || dep.Version == nil || !uuid.MatchString(id) || id == pack.ID {
-				return nil, fmt.Errorf("invalid or unsupported dependency in pack %s", pack.ID)
-			}
-			if !slices.ContainsFunc(p.Packs, func(other Pack) bool { return other.ID == id && other.Version == *dep.Version }) {
-				return nil, fmt.Errorf("pack %s requires %s version %v in bedrockPacks", pack.ID, id, *dep.Version)
-			}
-		}
+	p.Packs = x.packs
+	if err := checkPacks(game, p.Packs); err != nil {
+		return nil, err
 	}
 	ok = true
 	return p, nil
@@ -202,7 +302,7 @@ func saveArchive(d *datadir.Dir, name string, sum fetch.Checksum) error {
 
 type activation struct {
 	ID      string  `json:"pack_id"`
-	Version version `json:"version"`
+	Version Version `json:"version"`
 }
 
 type edit struct {
@@ -216,8 +316,8 @@ const world = "worlds/" + datadir.LevelName
 // only activations it wrote, and may never claim an existing manual pack.
 func activationEdit(d *datadir.Dir, folder string, old, next []Pack) (edit, error) {
 	rel := world + "/world_" + folder + ".json"
-	owned := map[string]version{}
-	desired := map[string]version{}
+	owned := map[string]Version{}
+	desired := map[string]Version{}
 	for _, pack := range old {
 		if pack.Folder == folder {
 			owned[pack.ID] = pack.Version
@@ -311,7 +411,7 @@ func readActivations(root *os.Root, rel string) ([]byte, []json.RawMessage, erro
 	return data, entries, nil
 }
 
-func checkLocal(root *os.Root, folder string, desired map[string]version) error {
+func checkLocal(root *os.Root, folder string, desired map[string]Version) error {
 	dir := world + "/" + folder
 	entries, err := fs.ReadDir(root.FS(), dir)
 	if errors.Is(err, fs.ErrNotExist) {
