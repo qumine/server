@@ -151,7 +151,7 @@ func run(ctx context.Context, opts Options) (int, error) {
 	}
 	defer d.Close()
 	d.Freeze()
-	am := &access.Manager{Dir: d, Resolver: opts.Resolver, Log: log, Pumpkin: ri.Type == runtimev1.SoftwarePumpkin}
+	am := &access.Manager{Dir: d, Resolver: opts.Resolver, Log: log, Pumpkin: ri.Type == runtimev1.SoftwarePumpkin, Names: listsOfNames(ri)}
 	st := &state{dataDir: paths.Data, preparing: true, bedrock: ri.Type == runtimev1.SoftwareBedrock, usage: usageCache{log: log}}
 	var bm *access.BedrockManager
 	switch {
@@ -167,7 +167,7 @@ func run(ctx context.Context, opts Options) (int, error) {
 	}
 	logs := console.NewBuffer(10000)
 	con := console.New(logs)
-	backups := &backup.Manager{LiveTimeout: opts.LiveBackupTimeout, DataDir: paths.Data, OriginFile: filepath.Join(runtimev1.AgentTokenDir, "backup-origin"), Console: con, UserAgent: opts.UserAgent, Log: log, FlushHangs: flushHangs(ri)}
+	backups := &backup.Manager{LiveTimeout: opts.LiveBackupTimeout, DataDir: paths.Data, OriginFile: filepath.Join(runtimev1.AgentTokenDir, "backup-origin"), Console: con, UserAgent: opts.UserAgent, Log: log, NoFlush: noFlush(ri)}
 
 	// Liveness must answer while addons download, and the API serves until
 	// the server exited, also after a stop request.
@@ -263,7 +263,7 @@ func run(ctx context.Context, opts Options) (int, error) {
 	}
 	unresponsive := make(chan time.Time)
 	wg.Go(func() {
-		monitor(runCtx, st, opts.GameAddr, cfg.Server.ProxyProtocol == runtimev1.ProxyProtocolV2, opts.PingInterval, opts.ReadyPingInterval, opts.UnresponsiveTimeout, unresponsive, log)
+		monitor(runCtx, st, statusPing(ri), opts.GameAddr, cfg.Server.ProxyProtocol == runtimev1.ProxyProtocolV2, opts.PingInterval, opts.ReadyPingInterval, opts.UnresponsiveTimeout, unresponsive, log)
 	})
 	if g := cfg.Server.Game; ri.Type == runtimev1.SoftwarePumpkin && g.Difficulty != nil && (g.Hardcore == nil || !*g.Hardcore) {
 		wg.Go(func() { setDifficulty(runCtx, st, con, *g.Difficulty, opts.PingInterval, log) })

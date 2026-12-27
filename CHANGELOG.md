@@ -4,6 +4,7 @@ Changes are grouped by release, newest first. Upgrade notes call out steps for e
 
 ## Unreleased
 
+- Vanilla runs every release from Minecraft 1.3.1 to 1.7.9 too. Before 1.7.6 the game knows operators and allowlisted players [by name alone](docs/runtime.md#before-minecraft-176).
 - Vanilla, Paper and Forge run Minecraft 1.7.10. The bundled defaults are Paper build 2025 and Forge 10.13.4.1614.
 - Live backups, save pauses and operator changes work on a running server before Minecraft 1.13. The agent did not know the game's older answers, so they failed after a timeout.
 - Paper 1.8.8 to 1.11.2 print to the console again and no longer take a full CPU while idle. Their console needs a log queue that Mojang's logging file for old versions lacks.

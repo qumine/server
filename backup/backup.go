@@ -75,7 +75,7 @@ type Manager struct {
 	Log         *slog.Logger
 	OriginFile  string                     // read-only projection beside the agent token
 	OnComplete  func(time.Duration, error) // one observation per live backup, outside the manager lock
-	FlushHangs  bool                       // the server must not get "save-all flush"
+	NoFlush     bool                       // the server must not get "save-all flush"
 
 	mu        sync.Mutex
 	closed    bool
@@ -308,7 +308,7 @@ func (m *Manager) saveOffAndFlush(ctx context.Context, log *slog.Logger) (owed b
 	saveCtx, cancel := context.WithTimeout(ctx, saveTimeout)
 	defer cancel()
 	save := "save-all flush"
-	if m.FlushHangs {
+	if m.NoFlush {
 		save = "save-all"
 	}
 	line, _, err = m.Console.WaitForLine(saveCtx, save, console.Answer(slices.Concat(msgSaved, msgSaveFailed, []string{msgUnknownCmd})...))
@@ -320,7 +320,7 @@ func (m *Manager) saveOffAndFlush(ctx context.Context, log *slog.Logger) (owed b
 		return owed, errNoSaveAll
 	case console.Answer(msgSaveFailed...)(line):
 		return owed, fmt.Errorf("%s: %s", save, console.Message(line))
-	case m.FlushHangs:
+	case m.NoFlush:
 		if err := waitForWrites(saveCtx, m.DataDir); err != nil {
 			return owed, fmt.Errorf("%s: %w", save, err)
 		}

@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"io"
@@ -12,6 +13,7 @@ import (
 	"net/http/httptest"
 	"testing"
 	"time"
+	"unicode/utf16"
 )
 
 // proxyLocal is a PROXY v2 LOCAL header with no addresses, spelled out.
@@ -167,6 +169,52 @@ func TestBedrockReadiness(t *testing.T) {
 			}
 		} else if err != nil || st.Version.Protocol != 2259 || st.Players.Online != 3 || st.Players.Max != 12 {
 			t.Fatalf("status = %+v, %v", st, err)
+		}
+	}
+}
+
+func TestLegacy(t *testing.T) {
+	kick := func(s string) []byte {
+		units := utf16.Encode([]rune(s))
+		out := binary.BigEndian.AppendUint16([]byte{0xFF}, uint16(len(units)))
+		for _, u := range units {
+			out = binary.BigEndian.AppendUint16(out, u)
+		}
+		return out
+	}
+	for _, tc := range []struct {
+		name, request string
+		answer        []byte
+		version       string
+		online, max   int32
+		ok            bool
+	}{
+		{"1.6.4", "\xfe\x01", kick("§1\x0078\x001.6.4\x00§aA world\x003\x0020"), "1.6.4", 3, 20, true},
+		{"1.3.2", "\xfe", kick("A §aworld§3§20"), "", 3, 20, true},
+		{"starting", "\xfe\x01", nil, "", 0, 0, false},
+		{"kicked", "\xfe\x01", kick("Protocol error"), "", 0, 0, false},
+		{"cut off", "\xfe\x01", kick("§1\x0078\x001.6.4\x00A world\x003\x0020")[:20], "", 0, 0, false},
+	} {
+		ln, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		go func() {
+			defer ln.Close()
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			defer c.Close()
+			got := make([]byte, len(tc.request))
+			if _, err := io.ReadFull(c, got); err != nil || string(got) != tc.request {
+				t.Errorf("%s: request %x, %v", tc.name, got, err)
+			}
+			_, _ = c.Write(tc.answer)
+		}()
+		st, err := Legacy(t.Context(), ln.Addr().String(), len(tc.request) == 2)
+		if (err == nil) != tc.ok || err == nil && (st.Version.Name != tc.version || st.Players.Online != tc.online || st.Players.Max != tc.max) {
+			t.Errorf("%s: %+v, %v", tc.name, st, err)
 		}
 	}
 }

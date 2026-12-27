@@ -101,6 +101,15 @@ The sequence below describes Java. See [Pumpkin](#pumpkin) and [native settings]
     - Agent-owned options set the time zone, plain console mode, logging configuration and the absolute path to any unpacked game bundle.
     - The agent launches the prepared JAR or loader argument file from `/tmp/qumine-runtime` with `/data` as the working directory. The game gets `TZ` and `HOME=/tmp`. The agent strips `QUMINE_*` from the game environment and preserves `GEYSER_*` for a configured translator.
 
+### Before Minecraft 1.7.6
+
+The game keeps operators in `ops.txt` and the allowlist in `white-list.txt`, as names without UUIDs. The agent merges the access file into them on the same terms as the JSON files.
+
+- **An operator has every permission.** An operator listed below level 4 gets none, and the agent logs it. `bypassesPlayerLimit` has no effect.
+- **A name is all the server checks.** The agent writes an operator only once Mojang confirms that the name still belongs to the listed UUID. It does not repeat that check at later starts, and does not check allowlist names. If a player changes their name, whoever takes the old one also takes its place on both lists. Remove the entry then.
+- The status API counts a player added in game as invalid when it does not know their UUID.
+- An upgrade to 1.7.6 or later converts both files. The agent first removes the entries it added that are no longer listed.
+
 ### Pumpkin
 
 The agent merges its settings into `pumpkin.toml` at every start. Pumpkin rewrites that file itself, so comments are lost.

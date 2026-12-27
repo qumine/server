@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"context"
 	_ "embed"
 	"fmt"
 	"os"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/qumine/server/config"
 	"github.com/qumine/server/dist"
+	"github.com/qumine/server/ping"
 )
 
 // queuedLogging is Mojang's log4j configuration for old versions with the log
@@ -30,12 +32,32 @@ func queuedConsole(ri *config.RuntimeInfo) bool {
 	return ri.Type.PaperLike() && dist.CompareVersions(ri.Version, "1.12") < 0
 }
 
-// flushHangs reports whether "save-all flush" may never return, until a
-// watchdog or the operator stops the server. It does so on Paper and Forge
-// 1.8 to 1.9.4, and Paper 1.7.10 has no flush. The game itself flushes in
-// every version.
-func flushHangs(ri *config.RuntimeInfo) bool {
-	return ri.Type != runtimev1.SoftwareVanilla && !ri.Type.Native() && dist.CompareVersions(ri.Version, "1.10") < 0
+// noFlush reports whether "save-all flush" does not work. On Paper and Forge
+// 1.8 to 1.9.4 it may never return, until a watchdog or the operator stops the
+// server. Paper 1.7.10 has none, and the game before 1.5 ignores the word.
+func noFlush(ri *config.RuntimeInfo) bool {
+	return !ri.Type.Native() && (dist.CompareVersions(ri.Version, "1.5") < 0 ||
+		ri.Type != runtimev1.SoftwareVanilla && dist.CompareVersions(ri.Version, "1.10") < 0)
+}
+
+// listsOfNames reports whether the game knows operators and allowlisted
+// players by name alone.
+func listsOfNames(ri *config.RuntimeInfo) bool {
+	return !ri.Type.Native() && dist.CompareVersions(ri.Version, "1.7.6") < 0
+}
+
+// statusPing returns the ping the server understands.
+func statusPing(ri *config.RuntimeInfo) func(ctx context.Context, addr string, proxy bool) (*ping.Status, error) {
+	switch {
+	case ri.Type == runtimev1.SoftwareBedrock:
+		return func(ctx context.Context, addr string, _ bool) (*ping.Status, error) { return ping.Bedrock(ctx, addr) }
+	case !ri.Type.Native() && dist.CompareVersions(ri.Version, "1.7") < 0:
+		withVersion := dist.CompareVersions(ri.Version, "1.4") >= 0
+		return func(ctx context.Context, addr string, _ bool) (*ping.Status, error) {
+			return ping.Legacy(ctx, addr, withVersion)
+		}
+	}
+	return ping.Ping
 }
 
 // withQueuedLogging returns ri with queuedLogging for a server that needs it.
