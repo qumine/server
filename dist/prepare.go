@@ -167,7 +167,13 @@ func Prepare(ctx context.Context, dir, java string, stdout, stderr io.Writer) er
 		LoaderVersion:  a.LoaderVersion,
 		ArgFile:        argFile,
 	}
-	if _, sum := legacyLogging(a.Version); sum != "" {
+	if queuedConsole(a.Software, a.Version) {
+		ri.Log4jConfig = filepath.Join(dir, "log4j2.xml")
+		if err := os.WriteFile(ri.Log4jConfig, queuedLogging, 0o644); err != nil {
+			return err
+		}
+	}
+	if _, sum := legacyLogging(a.Software, a.Version); sum != "" {
 		ri.Log4jConfig = filepath.Join(dir, "log4j2.xml")
 		if err := verifyFile(ri.Log4jConfig, sum); err != nil {
 			return err
