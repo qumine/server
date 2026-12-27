@@ -250,7 +250,9 @@ func (c *Client) Resolve(ctx context.Context, sw Software, version, build string
 		return a, err
 	}
 	if n := javaMinor(version); n > 0 && n < 8 {
-		return nil, fmt.Errorf("Minecraft %s predates supported version 1.8", version)
+		if _, ok := legacyVersions[version]; !ok {
+			return nil, fmt.Errorf("Minecraft %s predates supported version 1.7.10", version)
+		}
 	}
 	vj, err := c.mojangVersion(ctx, version)
 	if err != nil {

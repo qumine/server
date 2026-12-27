@@ -31,16 +31,17 @@ type Console interface {
 }
 
 // Console messages of the game and Paper (the server logs in en_us). Where
-// two wordings mean the same, the second is from before 1.13.
+// several wordings mean the same, the second is from before 1.13 and the
+// third from Paper 1.7.10, which never says that saving was off already.
 const (
 	msgWasOff     = "Saving is already turned off"
 	msgUnknownCmd = "Unknown or incomplete command"
 )
 
 var (
-	msgSaveOff    = []string{"Automatic saving is now disabled", "Turned off world auto-saving", msgWasOff}
-	msgSaveOn     = []string{"Automatic saving is now enabled", "Turned on world auto-saving", "Saving is already turned on"}
-	msgSaved      = []string{"Saved the game", "Saved the world"}
+	msgSaveOff    = []string{"Automatic saving is now disabled", "Turned off world auto-saving", "Disabled level saving", msgWasOff}
+	msgSaveOn     = []string{"Automatic saving is now enabled", "Turned on world auto-saving", "Enabled level saving", "Saving is already turned on"}
+	msgSaved      = []string{"Saved the game", "Saved the world", "Save complete"}
 	msgSaveFailed = []string{"Unable to save the game", "Saving failed"}
 )
 

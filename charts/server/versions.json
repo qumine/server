@@ -281,6 +281,19 @@
     "dataVersion": 3955,
     "installSHA256": "6ecd9222a86c44fa07dd7c09cfbc1c398f5d20997d0d46424b8a0901355fabd0"
   },
+  "forge:1.7.10": {
+    "software": "forge",
+    "version": "1.7.10",
+    "loaderVersion": "10.13.4.1614",
+    "url": "https://maven.minecraftforge.net/net/minecraftforge/forge/1.7.10-10.13.4.1614-1.7.10/forge-1.7.10-10.13.4.1614-1.7.10-installer.jar",
+    "algorithm": "sha256",
+    "digest": "a5d60757d8b305939233a942d5097fa78816d116ef9082c03066fe669e010c7f",
+    "javaMajor": 8,
+    "gameSHA1": "952438ac4e01b4d115c5fc38f891710c4941df29",
+    "gameURL": "https://launcher.mojang.com/v1/objects/952438ac4e01b4d115c5fc38f891710c4941df29/server.jar",
+    "dataVersion": 73,
+    "installSHA256": "c48c56708bf5e1b7d9631a8937b8ba1bb1cc5a0b1af08c3a229ce02445e13ee8"
+  },
   "forge:1.8": {
     "software": "forge",
     "version": "1.8",
@@ -397,6 +410,19 @@
     "gameURL": "https://piston-data.mojang.com/v1/objects/a16d67e5807f57fc4e550299cf20226194497dc2/server.jar",
     "dataVersion": 2730,
     "installSHA256": "fe9a768363fd12e25129f585c9373849899a7917426032887c4a5ec3ebbda68c"
+  },
+  "paper:1.7.10": {
+    "software": "paper",
+    "version": "1.7.10",
+    "build": "2025",
+    "url": "https://fill-data.papermc.io/v1/objects/33772078d92e9dbb027602da016524ef29af5b4c12eaddac1fe2465b01108185/paper-1.7.10-2025.jar",
+    "algorithm": "sha256",
+    "digest": "33772078d92e9dbb027602da016524ef29af5b4c12eaddac1fe2465b01108185",
+    "javaMajor": 11,
+    "gameSHA1": "952438ac4e01b4d115c5fc38f891710c4941df29",
+    "gameURL": "https://launcher.mojang.com/v1/objects/952438ac4e01b4d115c5fc38f891710c4941df29/server.jar",
+    "dataVersion": 73,
+    "installSHA256": "c0b4a0ab5df709759a6b1a2a53674391221a1d8f542e0a29c2dc3f8be0882306"
   },
   "paper:1.8.8": {
     "software": "paper",
@@ -744,6 +770,16 @@
     "javaMajor": 21,
     "dataVersion": 4671,
     "installSHA256": "22f61539ea2c78ee3b02c52b864d498250c42ba40f92528771b7d6d0c1a402df"
+  },
+  "vanilla:1.7.10": {
+    "software": "vanilla",
+    "version": "1.7.10",
+    "url": "https://launcher.mojang.com/v1/objects/952438ac4e01b4d115c5fc38f891710c4941df29/server.jar",
+    "algorithm": "sha1",
+    "digest": "952438ac4e01b4d115c5fc38f891710c4941df29",
+    "javaMajor": 17,
+    "dataVersion": 73,
+    "installSHA256": "bb924cd9b59d19d956a97820b7b15baed8b69826772876774759dd5c8fdb4fb5"
   },
   "vanilla:1.8": {
     "software": "vanilla",

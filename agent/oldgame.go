@@ -32,7 +32,8 @@ func queuedConsole(ri *config.RuntimeInfo) bool {
 
 // flushHangs reports whether "save-all flush" may never return, until a
 // watchdog or the operator stops the server. It does so on Paper and Forge
-// 1.8 to 1.9.4. The game itself flushes in every version.
+// 1.8 to 1.9.4, and Paper 1.7.10 has no flush. The game itself flushes in
+// every version.
 func flushHangs(ri *config.RuntimeInfo) bool {
 	return ri.Type != runtimev1.SoftwareVanilla && !ri.Type.Native() && dist.CompareVersions(ri.Version, "1.10") < 0
 }

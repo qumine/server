@@ -15,7 +15,7 @@
   {{- $parts := splitList "." $game }}
   {{- $minor := int (index $parts 1) }}
   {{- $patch := 0 }}{{ if eq (len $parts) 3 }}{{ $patch = int (index $parts 2) }}{{ end }}
-  {{- if lt $minor 8 }}{{ fail "Java server support starts at Minecraft 1.8" }}
+  {{- if or (lt $minor 7) (and (eq $minor 7) (lt $patch 10)) }}{{ fail "Java server support starts at Minecraft 1.7.10" }}
   {{- else if and (le $minor 16) (eq $sw "Forge") }}java8
   {{- else if and (le $minor 16) (has $sw (list "Paper" "Purpur" "Leaf" "Folia")) }}java11
   {{- else if or (lt $minor 20) (and (eq $minor 20) (lt $patch 5)) }}java17

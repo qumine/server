@@ -11,14 +11,16 @@ import (
 )
 
 // Stable releases before 1.14 do not embed version.json. The download is
-// still checked against Mojang's manifest. The 1.8 series predates the
-// level.dat DataVersion field, so these are ordering IDs for the catalog.
+// still checked against Mojang's manifest. Releases before 1.9 predate
+// the level.dat DataVersion field, so these are ordering IDs for the catalog.
+// Nothing older than the releases listed here is supported.
 // https://github.com/PrismarineJS/minecraft-data/blob/master/data/pc/common/protocolVersions.json
 var legacyVersions = map[string]struct {
 	data     int32
 	protocol int
 }{
-	"1.8": {74, 47}, "1.8.1": {80, 47}, "1.8.2": {88, 47}, "1.8.3": {89, 47},
+	"1.7.10": {73, 5},
+	"1.8":    {74, 47}, "1.8.1": {80, 47}, "1.8.2": {88, 47}, "1.8.3": {89, 47},
 	"1.8.4": {90, 47}, "1.8.5": {91, 47}, "1.8.6": {92, 47}, "1.8.7": {93, 47},
 	"1.8.8": {94, 47}, "1.8.9": {95, 47},
 	"1.9": {169, 107}, "1.9.1": {175, 108}, "1.9.2": {176, 109}, "1.9.3": {183, 110}, "1.9.4": {184, 110},
@@ -46,14 +48,14 @@ func javaMinor(game string) int {
 
 func unbundled(game string) bool {
 	minor := javaMinor(game)
-	return minor >= 8 && minor < 18
+	return minor >= 7 && minor < 18
 }
 
 // Mojang's logging configurations for the older Java Edition releases.
 // https://www.minecraft.net/en-us/article/important-message--security-vulnerability-java-edition
 func legacyLogging(game string) (url, sha256 string) {
 	switch n := javaMinor(game); {
-	case n >= 8 && n <= 11:
+	case n >= 7 && n <= 11:
 		return "https://launcher.mojang.com/v1/objects/4bb89a97a66f350bc9f73b3ca8509632682aea2e/log4j2_17-111.xml", "c04eb15a3b6b0cc5642a439793c295172491a86da34c176403752fac61bafd72"
 	case n >= 12 && n <= 16:
 		return "https://launcher.mojang.com/v1/objects/02937d122c86ce73319ef9975b58896fc1b491d1/log4j2_112-116.xml", "29534615b561487bccd3f2ec859b172bc642096cef4f8606754ead7eca5050dd"
