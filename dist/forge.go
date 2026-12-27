@@ -41,7 +41,9 @@ var forgeVersion = regexp.MustCompile(`^[0-9]+(?:\.[0-9]+){2,3}$`)
 // Forge's Maven version contains the game version. The runtime contract
 // records only the loader portion, as used in a Modrinth manifest.
 func (c *Client) resolveForge(ctx context.Context, a *Artifact, pin string) error {
-	if CompareVersions(a.Version, "1.7.10") < 0 {
+	// Earlier versions and 1.5.1 have no installer. 1.7.2 to 1.7.9 don't start
+	// on a current Java 8.
+	if minor := javaMinor(a.Version); a.Version != "1.5.2" && minor != 6 && CompareVersions(a.Version, "1.7.10") < 0 {
 		return fmt.Errorf("Forge for Minecraft %s is not supported", a.Version)
 	}
 	if pin == "" {
@@ -128,7 +130,7 @@ func forgeArgs(a *Artifact, loader, libs, raw string) (string, int, error) {
 // locates libraries and minecraft_server.<game>.jar beside it.
 func (a *Artifact) classicForge() bool {
 	n := javaMinor(a.Version)
-	return a.Software == Forge && n >= 7 && n <= 16
+	return a.Software == Forge && n >= 5 && n <= 16
 }
 
 func installClassicForge(ctx context.Context, a *Artifact, dir, java string, stdout, stderr io.Writer) (string, string, error) {
@@ -144,7 +146,11 @@ func installClassicForge(ctx context.Context, a *Artifact, dir, java string, std
 	if err := verifyFile(game, a.GameSHA1); err != nil {
 		return "", "", err
 	}
-	matches, err := filepath.Glob(filepath.Join(loader, "forge-"+a.Version+"-"+a.LoaderVersion+"*.jar"))
+	launcher := "forge-" + a.Version + "-" + a.LoaderVersion + "*.jar"
+	if javaMinor(a.Version) < 7 {
+		launcher = "minecraftforge-universal-" + a.Version + "-" + a.LoaderVersion + ".jar"
+	}
+	matches, err := filepath.Glob(filepath.Join(loader, launcher))
 	if err != nil || len(matches) != 1 {
 		return "", "", fmt.Errorf("expected a single Forge launcher for %s, got %v", a.Version, matches)
 	}
@@ -160,6 +166,11 @@ func installClassicForge(ctx context.Context, a *Artifact, dir, java string, std
 	}
 	for _, file := range files {
 		if err := normalizeJarTimes(file); err != nil {
+			return "", "", err
+		}
+	}
+	if wantsFMLLibraries(a.Software, a.Version) {
+		if game, err = arrangeFMLLibraries(loader, game); err != nil {
 			return "", "", err
 		}
 	}

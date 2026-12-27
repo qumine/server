@@ -102,6 +102,9 @@ func prepare(ctx context.Context, opts Options, cfg *runtimev1.Config, acc *runt
 	if err := packs.Apply(ctx, packPlan); err != nil {
 		return false, packFailure(err)
 	}
+	if err := installWorkingLib(d, ri); err != nil {
+		return false, fail(agentv1.ReasonPrepareFailed, err)
+	}
 	if err := applyJava(ctx, opts, srv, acc, ri, d); err != nil {
 		return false, err
 	}

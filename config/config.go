@@ -66,6 +66,9 @@ type RuntimeInfo struct {
 	// set, the server starts with "@<ArgFile> nogui" instead of
 	// "-jar <ServerJar> nogui".
 	ArgFile string `json:"argFile,omitempty"`
+	// WorkingLib is a directory whose files the server expects in lib/ below
+	// its working directory.
+	WorkingLib string `json:"workingLib,omitempty"`
 }
 
 func LoadRuntimeInfo(path string) (*RuntimeInfo, error) {

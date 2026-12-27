@@ -67,6 +67,11 @@ func (c *Client) Download(ctx context.Context, a *Artifact, dir string, out io.W
 	if err := c.downloadLogging(ctx, a.Version, dir); err != nil {
 		return err
 	}
+	if wantsFMLLibraries(a.Software, a.Version) {
+		if err := c.downloadFMLNames(ctx, dir); err != nil {
+			return err
+		}
+	}
 	for _, l := range a.Libraries {
 		if !fs.ValidPath(l.Path) {
 			return fmt.Errorf("unsafe library path %q", l.Path)

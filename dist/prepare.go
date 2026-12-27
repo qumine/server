@@ -167,6 +167,9 @@ func Prepare(ctx context.Context, dir, java string, stdout, stderr io.Writer) er
 		LoaderVersion:  a.LoaderVersion,
 		ArgFile:        argFile,
 	}
+	if wantsFMLLibraries(a.Software, a.Version) {
+		ri.WorkingLib = filepath.Join(dir, "loader", "lib")
+	}
 	if _, sum := legacyLogging(a.Version); sum != "" {
 		ri.Log4jConfig = filepath.Join(dir, "log4j2.xml")
 		if err := verifyFile(ri.Log4jConfig, sum); err != nil {
