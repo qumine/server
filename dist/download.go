@@ -64,7 +64,7 @@ func (c *Client) Download(ctx context.Context, a *Artifact, dir string, out io.W
 			return err
 		}
 	}
-	if err := c.downloadLogging(ctx, a.Version, dir); err != nil {
+	if err := c.downloadLogging(ctx, a.Software, a.Version, dir); err != nil {
 		return err
 	}
 	for _, l := range a.Libraries {

@@ -5,6 +5,7 @@ Changes are grouped by release, newest first. Upgrade notes call out steps for e
 ## Unreleased
 
 - Live backups, save pauses and operator changes work on a running server before Minecraft 1.13. The agent did not know the game's older answers, so they failed after a timeout.
+- Paper 1.8.8 prints to the console again and no longer takes a full CPU while idle. It had neither console output nor live backups, because its console needs a log queue that Mojang's logging file for old versions lacks.
 
 ## 0.8.0 · 2026-12-26
 
