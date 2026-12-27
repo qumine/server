@@ -4,6 +4,12 @@ Changes are grouped by release, newest first. Upgrade notes call out steps for e
 
 ## Unreleased
 
+## 0.9.0 · 2026-12-27
+
+Existing worlds need no migration, and existing game pins are unchanged. Upgrade to run Minecraft 1.3.1 to 1.7.10, and to back up running servers older than 1.13.
+
+Managed servers need Operator v0.12.0 for the new versions. Players on Minecraft 1.6 and earlier can join through [QuMine Gateway](https://gateway.qumine.io) from v0.6.0.
+
 - A world from before Minecraft 1.9 no longer opens with an older release than last ran it, such as 1.6.4 after 1.7.10. These worlds carry no data version, so nothing refused it.
 - Forge runs Minecraft 1.5.2, 1.6.1, 1.6.2 and 1.6.4. The bundled defaults are 7.8.1.738 and 9.11.1.1345. Forge 1.5.2 loads [core mods](docs/content.md#mod-addons) from their own folder.
 - Vanilla runs every release from Minecraft 1.3.1 to 1.7.9 too. Before 1.7.6 the game knows operators and allowlisted players [by name alone](docs/runtime.md#before-minecraft-176).
