@@ -4,6 +4,8 @@ Changes are grouped by release, newest first. Upgrade notes call out steps for e
 
 ## Unreleased
 
+- Live backups, save pauses and operator changes work on a running server before Minecraft 1.13. The agent did not know the game's older answers, so they failed after a timeout.
+
 ## 0.8.0 · 2026-12-26
 
 Existing worlds need no migration, and game pins are unchanged. Upgrade to manage players on Bedrock Dedicated Server and to run its add-ons with scripts.

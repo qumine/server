@@ -342,6 +342,27 @@ func TestApplyLiveConfirmsTheAccount(t *testing.T) {
 	})
 }
 
+// Before 1.13 the game answers op and deop with other words, in which Forge
+// and Paper keep formatting codes.
+func TestApplyLiveBefore113(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m := &Manager{Dir: openDir(t, t.TempDir()), Resolver: accounts}
+		start := &runtimev1.Access{Operators: []runtimev1.Operator{{UUID: uNotch, Name: "Notch", Level: 4}, {UUID: uDinn, Name: "Dinnerbone", Level: 4}}}
+		if _, err := m.Prepare(t.Context(), start); err != nil {
+			t.Fatal(err)
+		}
+		c := &fakeConsole{answers: map[string]string{
+			"op jeb_":         "Opped §rjeb_§r",
+			"deop Notch":      "De-opped §fNotch",
+			"deop Dinnerbone": "§cCould not de-op §r§cDinnerbone§r",
+		}}
+		next := &runtimev1.Access{Operators: []runtimev1.Operator{{UUID: uJeb, Name: "jeb_", Level: 4}}}
+		if err := m.ApplyLive(t.Context(), next, c, 4); err != nil || len(c.cmds) != 3 {
+			t.Errorf("sent %q, %v; want every answer accepted", c.cmds, err)
+		}
+	})
+}
+
 // The server may have applied an op whose answer was missed, so its UUID
 // stays the runtime's: unlisting it deops it, live and at the next start.
 func TestApplyLiveRevokesUnansweredOps(t *testing.T) {

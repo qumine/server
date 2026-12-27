@@ -237,6 +237,7 @@ type fakeConsole struct {
 	failSave  bool
 	noSaveAll bool // answers save-all like Folia
 	chat      bool // players imitate every answer before it comes
+	old       bool // answers like Forge 1.12.2, formatting codes included
 	// saveOnFailures is how many save-on writes fail, like a stalled stdin.
 	saveOnFailures int
 	// silentSaveOns is how many written save-ons go unanswered.
@@ -254,6 +255,13 @@ var chat = []string{
 	"[12:00:00 INFO]: <Steve> Saved the game",
 	"[12:00:00] [Server thread/INFO]: [Steve: Saving is already turned on]",
 }
+
+var oldAnswers = strings.NewReplacer(
+	"Automatic saving is now disabled", "Turned off world auto-saving§r",
+	"Saving is already turned off", "§cSaving is already turned off§r",
+	"Automatic saving is now enabled", "Turned on world auto-saving§r",
+	"Unable to save the game", "§cSaving failed: §r§cdisk full§r",
+	"Saved the game", "Saved the world§r")
 
 func (c *fakeConsole) Running() bool { return true }
 
@@ -275,6 +283,9 @@ func (c *fakeConsole) WaitForLine(ctx context.Context, cmd string, match func(st
 	line, err := c.answer(ctx, cmd)
 	if err != nil {
 		return "", true, err
+	}
+	if c.old {
+		line = oldAnswers.Replace(line)
 	}
 	if c.chat {
 		for _, l := range chat {
@@ -387,25 +398,27 @@ func TestLiveBackup(t *testing.T) {
 	t.Setenv("QUMINE_BACKUP_ORIGIN", "https://s3.example")
 	const saved = "save-off,save-all flush,save-on"
 	for _, c := range []struct {
-		name                                 string
-		failSave, noSaveAll, chat, restoring bool
-		reject                               int
-		commands                             string
-		phase                                agentv1.OperationPhase
-		message                              string
+		name                                      string
+		failSave, noSaveAll, chat, old, restoring bool
+		reject                                    int
+		commands                                  string
+		phase                                     agentv1.OperationPhase
+		message                                   string
 	}{
 		{name: "succeeds", commands: saved, phase: agentv1.PhaseSucceeded, message: "uploaded"},
 		{name: "upload refused", reject: http.StatusForbidden, commands: saved, phase: agentv1.PhaseFailed, message: "HTTP 403"},
 		{name: "save failed", failSave: true, commands: saved, phase: agentv1.PhaseFailed, message: "Unable to save"},
 		{name: "no save-all", noSaveAll: true, commands: saved, phase: agentv1.PhaseFailed, message: "no save-all"},
 		{name: "chat is not an answer", chat: true, commands: saved, phase: agentv1.PhaseSucceeded, message: "uploaded"},
+		{name: "before 1.13", old: true, commands: saved, phase: agentv1.PhaseSucceeded, message: "uploaded"},
+		{name: "save failed before 1.13", old: true, failSave: true, commands: saved, phase: agentv1.PhaseFailed, message: "Saving failed: disk full"},
 		// Refused before saving is touched.
 		{name: "unfinished restore", restoring: true, phase: agentv1.PhaseFailed, message: "unfinished restore"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			f := fakes3.New(t)
 			f.Reject = c.reject
-			console := &fakeConsole{failSave: c.failSave, noSaveAll: c.noSaveAll, chat: c.chat}
+			console := &fakeConsole{failSave: c.failSave, noSaveAll: c.noSaveAll, chat: c.chat, old: c.old}
 			m := &Manager{DataDir: dataDir(t), Console: console, Client: f.Client()}
 			if c.restoring {
 				if err := os.MkdirAll(filepath.Join(m.DataDir, ".qumine"), 0o755); err != nil {
