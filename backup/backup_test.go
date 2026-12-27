@@ -238,6 +238,7 @@ type fakeConsole struct {
 	noSaveAll bool // answers save-all like Folia
 	chat      bool // players imitate every answer before it comes
 	old       bool // answers like Forge 1.12.2, formatting codes included
+	bukkit    bool // answers like Paper 1.7.10
 	// saveOnFailures is how many save-on writes fail, like a stalled stdin.
 	saveOnFailures int
 	// silentSaveOns is how many written save-ons go unanswered.
@@ -263,6 +264,11 @@ var oldAnswers = strings.NewReplacer(
 	"Unable to save the game", "§cSaving failed: §r§cdisk full§r",
 	"Saved the game", "Saved the world§r")
 
+var bukkitAnswers = strings.NewReplacer(
+	"Automatic saving is now disabled", "CONSOLE: Disabled level saving..",
+	"Automatic saving is now enabled", "CONSOLE: Enabled level saving..",
+	"Saved the game", "CONSOLE: Save complete.")
+
 func (c *fakeConsole) Running() bool { return true }
 
 func (c *fakeConsole) WaitForLine(ctx context.Context, cmd string, match func(string) bool) (string, bool, error) {
@@ -286,6 +292,9 @@ func (c *fakeConsole) WaitForLine(ctx context.Context, cmd string, match func(st
 	}
 	if c.old {
 		line = oldAnswers.Replace(line)
+	}
+	if c.bukkit {
+		line = bukkitAnswers.Replace(line)
 	}
 	if c.chat {
 		for _, l := range chat {
@@ -455,12 +464,12 @@ func TestLiveBackup(t *testing.T) {
 	}
 }
 
-// Paper and Forge 1.8 answer save-all before the chunks are on disk, and
+// Paper 1.7.10 and Forge 1.8 answer save-all before the chunks are on disk, and
 // "save-all flush" never.
 func TestSavePauseWaitsForQueuedChunks(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		dir := dataDir(t)
-		con := &fakeConsole{old: true}
+		con := &fakeConsole{bukkit: true}
 		m := &Manager{DataDir: dir, Console: con, FlushHangs: true}
 		start := time.Now()
 		go func() {

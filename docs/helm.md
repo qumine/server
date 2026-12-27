@@ -20,16 +20,16 @@ Choose `software` and pass `version` as a string. Paper is the default. The char
 
 | Server | Bundled defaults | Runtime |
 |---|---|---|
-| Vanilla | 1.8, 1.8.8, 1.8.9, 1.9.4, 1.10.2, 1.11.2, 1.12.2, 1.13.2, 1.14.4, 1.15.2, 1.16.5, 1.17.1, 1.18.2, 1.19.4 | `java17` |
+| Vanilla | 1.7.10, 1.8, 1.8.8, 1.8.9, 1.9.4, 1.10.2, 1.11.2, 1.12.2, 1.13.2, 1.14.4, 1.15.2, 1.16.5, 1.17.1, 1.18.2, 1.19.4 | `java17` |
 | Vanilla | 1.20.6, 1.21.11 | `java21` |
 | Vanilla | 26.1.2, 26.2, 26.3, 26.4 | `java25` |
-| Paper | 1.8.8, 1.12.2, 1.16.5 | `java11` |
+| Paper | 1.7.10, 1.8.8, 1.12.2, 1.16.5 | `java11` |
 | Paper | 1.17.1 / 26.3 | `java17` / `java25` |
 | Purpur | 1.21.11 / 26.3 | `java21` / `java25` |
 | Leaf | 1.21.11 | `java21` |
 | Folia | 26.3 | `java25` |
 | Fabric | 1.16.5 / 1.21.1 / 26.4 | `java17` / `java21` / `java25` |
-| Forge | 1.8, 1.8.9, 1.12.2, 1.16.5 | `java8` |
+| Forge | 1.7.10, 1.8, 1.8.9, 1.12.2, 1.16.5 | `java8` |
 | Forge | 1.20.1 / 1.21.1 / 26.3 | `java17` / `java21` / `java25` |
 | NeoForge | 1.21.1 / 26.3 | `java21` / `java25` |
 | Quilt | 1.21.1 / 26.3 | `java21` / `java25` |

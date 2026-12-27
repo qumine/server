@@ -27,7 +27,7 @@ An optional [download proxy](helm.md#download-proxy) uses `QUMINE_DOWNLOAD_PROXY
 
 For a conventional forward proxy, supply `HTTPS_PROXY=http://proxy.example.net:3128` to the container. The agent uses Go's environment proxy support and passes the host and port to the Java installers. Those installers support an HTTP proxy without credentials and hostname patterns in `NO_PROXY`. A CONNECT tunnel alone cannot cache the encrypted content. Use the cache URL above for byte reuse. Player authentication, addons, modpacks and backups use separate connections. Bedrock needs online services even with a cached installation.
 
-For legacy releases QuMine applies [Mojang's logging guidance](https://www.minecraft.net/en-us/article/important-message--security-vulnerability-java-edition). Minecraft 1.8 through 1.16 use a checksum-verified XML file. Paper before 1.12 starts with a copy of it that also feeds the console. The 1.17 line and 1.18 use `log4j2.formatMsgNoLookups`. Java 8 uses G1 without unified GC logging. Minecraft 1.8 worlds predate the Java `DataVersion` field. Their catalog numbers only order releases. Treat imported worlds without version metadata carefully.
+For legacy releases QuMine applies [Mojang's logging guidance](https://www.minecraft.net/en-us/article/important-message--security-vulnerability-java-edition). Minecraft 1.7.10 through 1.16 use a checksum-verified XML file. Paper before 1.12 starts with a copy of it that also feeds the console. The 1.17 line and 1.18 use `log4j2.formatMsgNoLookups`. Java 8 uses G1 without unified GC logging. Minecraft 1.7.10 and 1.8 worlds predate the Java `DataVersion` field. Their catalog numbers only order releases. Treat imported worlds without version metadata carefully.
 
 ### Catalog
 

@@ -23,9 +23,10 @@ const (
 	defaultForgeURL           = "https://maven.minecraftforge.net/net/minecraftforge/forge"
 )
 
-// Some Maven versions from Forge for 1.8 to 1.10.2 repeat the game after the
+// Some Maven versions from Forge for 1.7.10 to 1.10.2 repeat the game after the
 // loader. The way of each game's promoted loader comes first.
 var forgeSuffixes = map[string][]string{
+	"1.7.10": {"-1.7.10", ""},
 	"1.8":    {"", "-1.8"},
 	"1.8.8":  {"", "-1.8.8"},
 	"1.8.9":  {"-1.8.9", ""},
@@ -124,7 +125,7 @@ func forgeArgs(a *Artifact, loader, libs, raw string) (string, int, error) {
 // locates libraries and minecraft_server.<game>.jar beside it.
 func (a *Artifact) classicForge() bool {
 	n := javaMinor(a.Version)
-	return a.Software == Forge && n >= 8 && n <= 16
+	return a.Software == Forge && n >= 7 && n <= 16
 }
 
 func installClassicForge(ctx context.Context, a *Artifact, dir, java string, stdout, stderr io.Writer) (string, string, error) {
