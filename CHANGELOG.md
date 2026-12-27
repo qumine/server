@@ -4,6 +4,7 @@ Changes are grouped by release, newest first. Upgrade notes call out steps for e
 
 ## Unreleased
 
+- A world from before Minecraft 1.9 no longer opens with an older release than last ran it, such as 1.6.4 after 1.7.10. These worlds carry no data version, so nothing refused it.
 - Forge runs Minecraft 1.5.2, 1.6.1, 1.6.2 and 1.6.4. The bundled defaults are 7.8.1.738 and 9.11.1.1345. Forge 1.5.2 loads [core mods](docs/content.md#mod-addons) from their own folder.
 - Vanilla runs every release from Minecraft 1.3.1 to 1.7.9 too. Before 1.7.6 the game knows operators and allowlisted players [by name alone](docs/runtime.md#before-minecraft-176).
 - Vanilla, Paper and Forge run Minecraft 1.7.10. The bundled defaults are Paper build 2025 and Forge 10.13.4.1614.

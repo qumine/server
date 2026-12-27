@@ -62,7 +62,11 @@ func prepare(ctx context.Context, opts Options, cfg *runtimev1.Config, acc *runt
 	if err := bootstrap(ctx, d, srv.Bootstrap, &opts.Downloader, log); err != nil {
 		return false, fail(agentv1.ReasonBootstrapFailed, err)
 	}
-	if _, err := world.CheckUpgrade(d.Path, srv.Software.Type, ri.DataVersion); err != nil {
+	dataVersion, err := world.CheckUpgrade(d.Path, srv.Software.Type, ri.DataVersion)
+	if err != nil {
+		return false, fail(agentv1.ReasonInvalidConfig, err)
+	}
+	if err := checkUndatedWorld(d, ri, dataVersion); err != nil {
 		return false, fail(agentv1.ReasonInvalidConfig, err)
 	}
 	if err := checkNativeWorld(d, ri); err != nil {

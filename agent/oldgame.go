@@ -8,6 +8,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"strings"
 
 	runtimev1 "github.com/qumine/server/api/runtime/v1"
 
@@ -15,6 +16,7 @@ import (
 	"github.com/qumine/server/datadir"
 	"github.com/qumine/server/dist"
 	"github.com/qumine/server/ping"
+	"github.com/qumine/server/setup"
 )
 
 // queuedLogging is Mojang's log4j configuration for old versions with the log
@@ -106,4 +108,26 @@ func installWorkingLib(d *datadir.Dir, ri *config.RuntimeInfo) error {
 		}
 		return nil
 	})
+}
+
+// checkUndatedWorld refuses to open a world with an older release than last
+// ran it, such as 1.6.4 after 1.7.10, when the world has no data version to
+// compare: before 1.9 it says nothing. Releases of one line, such as 1.8.8 and
+// 1.8.9, share a format.
+func checkUndatedWorld(d *datadir.Dir, ri *config.RuntimeInfo, dataVersion int32) error {
+	if ri.Type.Native() || dataVersion != 0 || !setup.WorldExists(d.Path) {
+		return nil
+	}
+	var last softwareMarker
+	if err := d.LoadState("software.json", &last); err != nil {
+		return err
+	}
+	line := func(version string) string {
+		parts := strings.SplitN(version, ".", 3)
+		return strings.Join(parts[:min(len(parts), 2)], ".")
+	}
+	if last.Version != "" && dist.CompareVersions(line(last.Version), line(ri.Version)) > 0 {
+		return fmt.Errorf("%s %s last ran this world, and %s is older. Restore a matching backup before downgrading", last.Type, last.Version, ri.Version)
+	}
+	return nil
 }
