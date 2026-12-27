@@ -109,3 +109,21 @@ func TestRewriteCommands(t *testing.T) {
 		t.Errorf("the process read %q", got)
 	}
 }
+
+func TestMessage(t *testing.T) {
+	const want = "Saved the world"
+	for line, ok := range map[string]bool{
+		"[12:00:00] [Server thread/INFO]: §cSaved the world§r":            true,
+		"[12:00:00 INFO]: CONSOLE: Saved the world":                       true,
+		"2013-09-19 12:00:00 [INFO] Saved the world":                      true,
+		"2013-09-19 12:00:00 [INFO] [Minecraft-Server] Saved the world":   true,
+		"[12:00:00] [Server thread/INFO]: <Steve> a]: Saved the world":    false,
+		"2013-09-19 12:00:00 [INFO] <Steve> a]: Saved the world":          false,
+		"2013-09-19 12:00:00 [INFO] [Steve: Saved the world]":             false,
+		"2013-09-19 12:00:00 [INFO] [Minecraft-Server] <Steve> x]: Saved": false,
+	} {
+		if got := Message(line); (got == want) != ok {
+			t.Errorf("%q = %q", line, got)
+		}
+	}
+}

@@ -41,6 +41,9 @@ var forgeVersion = regexp.MustCompile(`^[0-9]+(?:\.[0-9]+){2,3}$`)
 // Forge's Maven version contains the game version. The runtime contract
 // records only the loader portion, as used in a Modrinth manifest.
 func (c *Client) resolveForge(ctx context.Context, a *Artifact, pin string) error {
+	if CompareVersions(a.Version, "1.7.10") < 0 {
+		return fmt.Errorf("Forge for Minecraft %s is not supported", a.Version)
+	}
 	if pin == "" {
 		var releases struct {
 			Promos map[string]string `json:"promos"`

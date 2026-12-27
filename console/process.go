@@ -227,17 +227,25 @@ func (c *Console) WaitForLine(ctx context.Context, command string, match func(li
 	}
 }
 
+// oldPrefix is the log prefix before 1.7, with the logger's name on Forge.
+var oldPrefix = regexp.MustCompile(`^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d \[[A-Z]+\] (?:\[Minecraft(?:-Server)?\] )?`)
+
 // formatting is a Minecraft formatting code, such as §c for red.
 var formatting = regexp.MustCompile(`§.`)
 
 // Message is a console line's text after the log prefix ("[12:00:00]
-// [Server thread/INFO]: ", Paper's "[12:00:00 INFO]: "), without Paper's
+// [Server thread/INFO]: ", Paper's "[12:00:00 INFO]: ", "2013-09-19 12:00:00
+// [INFO] " before 1.7), without Paper's
 // "System chat: " or, on 1.7.10, "CONSOLE: ", and without the formatting
 // codes that Forge and Paper keep in answers before 1.13. Chat keeps its
 // "<name> " and broadcasts their "[name: ", so players cannot fake an answer.
 func Message(line string) string {
-	_, msg, ok := strings.Cut(line, "]: ")
-	if !ok {
+	var msg string
+	if old := oldPrefix.FindString(line); old != "" {
+		msg = line[len(old):] // chat may contain "]: "
+	} else if _, after, ok := strings.Cut(line, "]: "); ok {
+		msg = after
+	} else {
 		return ""
 	}
 	msg = strings.TrimPrefix(formatting.ReplaceAllString(msg, ""), "System chat: ")

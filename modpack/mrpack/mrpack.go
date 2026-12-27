@@ -452,6 +452,7 @@ var (
 	reservedFiles = []string{
 		"server.properties", "eula.txt",
 		"ops.json", "whitelist.json", "banned-players.json", "banned-ips.json", "usercache.json",
+		"ops.txt", "white-list.txt", "banned-players.txt", "banned-ips.txt",
 	}
 	worldAllowed = []string{"world/datapacks", "world/serverconfig"}
 )

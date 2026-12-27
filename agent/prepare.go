@@ -79,7 +79,7 @@ func prepare(ctx context.Context, opts Options, cfg *runtimev1.Config, acc *runt
 	if b := acc.Bedrock; b != nil && b.Allowlist != nil {
 		srv.Properties = append(slices.Clone(srv.Properties), runtimev1.Property{Name: "allow-list", Value: strconv.FormatBool(b.Allowlist.Enabled)})
 	}
-	am := &access.Manager{Dir: d, Resolver: opts.Resolver, Log: log, Pumpkin: ri.Type == runtimev1.SoftwarePumpkin}
+	am := &access.Manager{Dir: d, Resolver: opts.Resolver, Log: log, Pumpkin: ri.Type == runtimev1.SoftwarePumpkin, Names: listsOfNames(ri)}
 	if ri.Type.Native() {
 		if err := applyNative(opts, srv, acc, ri, bedrockPlan, d); err != nil {
 			return false, err

@@ -261,7 +261,12 @@ func runImage(t *testing.T, key, image string) {
 
 	// Status ping on the game port, as the gateway would (with PROXY v2).
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	st, err := ping.Ping(ctx, srv.game, proxy)
+	var st *ping.Status
+	if dist.CompareVersions(version, "1.7") < 0 {
+		st, err = ping.Legacy(ctx, srv.game, dist.CompareVersions(version, "1.4") >= 0)
+	} else {
+		st, err = ping.Ping(ctx, srv.game, proxy)
+	}
 	cancel()
 	if err != nil {
 		t.Fatalf("status ping: %v", err)

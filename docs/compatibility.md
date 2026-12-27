@@ -25,7 +25,7 @@ For the same server under QuMine Operator put these fields in `spec.software` wi
 | Pumpkin | Use the bundled pin, or the newest stable GitHub release for another game version, pinned by its `checksums.sha256`. | Game version only |
 | Bedrock | Keep the platform-specific native pin. A Java runtime never substitutes for this executable. | A supported native version |
 
-The target game needs a supported server layout and one of the shared Java images. A game without a server download, incompatible Java, unsupported installer packaging or missing checksum can still fail. QuMine supports the legacy Java release layouts starting at 1.7.10. The chart chooses the JVM for numbered releases and the agent checks the actual requirement. Use the [release table](helm.md#software-and-versions) to see the tested defaults.
+The target game needs a supported server layout and one of the shared Java images. A game without a server download, incompatible Java, unsupported installer packaging or missing checksum can still fail. QuMine supports the legacy Java release layouts starting at 1.3.1, and Paper and Forge starting at 1.7.10. The chart chooses the JVM for numbered releases and the agent checks the actual requirement. Use the [release table](helm.md#software-and-versions) to see the tested defaults.
 
 ### Modrinth packs
 

@@ -194,7 +194,7 @@ func (s *state) recordPing(at time.Time, success bool, timeout time.Duration) bo
 }
 
 // monitor pings the server and tracks readiness and player counts.
-func monitor(ctx context.Context, st *state, addr string, proxy bool, interval, readyInterval, timeout time.Duration, unresponsive chan<- time.Time, log *slog.Logger) {
+func monitor(ctx context.Context, st *state, pingServer func(context.Context, string, bool) (*ping.Status, error), addr string, proxy bool, interval, readyInterval, timeout time.Duration, unresponsive chan<- time.Time, log *slog.Logger) {
 	t := time.NewTimer(interval)
 	defer t.Stop()
 	for {
@@ -204,13 +204,7 @@ func monitor(ctx context.Context, st *state, addr string, proxy bool, interval, 
 		case <-t.C:
 		}
 		pctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-		var status *ping.Status
-		var err error
-		if st.bedrock {
-			status, err = ping.Bedrock(pctx, addr)
-		} else {
-			status, err = ping.Ping(pctx, addr, proxy)
-		}
+		status, err := pingServer(pctx, addr, proxy)
 		cancel()
 		st.mu.Lock()
 		was := st.ready

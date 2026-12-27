@@ -470,7 +470,7 @@ func TestSavePauseWaitsForQueuedChunks(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		dir := dataDir(t)
 		con := &fakeConsole{bukkit: true}
-		m := &Manager{DataDir: dir, Console: con, FlushHangs: true}
+		m := &Manager{DataDir: dir, Console: con, NoFlush: true}
 		start := time.Now()
 		go func() {
 			for size := range int64(20) {

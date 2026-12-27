@@ -771,6 +771,46 @@
     "dataVersion": 4671,
     "installSHA256": "22f61539ea2c78ee3b02c52b864d498250c42ba40f92528771b7d6d0c1a402df"
   },
+  "vanilla:1.3.2": {
+    "software": "vanilla",
+    "version": "1.3.2",
+    "url": "https://launcher.mojang.com/v1/objects/3de2ae6c488135596e073a9589842800c9f53bfe/server.jar",
+    "algorithm": "sha1",
+    "digest": "3de2ae6c488135596e073a9589842800c9f53bfe",
+    "javaMajor": 17,
+    "dataVersion": 32,
+    "installSHA256": "160d3643bba8bf02b763651dc87d9362f0b9207c02b6e7c42ab78c8448bfaa72"
+  },
+  "vanilla:1.4.7": {
+    "software": "vanilla",
+    "version": "1.4.7",
+    "url": "https://launcher.mojang.com/v1/objects/2f0ec8efddd2f2c674c77be9ddb370b727dec676/server.jar",
+    "algorithm": "sha1",
+    "digest": "2f0ec8efddd2f2c674c77be9ddb370b727dec676",
+    "javaMajor": 17,
+    "dataVersion": 47,
+    "installSHA256": "c118c2f5091a73c7b158323fe2204a7c561c5b714f61d64e605594e25943ecbe"
+  },
+  "vanilla:1.5.2": {
+    "software": "vanilla",
+    "version": "1.5.2",
+    "url": "https://launcher.mojang.com/v1/objects/f9ae3f651319151ce99a0bfad6b34fa16eb6775f/server.jar",
+    "algorithm": "sha1",
+    "digest": "f9ae3f651319151ce99a0bfad6b34fa16eb6775f",
+    "javaMajor": 17,
+    "dataVersion": 52,
+    "installSHA256": "65c1dd5bff7c76918416724dea9e3f1cc7427c051c16063d77355df7bed23aed"
+  },
+  "vanilla:1.6.4": {
+    "software": "vanilla",
+    "version": "1.6.4",
+    "url": "https://launcher.mojang.com/v1/objects/050f93c1f3fe9e2052398f7bd6aca10c63d64a87/server.jar",
+    "algorithm": "sha1",
+    "digest": "050f93c1f3fe9e2052398f7bd6aca10c63d64a87",
+    "javaMajor": 17,
+    "dataVersion": 64,
+    "installSHA256": "598d5b975a3733cef6a03c16f977ac443019156f83049ded0da4121332f4fd34"
+  },
   "vanilla:1.7.10": {
     "software": "vanilla",
     "version": "1.7.10",
