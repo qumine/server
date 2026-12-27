@@ -409,7 +409,7 @@
     "gameSHA1": "5fafba3f58c40dc51b5c3ca72a98f62dfdae1db7",
     "gameURL": "https://launcher.mojang.com/v1/objects/5fafba3f58c40dc51b5c3ca72a98f62dfdae1db7/server.jar",
     "dataVersion": 94,
-    "installSHA256": "0ca12bd3741891bd6c83f17e8639d7efcf7e3c8f1807d9de398159155599475c"
+    "installSHA256": "883ec0cd61307f92f17fee37398e4cce29e4dc4974e03ba7ccedf0b609c8ee21"
   },
   "paper:26.3": {
     "software": "paper",

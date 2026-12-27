@@ -5,7 +5,8 @@ Changes are grouped by release, newest first. Upgrade notes call out steps for e
 ## Unreleased
 
 - Live backups, save pauses and operator changes work on a running server before Minecraft 1.13. The agent did not know the game's older answers, so they failed after a timeout.
-- Paper 1.8.8 prints to the console again and no longer takes a full CPU while idle. It had neither console output nor live backups, because its console needs a log queue that Mojang's logging file for old versions lacks.
+- Paper 1.8.8 to 1.11.2 print to the console again and no longer take a full CPU while idle. Their console needs a log queue that Mojang's logging file for old versions lacks.
+- Live backups work on Paper and Forge 1.8 to 1.9.4. The agent does not send them `save-all flush`, which never returns there. It sends `save-all` and waits until the chunks are written, which takes a few seconds longer.
 
 ## 0.8.0 · 2026-12-26
 

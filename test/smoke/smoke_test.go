@@ -29,6 +29,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -38,6 +39,7 @@ import (
 	"github.com/klauspost/compress/zstd"
 
 	agentv1 "github.com/qumine/server/api/agent/v1"
+	runtimev1 "github.com/qumine/server/api/runtime/v1"
 
 	"github.com/qumine/server/archive"
 	"github.com/qumine/server/dist"
@@ -206,8 +208,8 @@ func runImage(t *testing.T, key, image string) {
 		checkRestart(t, pin, image, dir, dataDir)
 		return
 	}
-	// Only Paper and its forks have a PROXY protocol setting.
-	proxy := sw == "leaf" || sw == "paper" || sw == "purpur" || sw == "folia"
+	// Only Paper and its forks have a PROXY protocol setting, since 1.18.
+	proxy := (runtimev1.Software{Type: pin.Software.Type(), Version: version}).SupportsProxyV2()
 	proxyProtocol := "None"
 	if proxy {
 		proxyProtocol = "V2"
@@ -217,7 +219,8 @@ func runImage(t *testing.T, key, image string) {
 	var mods *loaderSetup
 	var opts []string
 	extra := ""
-	if pin.Software.IsLoader() {
+	// Forge before 1.13 only loads mods with code, which the test has none of.
+	if pin.Software.IsLoader() && pin.JavaMajor > 8 {
 		mods = setupLoader(t, typ, version, pin.LoaderVersion)
 		extra, opts = mods.config, mods.runOpts
 	}
@@ -287,8 +290,10 @@ func runImage(t *testing.T, key, image string) {
 	deadline := time.Now().Add(30 * time.Second)
 	for {
 		logs := srv.logs(200)
-		if strings.Contains(logs, "Whitelist is now turned on") && strings.Contains(logs, "Reloaded the whitelist") &&
-			strings.Contains(logs, "Notch no longer a server operator") {
+		// The wording since 1.13, before it, and of Paper 1.7.10.
+		if containsAny(logs, "Whitelist is now turned on", "Turned on the whitelist", "Turned on white-listing") &&
+			containsAny(logs, "Reloaded the whitelist", "Reloaded white-list") &&
+			containsAny(logs, "Notch no longer a server operator", "De-opped Notch", "De-opped §rNotch", "De-opped §fNotch") {
 			break
 		}
 		if time.Now().After(deadline) {
@@ -334,8 +339,15 @@ func runImage(t *testing.T, key, image string) {
 		}
 		t.Logf("live backup refused: %s", op.Message)
 	}
-	if logs := srv.logs(400); strings.LastIndex(logs, "Automatic saving is now disabled") > strings.LastIndex(logs, "Automatic saving is now enabled") {
-		t.Error("saving was left off after the backup")
+	logs := srv.logs(400)
+	for off, on := range map[string]string{
+		"Automatic saving is now disabled": "Automatic saving is now enabled",
+		"Turned off world auto-saving":     "Turned on world auto-saving",
+		"Disabled level saving":            "Enabled level saving",
+	} {
+		if strings.LastIndex(logs, off) > strings.LastIndex(logs, on) {
+			t.Error("saving was left off after the backup")
+		}
 	}
 
 	if mods != nil {
@@ -377,7 +389,8 @@ func runImage(t *testing.T, key, image string) {
 		t.Fatalf("restore job = %+v", res)
 	}
 	wantSW := map[string]string{"Vanilla": "Vanilla", "Paper": "Paper", "Purpur": "Paper", "Leaf": "Paper", "Quilt": "Quilt", "Folia": "Paper", "Forge": "Forge", "Fabric": "Fabric", "NeoForge": "NeoForge"}[typ]
-	if res.Restore.World.SoftwareType != wantSW || res.Restore.World.DataVersion <= 0 {
+	// Worlds have a data version since 1.9.
+	if res.Restore.World.SoftwareType != wantSW || (res.Restore.World.DataVersion > 0) != (dist.CompareVersions(version, "1.9") >= 0) {
 		t.Errorf("restored world = %+v", res.Restore.World)
 	}
 	t.Logf("restore job: %+v", *res.Restore)
@@ -396,6 +409,10 @@ func runImage(t *testing.T, key, image string) {
 	if code := docker(t, "inspect", "-f", "{{.State.ExitCode}}", srv2.name); code != "0" {
 		t.Errorf("restored server exit code %s", code)
 	}
+}
+
+func containsAny(s string, subs ...string) bool {
+	return slices.ContainsFunc(subs, func(a string) bool { return strings.Contains(s, a) })
 }
 
 func checkArchive(t *testing.T, archive []byte, op agentv1.BackupOperation) {

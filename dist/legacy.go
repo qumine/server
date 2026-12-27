@@ -2,7 +2,6 @@ package dist
 
 import (
 	"context"
-	_ "embed"
 	"fmt"
 	"io"
 	"os"
@@ -52,10 +51,7 @@ func unbundled(game string) bool {
 
 // Mojang's logging configurations for the older Java Edition releases.
 // https://www.minecraft.net/en-us/article/important-message--security-vulnerability-java-edition
-func legacyLogging(sw Software, game string) (url, sha256 string) {
-	if queuedConsole(sw, game) {
-		return "", ""
-	}
+func legacyLogging(game string) (url, sha256 string) {
 	switch n := javaMinor(game); {
 	case n >= 8 && n <= 11:
 		return "https://launcher.mojang.com/v1/objects/4bb89a97a66f350bc9f73b3ca8509632682aea2e/log4j2_17-111.xml", "c04eb15a3b6b0cc5642a439793c295172491a86da34c176403752fac61bafd72"
@@ -65,22 +61,8 @@ func legacyLogging(sw Software, game string) (url, sha256 string) {
 	return "", ""
 }
 
-// queuedLogging is Mojang's configuration for servers with a queued console.
-// It keeps the filter that drops log4j lookups.
-//
-//go:embed log4j2-queued.xml
-var queuedLogging []byte
-
-// queuedConsole reports whether the server prints the log queue
-// TerminalConsole itself, as CraftBukkit did through 1.8. With Mojang's
-// configuration, which has no such queue, its console stays empty and the
-// thread that reads it takes a full CPU.
-func queuedConsole(sw Software, game string) bool {
-	return sw.Type().PaperLike() && javaMinor(game) == 8
-}
-
-func (c *Client) downloadLogging(ctx context.Context, sw Software, game, dir string) error {
-	if url, sum := legacyLogging(sw, game); url != "" {
+func (c *Client) downloadLogging(ctx context.Context, game, dir string) error {
+	if url, sum := legacyLogging(game); url != "" {
 		if err := c.fetchVerified(ctx, url, "sha256", sum, filepath.Join(dir, "log4j2.xml"), 1<<20); err != nil {
 			return fmt.Errorf("Minecraft %s logging configuration: %w", game, err)
 		}

@@ -125,7 +125,7 @@ func (ix mirrorIndex) addRelease(r Release) error {
 			return err
 		}
 	}
-	if origin, digest := legacyLogging(r.Software, r.Version); origin != "" && !native {
+	if origin, digest := legacyLogging(r.Version); origin != "" && !native {
 		return ix.add(origin, "sha256", digest, 1<<20)
 	}
 	return nil

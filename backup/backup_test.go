@@ -326,7 +326,7 @@ func (c *fakeConsole) answer(ctx context.Context, cmd string) (string, error) {
 	case "save-on":
 		c.saveOff = false
 		return "[12:00:00 INFO]: Automatic saving is now enabled", nil
-	case "save-all flush":
+	case "save-all", "save-all flush":
 		if c.gate != nil {
 			c.mu.Unlock()
 			<-c.gate
@@ -453,6 +453,37 @@ func TestLiveBackup(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Paper and Forge 1.8 answer save-all before the chunks are on disk, and
+// "save-all flush" never.
+func TestSavePauseWaitsForQueuedChunks(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		dir := dataDir(t)
+		con := &fakeConsole{old: true}
+		m := &Manager{DataDir: dir, Console: con, FlushHangs: true}
+		start := time.Now()
+		go func() {
+			for size := range int64(20) {
+				time.Sleep(time.Second)
+				if err := os.Truncate(filepath.Join(dir, "world/region/r.0.0.mca"), size); err != nil {
+					t.Error(err)
+				}
+			}
+		}()
+		if _, err := m.Pause(t.Context(), agentv1.PauseRequest{ID: "a", MaxSeconds: 60}); err != nil {
+			t.Fatal(err)
+		}
+		if took := time.Since(start); took < 20*time.Second+quietWrites || took > 21*time.Second+quietWrites {
+			t.Errorf("paused after %s, want once the last chunk was written", took)
+		}
+		if _, err := m.Resume(t.Context(), "a"); err != nil {
+			t.Fatal(err)
+		}
+		if commands, off := con.state(); commands != "save-off,save-all,save-on" || off {
+			t.Errorf("commands %s, saving off = %v", commands, off)
+		}
+	})
 }
 
 func TestLiveBackupDeadline(t *testing.T) {

@@ -167,7 +167,7 @@ func run(ctx context.Context, opts Options) (int, error) {
 	}
 	logs := console.NewBuffer(10000)
 	con := console.New(logs)
-	backups := &backup.Manager{LiveTimeout: opts.LiveBackupTimeout, DataDir: paths.Data, OriginFile: filepath.Join(runtimev1.AgentTokenDir, "backup-origin"), Console: con, UserAgent: opts.UserAgent, Log: log}
+	backups := &backup.Manager{LiveTimeout: opts.LiveBackupTimeout, DataDir: paths.Data, OriginFile: filepath.Join(runtimev1.AgentTokenDir, "backup-origin"), Console: con, UserAgent: opts.UserAgent, Log: log, FlushHangs: flushHangs(ri)}
 
 	// Liveness must answer while addons download, and the API serves until
 	// the server exited, also after a stop request.
@@ -208,6 +208,9 @@ func run(ctx context.Context, opts Options) (int, error) {
 		return 1, err
 	}
 
+	if ri, err = withQueuedLogging(ri); err != nil {
+		return 1, err
+	}
 	spec := launchSpec(opts, cfg, ri)
 	var measurements *os.File
 	var native *nativeMetrics

@@ -2,7 +2,7 @@
 !go.mod
 !go.sum
 !**/*.go
-!dist/log4j2-queued.xml
+!agent/log4j2-queued.xml
 **/*_test.go
 **/testdata
 # The publishing CLI and test helpers aren't image inputs.
