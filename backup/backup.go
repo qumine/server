@@ -5,7 +5,9 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -46,6 +48,7 @@ const (
 	DefaultLiveTimeout = 30 * time.Minute
 	maxOperations      = 32
 	saveTimeout        = 15 * time.Minute // bounds "save-all flush"
+	quietWrites        = 3 * time.Second  // how long a queue counts as written
 )
 
 // errNoSaveAll: without save-all (Folia), a running server's world cannot
@@ -71,6 +74,7 @@ type Manager struct {
 	Log         *slog.Logger
 	OriginFile  string                     // read-only projection beside the agent token
 	OnComplete  func(time.Duration, error) // one observation per live backup, outside the manager lock
+	FlushHangs  bool                       // the server must not get "save-all flush"
 
 	mu        sync.Mutex
 	closed    bool
@@ -301,18 +305,80 @@ func (m *Manager) saveOffAndFlush(ctx context.Context, log *slog.Logger) (owed b
 		log.Info("saving was already off; leaving it off after the backup or pause")
 	}
 	saveCtx, cancel := context.WithTimeout(ctx, saveTimeout)
-	line, _, err = m.Console.WaitForLine(saveCtx, "save-all flush", console.Answer(slices.Concat(msgSaved, msgSaveFailed, []string{msgUnknownCmd})...))
-	cancel()
+	defer cancel()
+	save := "save-all flush"
+	if m.FlushHangs {
+		save = "save-all"
+	}
+	line, _, err = m.Console.WaitForLine(saveCtx, save, console.Answer(slices.Concat(msgSaved, msgSaveFailed, []string{msgUnknownCmd})...))
 	if err != nil {
-		return owed, fmt.Errorf("save-all flush: %w", err)
+		return owed, fmt.Errorf("%s: %w", save, err)
 	}
 	switch {
 	case console.Answer(msgUnknownCmd)(line):
 		return owed, errNoSaveAll
 	case console.Answer(msgSaveFailed...)(line):
-		return owed, fmt.Errorf("save-all flush: %s", console.Message(line))
+		return owed, fmt.Errorf("%s: %s", save, console.Message(line))
+	case m.FlushHangs:
+		if err := waitForWrites(saveCtx, m.DataDir); err != nil {
+			return owed, fmt.Errorf("%s: %w", save, err)
+		}
 	}
 	return owed, nil
+}
+
+// waitForWrites returns once no region file changed for quietWrites. Without
+// a flush, save-all answers when the chunks are queued, and a thread then
+// writes one every 10 ms.
+func waitForWrites(ctx context.Context, dir string) error {
+	type stamp struct {
+		size int64
+		at   time.Time
+	}
+	regions := func() (map[string]stamp, error) {
+		out := map[string]stamp{}
+		err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+			switch {
+			case errors.Is(err, fs.ErrNotExist): // removed during the walk
+				return nil
+			case err != nil:
+				return err
+			case d.IsDir() && slices.Contains([]string{"cache", "logs", "plugins"}, d.Name()) && filepath.Dir(p) == filepath.Clean(dir):
+				return fs.SkipDir
+			case !d.Type().IsRegular() || filepath.Ext(p) != ".mca":
+				return nil
+			}
+			info, err := d.Info()
+			if errors.Is(err, fs.ErrNotExist) {
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+			out[p] = stamp{info.Size(), info.ModTime()}
+			return nil
+		})
+		return out, err
+	}
+	last, err := regions()
+	if err != nil {
+		return err
+	}
+	for quiet := time.Now(); time.Since(quiet) < quietWrites; {
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("the server is still writing the world: %w", ctx.Err())
+		case <-time.After(500 * time.Millisecond):
+		}
+		now, err := regions()
+		if err != nil {
+			return err
+		}
+		if !maps.Equal(now, last) {
+			last, quiet = now, time.Now()
+		}
+	}
+	return nil
 }
 
 // pause is a pause of the server's saves. It holds the Manager's slot from

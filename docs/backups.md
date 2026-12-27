@@ -88,7 +88,7 @@ Check the Job and its Pod events on timeout. These commands read the JSON termin
 
 ## Live backup
 
-Use this only on a running Java server that supports `save-off`, `save-all flush` and `save-on`. Schedule a quiet period. These commands control Minecraft saves. Plugins and external databases may need separate backups.
+Use this only on a running Java server that supports `save-off`, `save-all flush` and `save-on`. On Paper and Forge before 1.10 the agent sends `save-all` and waits until the chunks are written, because the flush hangs there. Schedule a quiet period. These commands control Minecraft saves. Plugins and external databases may need separate backups.
 
 The agent allows **30 minutes** from accepting a live backup through `save-off`, flush, archiving and all upload attempts. Set a positive duration with `qumine-agent run --live-backup-timeout=45m` or use `liveBackupTimeoutSeconds: 2700` in standalone Helm. Choose a window that covers your largest world at the slowest expected upload speed. Longer windows leave more unsaved changes at risk if the server crashes.
 
