@@ -172,6 +172,9 @@ func Legacy(ctx context.Context, addr string, withVersion bool) (*Status, error)
 	if err := binary.Read(conn, binary.BigEndian, units); err != nil {
 		return nil, fmt.Errorf("reading status response: %w", err)
 	}
+	// The server closes the connection after its answer, and logs an error
+	// when it finds it closed already.
+	_, _ = io.Copy(io.Discard, conn)
 	return parseLegacy(string(utf16.Decode(units)))
 }
 
