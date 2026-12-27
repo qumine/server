@@ -15,6 +15,8 @@ The catalog supplies a default `loaderVersion` for Fabric, Quilt, Forge and NeoF
 
 Install individual mods as `addons` of kind `Mod`, or `spec.addons` on a MinecraftServer. Use distinct names, ignoring case. They map to `mods/<name>.jar`. The runtime rejects obviously incompatible JARs before adding them. For example, a Quilt-only mod cannot run on Fabric, a NeoForge-only mod cannot run on Forge, and a Forge-only mod cannot run on Quilt. Quilt also recognizes Fabric metadata. Library JARs and multi-loader mods can pass this screening. The loader still resolves the actual game and mod dependencies at startup.
 
+Forge 1.5.2 loads core mods, whose manifest has an `FMLCorePlugin`, only from `coremods/`. Upload those there yourself. CodeChickenCore is one.
+
 A server takes at most 128 individual addons. A larger set of mods belongs in a modpack.
 
 ### Pack destinations

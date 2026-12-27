@@ -115,6 +115,11 @@ func (ix mirrorIndex) addRelease(r Release) error {
 			}
 		}
 	}
+	if wantsFMLLibraries(r.Software, r.Version) {
+		if err := ix.add(fmlNamesURL, "sha256", fmlNamesSHA256, 1<<20); err != nil {
+			return err
+		}
+	}
 	if r.GameURL != "" {
 		if err := ix.add(r.GameURL, "sha1", r.GameSHA1, 1<<30); err != nil {
 			return err

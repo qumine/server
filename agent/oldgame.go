@@ -1,14 +1,18 @@
 package agent
 
 import (
+	"bytes"
 	"context"
 	_ "embed"
 	"fmt"
 	"os"
+	"path"
+	"path/filepath"
 
 	runtimev1 "github.com/qumine/server/api/runtime/v1"
 
 	"github.com/qumine/server/config"
+	"github.com/qumine/server/datadir"
 	"github.com/qumine/server/dist"
 	"github.com/qumine/server/ping"
 )
@@ -71,4 +75,35 @@ func withQueuedLogging(ri *config.RuntimeInfo) (*config.RuntimeInfo, error) {
 	out := *ri
 	out.Log4jConfig = queuedLoggingFile
 	return &out, nil
+}
+
+// installWorkingLib copies the files of ri.WorkingLib to lib/ on the volume,
+// except those that are there already.
+func installWorkingLib(d *datadir.Dir, ri *config.RuntimeInfo) error {
+	if ri.WorkingLib == "" {
+		return nil
+	}
+	files, err := os.ReadDir(ri.WorkingLib)
+	if err != nil {
+		return err
+	}
+	return d.Update(func() error {
+		if err := d.Root().MkdirAll("lib", 0o755); err != nil {
+			return err
+		}
+		for _, f := range files {
+			want, err := os.ReadFile(filepath.Join(ri.WorkingLib, f.Name()))
+			if err != nil {
+				return err
+			}
+			name := path.Join("lib", f.Name())
+			if have, err := datadir.ReadRegular(d.Root(), name, int64(len(want))); err == nil && bytes.Equal(have, want) {
+				continue
+			}
+			if err := d.WriteFile(name, want, 0o644); err != nil {
+				return fmt.Errorf("installing %s: %w", name, err)
+			}
+		}
+		return nil
+	})
 }

@@ -29,7 +29,7 @@ Choose `software` and pass `version` as a string. Paper is the default. The char
 | Leaf | 1.21.11 | `java21` |
 | Folia | 26.3 | `java25` |
 | Fabric | 1.16.5 / 1.21.1 / 26.4 | `java17` / `java21` / `java25` |
-| Forge | 1.7.10, 1.8, 1.8.9, 1.12.2, 1.16.5 | `java8` |
+| Forge | 1.5.2, 1.6.4, 1.7.10, 1.8, 1.8.9, 1.12.2, 1.16.5 | `java8` |
 | Forge | 1.20.1 / 1.21.1 / 26.3 | `java17` / `java21` / `java25` |
 | NeoForge | 1.21.1 / 26.3 | `java21` / `java25` |
 | Quilt | 1.21.1 / 26.3 | `java21` / `java25` |
