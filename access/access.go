@@ -67,6 +67,8 @@ type Manager struct {
 	// Pumpkin keeps the lists in data/ and the allowlist's switch in
 	// pumpkin.toml, which the server itself never updates.
 	Pumpkin bool
+	// Names: the game keeps lists of names (before 1.7.6).
+	Names bool
 
 	mu     sync.Mutex
 	st     state
@@ -98,14 +100,6 @@ func (m *Manager) load() error {
 	}
 	m.loaded = true
 	return nil
-}
-
-func desiredOps(a *runtimev1.Access) []operator {
-	var out []operator
-	for _, o := range a.Operators {
-		out = append(out, operator{UUID: o.UUID, Name: o.Name, Level: o.Level, BypassesPlayerLimit: o.BypassesPlayerLimit})
-	}
-	return out
 }
 
 // desiredPlayers resolves allowlist names without a UUID. Names that cannot
@@ -173,12 +167,12 @@ func (m *Manager) addResolved(players []player) (added bool, err error) {
 	if len(resolved) == 0 {
 		return false, nil
 	}
-	current, err := readJSONList[player](m.Dir, m.path(whitelistFile), m.log())
+	current, err := readForUpdate(m, whitelistFile, append(m.st.knownPlayers(), resolved...)...)
 	if err != nil {
 		return false, err
 	}
-	if err := writeJSONList(m.Dir, m.path(whitelistFile), merge(current, nil, resolved)); err != nil {
-		return false, fmt.Errorf("writing whitelist.json: %w", err)
+	if err := writeEntries(m, whitelistFile, merge(current, nil, resolved)); err != nil {
+		return false, err
 	}
 	m.st.Allowlist = append(m.st.Allowlist, resolved...)
 	m.st.Asserted.Allowlist = append(m.st.Asserted.Allowlist, resolved...)
@@ -195,7 +189,6 @@ func (m *Manager) Prepare(ctx context.Context, a *runtimev1.Access) (retry bool,
 	if err := m.load(); err != nil {
 		return false, err
 	}
-	ops := desiredOps(a)
 	players, lookupErr := m.desiredPlayers(ctx, a)
 	if lookupErr != nil {
 		m.log().Warn("cannot resolve allowlist players yet", "err", lookupErr)
@@ -209,38 +202,55 @@ func (m *Manager) Prepare(ctx context.Context, a *runtimev1.Access) (retry bool,
 		})
 		return lookupErr != nil && err == nil, err
 	}
+	ops := m.desiredOps(a)
+	complete := true
+	if m.Names {
+		confirmed, err := m.confirmNames(ctx, ops)
+		if err != nil {
+			m.log().Warn("cannot confirm operators yet", "err", err)
+			lookupErr, complete = errors.Join(lookupErr, err), false
+		}
+		ops = confirmed
+	}
 	prev := slices.Concat(m.st.Operators, m.st.RemovedOperators, m.st.UncertainOperators)
 	err = m.Dir.Update(func() error {
-		currentOps, err := readJSONList[operator](m.Dir, m.path(opsFile), m.log())
+		currentOps, err := readForUpdate(m, opsFile, append(m.st.knownOps(), ops...)...)
 		if err != nil {
 			return err
 		}
-		currentPlayers, err := readJSONList[player](m.Dir, m.path(whitelistFile), m.log())
+		currentPlayers, err := readForUpdate(m, whitelistFile, append(m.st.knownPlayers(), players...)...)
 		if err != nil {
 			return err
 		}
 		// Validate both results before granting operators. A rejected
 		// allowlist must not leave new operators outside the ownership record.
-		opsData, err := renderList(opsFile, merge(currentOps, prev, ops))
+		opsData, err := renderEntries(m, opsFile, merge(currentOps, prev, ops))
 		if err != nil {
 			return err
 		}
-		listData, err := renderList(whitelistFile, merge(currentPlayers, m.st.Allowlist, players))
+		listData, err := renderEntries(m, whitelistFile, merge(currentPlayers, m.st.Allowlist, players))
 		if err != nil {
 			return err
+		}
+		if !m.Names && !m.Pumpkin {
+			if err := errors.Join(dropOldNames(m, opsFile, prev, ops), dropOldNames(m, whitelistFile, m.st.Allowlist, players)); err != nil {
+				return err
+			}
 		}
 		if err := m.Dir.WriteFile(m.path(whitelistFile), listData, 0644); err != nil {
-			return fmt.Errorf("writing whitelist.json: %w", err)
+			return fmt.Errorf("writing %s: %w", m.path(whitelistFile), err)
 		}
 		if err := m.Dir.WriteFile(m.path(opsFile), opsData, 0644); err != nil {
-			return fmt.Errorf("writing ops.json: %w", err)
+			return fmt.Errorf("writing %s: %w", m.path(opsFile), err)
 		}
 		m.st.RemovedOperators, m.st.UncertainOperators = nil, nil
 		m.st.manage(a)
 		enabled := allowlistEnabled(a)
 		m.st.Operators, m.st.Allowlist, m.st.AllowlistEnabled = ops, players, &enabled
-		m.st.AppliedGeneration = a.Generation
-		m.st.Asserted = asserted{Operators: slices.Clone(ops), Allowlist: slices.Clone(players), AllowlistEnabled: enabled}
+		if complete { // else ApplyLive asserts them once the lookup works
+			m.st.AppliedGeneration = a.Generation
+			m.st.Asserted = asserted{Operators: slices.Clone(ops), Allowlist: slices.Clone(players), AllowlistEnabled: enabled}
+		}
 		return m.Dir.SaveState(stateFile, m.st)
 	})
 	return lookupErr != nil && err == nil, err
