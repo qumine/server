@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -27,17 +28,18 @@ type Console interface {
 	Running() bool
 }
 
-// Console messages of vanilla and Paper (the server logs in en_us).
+// Console messages of the game and Paper (the server logs in en_us). Where
+// two wordings mean the same, the second is from before 1.13.
 const (
-	msgSaveOffNew = "Automatic saving is now disabled"
-	msgSaved      = "Saved the game"
-	msgSaveFailed = "Unable to save the game"
+	msgWasOff     = "Saving is already turned off"
 	msgUnknownCmd = "Unknown or incomplete command"
 )
 
 var (
-	msgSaveOff = []string{msgSaveOffNew, "Saving is already turned off"}
-	msgSaveOn  = []string{"Automatic saving is now enabled", "Saving is already turned on"}
+	msgSaveOff    = []string{"Automatic saving is now disabled", "Turned off world auto-saving", msgWasOff}
+	msgSaveOn     = []string{"Automatic saving is now enabled", "Turned on world auto-saving", "Saving is already turned on"}
+	msgSaved      = []string{"Saved the game", "Saved the world"}
+	msgSaveFailed = []string{"Unable to save the game", "Saving failed"}
 )
 
 const (
@@ -294,21 +296,21 @@ func (m *Manager) saveOffAndFlush(ctx context.Context, log *slog.Logger) (owed b
 	m.mu.Lock()
 	ours := m.savingOff != nil
 	m.mu.Unlock()
-	owed = strings.HasPrefix(console.Message(line), msgSaveOffNew) || ours
+	owed = !console.Answer(msgWasOff)(line) || ours
 	if !owed {
 		log.Info("saving was already off; leaving it off after the backup or pause")
 	}
 	saveCtx, cancel := context.WithTimeout(ctx, saveTimeout)
-	line, _, err = m.Console.WaitForLine(saveCtx, "save-all flush", console.Answer(msgSaved, msgSaveFailed, msgUnknownCmd))
+	line, _, err = m.Console.WaitForLine(saveCtx, "save-all flush", console.Answer(slices.Concat(msgSaved, msgSaveFailed, []string{msgUnknownCmd})...))
 	cancel()
 	if err != nil {
 		return owed, fmt.Errorf("save-all flush: %w", err)
 	}
-	switch msg := console.Message(line); {
-	case strings.HasPrefix(msg, msgUnknownCmd):
+	switch {
+	case console.Answer(msgUnknownCmd)(line):
 		return owed, errNoSaveAll
-	case strings.HasPrefix(msg, msgSaveFailed):
-		return owed, fmt.Errorf("save-all flush: %s", msg)
+	case console.Answer(msgSaveFailed...)(line):
+		return owed, fmt.Errorf("save-all flush: %s", console.Message(line))
 	}
 	return owed, nil
 }

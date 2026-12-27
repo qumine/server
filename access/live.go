@@ -369,16 +369,19 @@ type opStep struct {
 
 // command returns the console command and its answers (en_us); "Nothing
 // changed" means the account already is, or is not, an operator, which
-// Pumpkin words differently.
+// Pumpkin words differently. Before 1.13 the game answers "Opped", also for
+// an operator, "De-opped", and "Could not de-op" for anyone else.
 func (s opStep) command(pumpkin bool) (string, func(string) bool) {
 	answer := console.Answer
 	if pumpkin {
 		answer = console.PlainAnswer
 	}
 	if s.deop {
-		return "deop " + s.op.Name, answer("Made "+s.op.Name+" no longer a server operator", "Nothing changed. The player is not an operator")
+		return "deop " + s.op.Name, answer("Made "+s.op.Name+" no longer a server operator", "Nothing changed. The player is not an operator",
+			"De-opped "+s.op.Name, "Could not de-op "+s.op.Name)
 	}
-	return "op " + s.op.Name, answer("Made "+s.op.Name+" a server operator", "Nothing changed. The player already is an operator", "Nothing changed. The player is already an operator")
+	return "op " + s.op.Name, answer("Made "+s.op.Name+" a server operator", "Nothing changed. The player already is an operator", "Nothing changed. The player is already an operator",
+		"Opped "+s.op.Name)
 }
 
 // confirm reports whether o's name belongs to o's account now. Only a
