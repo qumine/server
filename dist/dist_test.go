@@ -143,7 +143,7 @@ func TestDownloadRetries(t *testing.T) {
 					status := tc.statuses[min(int(requests.Add(1)), len(tc.statuses))-1]
 					if status == hang {
 						<-r.Context().Done()
-						return
+						panic(http.ErrAbortHandler) // returning would answer 200, which can reach the client before its timeout
 					}
 					w.WriteHeader(status)
 					_, _ = io.WriteString(w, "{}")
