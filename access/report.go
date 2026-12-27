@@ -140,12 +140,12 @@ func (m *Manager) report() *agentv1.AccessReport {
 		return nil // a platform from before Pumpkin had access lists can't take them over
 	}
 	r := &agentv1.AccessReport{Generation: st.AppliedGeneration}
-	ops, err := readLimitedList[operator](m.Dir, m.path(opsFile), maxListBytes)
+	ops, err := readEntries(m, opsFile, maxListBytes, st.knownOps()...)
 	if err != nil {
 		r.Error = listError(m.path(opsFile), err)
 		return r
 	}
-	players, err := readLimitedList[player](m.Dir, m.path(whitelistFile), maxListBytes)
+	players, err := readEntries(m, whitelistFile, maxListBytes, st.knownPlayers()...)
 	if err != nil {
 		r.Error = listError(m.path(whitelistFile), err)
 		return r

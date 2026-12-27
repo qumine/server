@@ -62,7 +62,7 @@ func (m *Manager) ApplyLive(ctx context.Context, a *runtimev1.Access, con Consol
 	}
 	// Both always run: a failed allowlist command must not hold back operators.
 	listed := c.applyAllowlist(a)
-	opped := c.applyOperators(ctx, desiredOps(a))
+	opped := c.applyOperators(ctx, m.desiredOps(a))
 	if listed && opped && len(m.st.UncertainOperators) == 0 {
 		m.st.AppliedGeneration = a.Generation
 		m.st.Asserted = asserted{Operators: slices.Clone(m.st.Operators), Allowlist: slices.Clone(m.st.Allowlist), AllowlistEnabled: allowlistEnabled(a)}
@@ -114,14 +114,11 @@ func (c *liveChange) writeAllowlist(players []player) error {
 		return nil
 	}
 	err := m.Dir.Update(func() error {
-		current, err := readJSONList[player](m.Dir, m.path(whitelistFile), m.log())
+		current, err := readForUpdate(m, whitelistFile, append(m.st.knownPlayers(), players...)...)
 		if err != nil {
 			return err
 		}
-		if err := writeJSONList(m.Dir, m.path(whitelistFile), merge(current, m.st.Allowlist, players)); err != nil {
-			return fmt.Errorf("writing whitelist.json: %w", err)
-		}
-		return nil
+		return writeEntries(m, whitelistFile, merge(current, m.st.Allowlist, players))
 	})
 	if err != nil {
 		return err
@@ -159,7 +156,7 @@ func (c *liveChange) applyOperators(ctx context.Context, desired []operator) boo
 	// Listed operators are compared with ops.json, so one removed or
 	// changed in game is set again. Without a readable ops.json, with the
 	// state, as the next start writes the file.
-	inFile, err := m.fileOps()
+	inFile, err := m.fileOps(desired)
 	if err != nil {
 		m.log().Warn("cannot read ops.json, comparing with the last applied operators", "err", err)
 		complete = false
@@ -205,7 +202,7 @@ func (c *liveChange) applyOperators(ctx context.Context, desired []operator) boo
 			continue
 		}
 		if c.setOps(ctx, []opStep{{deop: true, op: o}}) {
-			left, err := m.fileOps()
+			left, err := m.fileOps(nil)
 			if _, ok := left[o.key()]; ok || err != nil {
 				m.st.RemovedOperators = append(m.st.RemovedOperators, o)
 			}
@@ -320,8 +317,8 @@ func exact(steps []opStep, existed bool, p, d operator, opLevel int32) bool {
 }
 
 // fileOps returns ops.json by UUID key, without moving it aside.
-func (m *Manager) fileOps() (map[string]operator, error) {
-	list, err := readLimitedList[operator](m.Dir, m.path(opsFile), maxMergeBytes)
+func (m *Manager) fileOps(desired []operator) (map[string]operator, error) {
+	list, err := readEntries(m, opsFile, maxMergeBytes, append(m.st.knownOps(), desired...)...)
 	if errors.Is(err, os.ErrNotExist) {
 		return map[string]operator{}, nil
 	}
@@ -340,7 +337,7 @@ func (m *Manager) fileOps() (map[string]operator, error) {
 // playersMissing reports whether whitelist.json lacks one of players, or
 // cannot be read.
 func (m *Manager) playersMissing(players []player) bool {
-	list, err := readLimitedList[player](m.Dir, m.path(whitelistFile), maxMergeBytes)
+	list, err := readEntries(m, whitelistFile, maxMergeBytes, append(m.st.knownPlayers(), players...)...)
 	if err != nil {
 		return len(players) > 0 || !errors.Is(err, os.ErrNotExist)
 	}

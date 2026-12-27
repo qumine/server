@@ -13,6 +13,14 @@ import (
 const pumpkinData = "data"
 
 func (m *Manager) path(name string) string {
+	if m.Names {
+		switch name {
+		case opsFile:
+			return opsNamesFile
+		case whitelistFile:
+			return whitelistNamesFile
+		}
+	}
 	if m.Pumpkin {
 		return path.Join(pumpkinData, name)
 	}
