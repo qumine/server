@@ -115,8 +115,18 @@ func vmFlags(in Input, cpus int) []string {
 
 // Args returns the arguments after the java executable and the refused
 // system properties.
+// JndiGuardAgent is the Log4Shell guard agent in the Java runtime images. It
+// neutralizes Log4j's JndiLookup in every class loader at load time and fails
+// closed. A variable so tests can point it elsewhere.
+var JndiGuardAgent = "/opt/qumine/jndiguard/agent.jar"
+
 func Args(in Input) ([]string, []string) {
 	args := vmFlags(in, runtime.NumCPU())
+	// Always run the Log4Shell guard on a Java server, and first, so it is
+	// installed before anything loads Log4j. We never start a Java server
+	// without it: if the jar is missing (a self-built image), the JVM refuses
+	// to start rather than run unprotected and silent.
+	args = append([]string{"-javaagent:" + JndiGuardAgent}, args...)
 	// The collections' summaries and the max heap (gc+init), in a log the
 	// JVM rotates.
 	if in.Runtime.JavaMajor != 8 {

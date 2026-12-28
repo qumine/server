@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.9.2 · 2026-12-29
+
+Security update for Java Edition servers using older logging libraries. Upgrade the QuMine Server image and restart existing servers. No world migration or game reinstall is required. Existing installation pins and checksums remain unchanged.
+
 ## 0.9.1 · 2026-12-28
 
 Existing worlds need no migration, and game pins are unchanged. **Upgrade if you import worlds from other QuMine servers, or start servers from backups of others.** Works with every Operator that supports your current Server release.

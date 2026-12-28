@@ -162,6 +162,10 @@ jobs:
           version: v4.3.3
       - name: Build and test Helm packaging
         run: make server-build chart
+      - name: Build a runtime image
+        # Builds the real Docker image so a broken build context or stage
+        # (for example a missing embedded asset) fails the PR, not the release.
+        run: make server-image RUNTIME=java17
       - name: Test release checks with disposable signing keys
         run: bash hack/check-release-test.sh
       - name: Test image and chart publication with a fake registry

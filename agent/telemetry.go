@@ -36,8 +36,17 @@ func attachProbe(spec *console.Spec, global, voice bool) *os.File {
 			flag += "=voice"
 		}
 	}
-	spec.Args = append([]string{flag}, spec.Args...)
+	spec.Args = insertProbeFlag(spec.Args, flag)
 	return r
+}
+
+// insertProbeFlag keeps the Log4Shell guard agent first, so it installs before
+// the probe, and places the probe right after it.
+func insertProbeFlag(args []string, flag string) []string {
+	if len(args) > 0 && strings.HasPrefix(args[0], "-javaagent:") && strings.Contains(args[0], "/jndiguard/") {
+		return append([]string{args[0], flag}, args[1:]...)
+	}
+	return append([]string{flag}, args...)
 }
 
 var playerName = regexp.MustCompile(`^\.?[a-zA-Z0-9_]{1,16}$`)
