@@ -20,6 +20,10 @@ Register new guides in [guides.mjs](guides.mjs) with their section. The build lo
 
 The `Docs` check in [Pull Request](../.github/workflows/pull-request.yml) verifies internal links and heading anchors. [Dev Release](../.github/workflows/dev-release.yml) deploys the site, only from the public repository’s main branch. Configure GitHub Pages to use GitHub Actions, set the custom domain to `server.qumine.io`, then enforce HTTPS after certificate issuance. The workflow can also be dispatched manually on main.
 
+## Analytics
+
+[analytics.mjs](analytics.mjs) adds our self-hosted [Plausible](https://plausible.io/data-policy) to every page. It counts page views and outbound link clicks without cookies. The script loads only on `server.qumine.io`, so local builds send nothing.
+
 ## Artwork
 
 The README and server chart use the [full server rack](../docs/assets/logo.png). The header and favicon show a [closer render](../docs/assets/server-icon.png) so the three bays stay distinct at small sizes.
