@@ -20,7 +20,7 @@ Forge 1.5.2 loads core mods, whose manifest has an `FMLCorePlugin`, only from `c
 
 ### Pack destinations
 
-The folders a pack writes to, the folders of its saved originals and its cache must be real directories. A symbolic link could redirect a write or a removal into a saved world. The agent checks this at every start and before it removes a pack, and stops with `ModpackConflict`. If that happens, back up the stopped volume and look at the reported path before you replace the link with a directory. A check without the world volume cannot see this.
+The folders a pack writes to, the folders of its saved originals and its cache must be real directories. A symbolic link could redirect a write or a removal into a saved world. The agent checks this at every start and before it removes a pack. If it finds a link, the server does not start and reports `ModpackConflict`. If that happens, back up the stopped volume and look at the reported path before you replace the link with a directory. A check without the world volume cannot see this.
 
 ### Server ZIP files
 
@@ -53,8 +53,8 @@ Unsafe paths, symbolic links, duplicate destinations and client manifests fail b
 
 `exclude` takes Go `path.Match` patterns for paths relative to the data directory. A pattern that matches a directory also excludes what is in it.
 
-1. **Check the versions.** The pack must name your exact game version and one exact loader: `fabric-loader`, `quilt-loader`, `forge` or `neoforge`. A mismatch stops the start with `ModpackIncompatible`.
-2. **Reuse what is installed.** If the checksum, exclusions, software and loader are unchanged, the agent only repairs missing files, from the cache or their original URLs. Your edits to overrides stay. A changed mod stops the start.
+1. **Check the versions.** The pack must name your exact game version and one exact loader: `fabric-loader`, `quilt-loader`, `forge` or `neoforge`. On a mismatch, the server does not start and reports `ModpackIncompatible`.
+2. **Reuse what is installed.** If the checksum, exclusions, software and loader are unchanged, the agent only repairs missing files, from the cache or their original URLs. Your edits to overrides stay. The server does not start if a mod was changed.
 3. **Select server files.** Client-only, excluded and [reserved paths](../modpack/mrpack/mrpack.go) are skipped, among them agent state and world data outside `world/datapacks` and `world/serverconfig`. If an addon already owns a path, remove the addon or exclude the path.
 4. **Download first.** The agent checks that enough space is free and keeps 5% in reserve. It downloads missing files into `cache/qumine/modpack/`, four at a time, trying the mirrors in order, and verifies each SHA-512. If a required download fails, the installed pack stays recorded.
 5. **Install.** The agent replaces only files it installed and that are unchanged, and adopts identical ones. Another mod at the same path fails with `ModpackConflict`. `server-overrides/` wins over `overrides/`, and overrides you edited stay. Originals of replaced files are kept in `.qumine/modpack-replaced/`, in one folder per pack. If installing the same pack again replaces a different file, that copy goes to a numbered folder such as `<pack>-2/`.

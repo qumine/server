@@ -118,7 +118,7 @@ A pause turns saving off and writes the world to disk, like a backup. Only one b
 
 - `maxSeconds` is 1 to 600. Saving returns to its earlier state when you resume, when the time is up, when the server stops or when the pause fails.
 - Repeating a pause with the same ID waits for the first one and does not extend it. If the flush failed, you get 500 until you resume.
-- `resume` returns `expired: false` only if the pause was still active, so your snapshot is good. Repeating it returns the same answer. An unknown ID returns `expired: true` and changes nothing.
+- `resume` returns `expired: false` only if the pause was still active when you first resumed. It says nothing about the snapshot, so check with your storage provider that it completed. Repeating `resume` returns the same answer. An unknown ID returns `expired: true` and changes nothing.
 
 ### Servers requiring offline backups
 

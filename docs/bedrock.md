@@ -15,7 +15,7 @@ Behind NAT, announce the reachable IP with the property `server-public-ip`. It m
 - **Standalone chart:** reserve an address with your provider, or read the IP after the [first install](helm.md#bedrock-and-pumpkin), and set it under `properties`. Update it when the address changes.
 - **Operator:** it takes the first IP of the LoadBalancer Service and passes it as `QUMINE_BEDROCK_PUBLIC_IP`. An entry in `spec.properties` wins. If the load balancer only has a hostname, Operator waits until you configure an address. A private ClusterIP server does not wait.
 
-The agent writes the address anew at every start, so a restored world never sends players to the original server. It also enforces online mode, the world name `world`, discovery and one shared UDP port.
+The agent writes the configured address at every start. Before you start a restored world, remove the original `server-public-ip` or replace it with the restored server's address, or the copy sends players to the original server. The agent also enforces online mode, the world name `world`, discovery and one shared UDP port.
 
 ## Add resource and behavior packs
 
@@ -48,7 +48,7 @@ URLs must be HTTPS without credentials. Take the checksum from a publisher you t
 
 The agent keeps the verified archives and its record `.qumine/bedrock-packs.json` on the volume. At each start it checks the archives again and installs the packs into a new, private copy of the game.
 
-The world in `/data/worlds/world` has its own lists of active packs, `world_resource_packs.json` and `world_behavior_packs.json`. The agent keeps other entries in them and refuses to take over a pack you manage by hand. New packs are added in the order you list them. **The first pack wins** when two change the same thing, and packs you activated by hand come first. Set `bedrockPacks: []` to deactivate the managed packs. If a pack fails validation, the start stops with `BedrockPackFailed`.
+The world in `/data/worlds/world` has its own lists of active packs, `world_resource_packs.json` and `world_behavior_packs.json`. The agent keeps other entries in them and refuses to take over a pack you manage by hand. New packs are added in the order you list them. **The first pack wins** when two change the same thing, and packs you activated by hand come first. Set `bedrockPacks: []` to deactivate the managed packs. If a pack fails validation, the server does not start and reports `BedrockPackFailed`.
 
 A **stopped-volume backup** must contain the world, both lists and `.qumine`. Keep the matching configuration with it, because the next start applies whatever packs are configured then. After a restore, the packs can be reused and the game is downloaded again.
 

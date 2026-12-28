@@ -14,9 +14,9 @@ Wolfi packages can change when an image is rebuilt. Deploy by image digest if yo
 
 ### Downloads and caching
 
-1. The agent looks the version up in the image's `/opt/qumine/versions.json`. For a bundled or [locked](compatibility.md#keep-restarts-reproducible) version this gives the digest of the complete installation.
+1. The agent gets the digest of the complete installation: for a bundled version from the image's `/opt/qumine/versions.json`, for a [locked](compatibility.md#keep-restarts-reproducible) one from `runtime.installSHA256` in its configuration.
 2. It copies `/data/cache/qumine-runtime` to private temporary storage and checks the copy's SHA-256. If it matches, the game starts from that copy without downloads or an installer.
-3. If it doesn't match, the agent downloads the verified sources and, on Java, applies patches or runs the loader's installer. It checks the result, including launch files and libraries, and then replaces the cache in one step. Native servers have a [pinned digest](../dist/pinned.go) for the binary or ZIP. If verification fails, the start stops.
+3. If it doesn't match, the agent downloads the verified sources and, on Java, applies patches or runs the loader's installer. It checks the result, including launch files and libraries, and then replaces the cache in one step. Native servers have a [pinned digest](../dist/pinned.go) for the binary or ZIP. If verification fails, the server does not start.
 
 For an unlisted version on a standalone server, the agent [verifies the source files](compatibility.md#keep-restarts-reproducible) and prepares the installation at every start.
 

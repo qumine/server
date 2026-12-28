@@ -247,7 +247,7 @@ Bedrock and Pumpkin accept only `newWorld.seed`. The agent ignores these setting
 
 ### Plugin configuration and ports
 
-`configs` sets keys in a plugin's or mod's own configuration files, and `service.extraPorts` opens ports for it. This example gives Simple Voice Chat on Fabric a voice port of its own. It does not set up the [shared voice bridge](voice.md#shared-voice-bridge).
+`configs` sets keys in a plugin's or mod's own configuration files, and `service.extraPorts` opens ports for it. If you have installed a compatible Simple Voice Chat mod on Fabric, this example gives it a voice port of its own. It does not set up the [shared voice bridge](voice.md#shared-voice-bridge).
 
 ```yaml
 configs:

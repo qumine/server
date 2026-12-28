@@ -9,7 +9,7 @@ If several servers should share one public voice address, use the bridge below.
 You need [QuMine Gateway](https://gateway.qumine.io/docs/) configured for shared voice, a Java server with the voice plugin or mod, and the matching mod on each client. With QuMine Operator, use its [voice integration](https://operator.qumine.io/docs/voice/). The standalone chart has no setting for the bridge, so you need your own Pod template:
 
 1. Set `QUMINE_VOICE_RELAY=true` on the server container. This starts the private bridge on TCP and UDP 24455. Leave it unset if voice has its own port.
-2. Let Gateway reach both bridge ports on the Pod, and nothing else. Keep them private.
+2. Keep both bridge ports private. Allow only trusted Gateway replicas to reach TCP and UDP 24455 on the Pod.
 3. Merge these keys into the plugin's `voicechat-server.properties`, with the public voice host and UDP port you configured on Gateway.
 
    ```properties

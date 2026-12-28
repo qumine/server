@@ -57,7 +57,12 @@ kubectl -n games get configmap survival-server -o jsonpath='{.data.access\.json}
 
 ## `run`
 
-**World policy.** With `server.worldPolicy` set to `RequireExisting` or `RequireNew`, the agent checks the volume before it does anything else. The world must be a nonempty `world/level.dat` for Java and Pumpkin or `worlds/world/level.dat` for Bedrock. Both policies reject an unfinished restore and a world in the wrong folder: at the root of the volume, or one level below the root or `worlds/`. `RequireNew` cannot be combined with an archive bootstrap. The check does not tell whether it is the *right* world. See [when to use each policy](helm.md#world-policy).
+**World policy.** `server.worldPolicy` is `Auto` by default. The other two policies check the volume before the agent changes it:
+
+- `RequireExisting` needs a nonempty regular file at `world/level.dat` for Java and Pumpkin or `worlds/world/level.dat` for Bedrock.
+- `RequireNew` refuses an existing world and cannot be combined with an archive bootstrap.
+
+Both reject an unfinished restore and a world in the wrong folder. Neither can tell whether it is the *right* world. See [when to use each policy](helm.md#world-policy).
 
 **Failures.** The API then starts (`/healthz` 200, `/readyz` 503, status `Starting`) and the agent prepares the volume. If that fails, it exits 1 and writes `<Reason>: <message>` to the termination log. Operator can show the reason in the `Ready` condition. The reasons are `InvalidConfig`, `BootstrapFailed`, `PrepareFailed`, `ConfigFailed` ([managed configuration](#managed-configuration)), `ServerExited`, `AgentAPIFailed`, and those of [addons and packs](content.md#reasons).
 
@@ -65,11 +70,11 @@ kubectl -n games get configmap survival-server -o jsonpath='{.data.access\.json}
 
 These are the steps for Java. [Pumpkin](#pumpkin) and [Bedrock](bedrock.md) differ.
 
-1. **Select the game.** The agent checks the EULA and looks the version up in the [bundled defaults](../charts/server/versions.json) or [upstream](compatibility.md). A bad version, build or loader, an incompatible Java or contradictory data from Operator stops the start. A custom image can name a fixed `runtime.json` in `QUMINE_RUNTIME_INFO`, but only if `QUMINE_RUNTIME` is empty. Clear it if you build on a QuMine image.
+1. **Select the game.** The agent checks the EULA and looks the version up in the [bundled defaults](../charts/server/versions.json) or [upstream](compatibility.md). The server does not start if the version, build or loader is invalid, Java is incompatible or Operator's data contradicts itself. A custom image can name a fixed `runtime.json` in `QUMINE_RUNTIME_INFO`, but only if `QUMINE_RUNTIME` is empty. Clear it if you build on a QuMine image.
 2. **Bootstrap** an empty volume, or resume an interrupted one.
    - `archive`: downloaded to the volume, verified and extracted like a restore. This happens once. `.qumine/bootstrap.json` prevents a second import, even if the archive had no world or someone deletes the world later.
    - `newWorld`: written to `server.properties` in step 4.
-3. **Install.** The agent checks that the version can open the world, [prepares the game](images.md#downloads-and-caching) and applies the [modpack](content.md#the-modpack). It then records the software in `.qumine/software.json`.
+3. **Install.** The agent checks that the version can open the world, [prepares the game](images.md#downloads-and-caching) and applies the [modpack](content.md#the-modpack).
 4. **`server.properties`** is updated. Characters outside printable ASCII become `\uXXXX`, so every Minecraft version reads the file the same way.
    - Always set:
      - `server-ip=`, `server-port=25565`, `online-mode=true`, `level-name=world`
@@ -89,6 +94,7 @@ These are the steps for Java. [Pumpkin](#pumpkin) and [Bedrock](bedrock.md) diff
 8. **`ops.json` and `whitelist.json`** are merged. Every listed entry is added, entries added in game stay, and entries the agent added are removed once you no longer list them (`.qumine/access.json` tracks them). A file it cannot read, for example after a typo, is renamed to `<name>.bak` with a warning and replaced.
    - An allowlist name without a UUID is looked up once with Mojang. If that fails, the name is left out and tried again while the server runs.
    - Bedrock players who join a Java server through a translator have names that start with `.`, and need a UUID.
+   - Once all this has succeeded, the agent records the software in `.qumine/software.json`.
 9. **Java** starts from the prepared copy in `/tmp/qumine-runtime`, with `/data` as the working directory.
    - The agent sets the [heap, CPU and garbage collector options](#jvm-sizing), the time zone, a plain console, logging and the paths of unpacked files. It adds your `-D` properties and skips blocked prefixes.
    - It always passes `-XX:+PerfDisableSharedMem`, `-XX:+ExitOnOutOfMemoryError` and `-XX:+DisableExplicitGC`.
@@ -217,16 +223,16 @@ Above 32 GiB the target is 28.8 GiB or 75% of the limit, whichever is larger. It
 go run ./cmd/qumine-agent check --config config.json --versions charts/server/versions.json --data ./world-snapshot
 ```
 
-It prints JSON, or exits nonzero with the reason. With `--data` it also checks the world policy, the world's format and recorded version, the destinations of packs and addons, active Bedrock packs and free space. A Java world from before 1.9 has no data version, so the check compares the release that last ran it here. For an imported one, a downgrade can go unnoticed. Without `--data`, the report says `worldChecked: false`.
+It prints JSON, or exits nonzero with the reason. With `--data` it also checks the world policy, the world's format and recorded version, the destinations of packs and addons, active Bedrock packs and free space. A Java world from before 1.9 has no data version, so the check compares the release line that last ran it, such as 1.7 with 1.6. An imported world without that record can hide a downgrade. Without `--data`, the report says `worldChecked: false`.
 
 Read the report before you upgrade.
 
 - **World:** compare `savedDataVersion` with `runtime.dataVersion`. If the new one is higher, the game may convert the save, so back up first. A known downgrade fails the check. `savedDataVersion` is missing if the world does not record one.
 - **Modpack changes:** `modpackChanges` lists the paths the upgrade adds, replaces, removes or preserves, including your edits. `saveOriginal` means the old file is kept aside. Unchanged files are not listed. Without a snapshot, the plan assumes an empty volume. An override you deleted stays deleted when the server restarts with the same pack.
-- **Downloads and space:** `modpack.downloadBytes` is the size of all files in the pack. `modpackChanges.downloadBytes` estimates what is still missing, and `stagingBytes` adds bundled files and temporary space. The estimates leave out the pack archive, the game, addons, world growth and file system overhead.
+- **Downloads and space:** `modpack.downloadBytes` is the size of the indexed files selected for the server. `modpackChanges.downloadBytes` estimates which of them still have to be downloaded, and `stagingBytes` adds bundled files that are not cached and temporary overrides. The estimates leave out the pack archive, the game, addons, world growth and file system overhead.
 - **Fabric:** `fabric.inspected` counts the mods whose metadata it could read. `fabric.incomplete` and `fabric.unchecked` name the gaps, such as files that are not downloaded yet. It warns about client-only mods, duplicate IDs and missing required mods, but these warnings do not fail the check. It does not look at nested JARs, mods you manage yourself or version ranges between mods.
 
-**What it downloads.** The check reads server ZIPs and Bedrock packs completely, and each addon one at a time. Of a Modrinth pack it reads the index and requests one byte of each required file. Startup verifies the full checksums. With `--data`, an addon that would replace a different file fails with `AddonConflict`.
+**What it downloads.** The check reads server ZIPs and Bedrock packs completely, and each addon one at a time. Of a Modrinth pack it reads the index and requests one byte of each required file. Startup verifies the full checksums. With `--data`, an addon fails with `AddonConflict` if the file at its destination is not the agent's own or was edited.
 
 **What it cannot tell** is how mods behave or whether a player can log in. For a Fabric addon it reads which `fabricloader` and `minecraft` versions it [requires or excludes](https://wiki.fabricmc.net/documentation:fabric_mod_json_spec#versionrange). The loader decides the rest.
 

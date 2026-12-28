@@ -98,7 +98,7 @@ Otherwise, [finish the upload](#finish-the-upload).
 
 This works on a running Java server that supports `save-off`, `save-all flush` and `save-on`. The agent pauses saving, writes the world to disk, uploads the archive and turns saving back on. It covers Minecraft's own files. Plugins and external databases may need their own backups.
 
-On Paper and Forge before 1.10, and on every server before 1.5, the agent sends `save-all` and waits until the chunks are written, because the flush hangs or does nothing there.
+On Paper and Forge before 1.10, and on every server before 1.5, the flush hangs or does nothing. The agent sends `save-all` there and waits until no region file has changed for three seconds.
 
 **Deadline.** The whole backup may take **30 minutes**, including all uploads. To change that, set `liveBackupTimeoutSeconds: 2700` in the chart or start the agent with `qumine-agent run --live-backup-timeout=45m`. Allow enough time for your largest world on a slow connection, and pick a quiet period: a crash during the backup loses everything since saving was paused.
 
@@ -200,9 +200,10 @@ Compare the reported software and data version with your saved configuration. De
 
 Start the copy as a **new release** with the original version, loader and content:
 
-1. Copy your values file and add `storage: {existingClaim: survival-copy}`. Keep the Service internal, and isolate plugins that write to external services.
+1. Copy your values file and add `storage: {existingClaim: survival-copy}`. Keep the copy private, and isolate plugins that write to external services. On Bedrock, remove the original `server-public-ip` or replace it with the copy's own address.
 2. Use the [install command](quickstart.md#from-a-published-release) with a new release name, such as `recovery`, and the [original chart version](helm.md#choosing-a-release). The first start downloads the game again.
-3. Forward `service/recovery-server` and join. Check builds and inventories, restart, and join again before you move players over.
+3. Join the copy. For Java, keep the Service internal and forward `service/recovery-server`. For Bedrock, use a separate address with TCP and UDP 19132, restrict who can reach it and follow the [connection checks](bedrock.md#check-a-player-connection).
+4. Check builds and inventories, restart, and join again before you move players over.
 
 ## Cleanup and recovery
 

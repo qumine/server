@@ -54,7 +54,7 @@ Never share the cache volume with a game Pod.
 
 Clear `downloadProxy` and the per-software overrides on every client first, apply the changes and check that a server can download without the mirror. Note any custom configuration.
 
-Unlike the Server chart, **uninstalling the mirror deletes its claim** and with it the cached files.
+Unlike the Server chart, **uninstalling the mirror deletes its claim**. Depending on the volume's reclaim policy, this erases the cached files.
 
 ```sh
 helm uninstall game -n qumine-cache --wait

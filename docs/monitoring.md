@@ -4,7 +4,7 @@ The Server and mirror charts serve Prometheus metrics at `GET /metrics` on the P
 
 Metrics use plain HTTP without authentication, so scrapers don't need the agent's administrator token. [Restrict access](#network-access) to your collectors, because the Pod's IP can be reachable even without a Service.
 
-To change the port, set `metrics.port` to a free port between 1024 and 65535, or to `0` to turn metrics off. With QuMine Operator, set [`serverMetricsNamespace`](https://operator.qumine.io/docs/helm/). Outside Helm, metrics are off until you start the binaries with `qumine-agent run --metrics-bind-address=:9090` or `qumine-mirror --metrics-bind-address=:9090`.
+To change the port, set `metrics.port` to a free port between 1024 and 65535, or to `0` to turn metrics off. With QuMine Operator, set [`serverMetricsNamespace`](https://operator.qumine.io/docs/helm/#game-pod-metrics) to your collector's namespace and label the collector Pods `qumine.io/scrape=true`. Outside Helm, metrics are off until you start the binaries with `qumine-agent run --metrics-bind-address=:9090` or `qumine-mirror --metrics-bind-address=:9090`.
 
 ## Check a server
 
