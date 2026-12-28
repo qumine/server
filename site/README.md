@@ -14,12 +14,13 @@ npm run dev
 - **New guides** need an entry with their section in [guides.mjs](guides.mjs). Its order sets the tabs, the sidebar and the previous and next links.
 - **The [values tables](../docs/values.md)** must match the chart. The build compares every key and default.
 - **The [homepage](src/components/Hero.astro)** takes its versions and starter values from the [chart defaults](../charts/server/values.yaml) and [release pins](../charts/server/versions.json).
+- **The 404 page** is [404.md](src/content/docs/404.md).
 
 Restart the development server after you change a guide.
 
 ## Publish
 
-`npm run build` also checks internal links, heading anchors and the links to the site from the three READMEs. The `Docs` check runs it for every [pull request](../.github/workflows/pull-request.yml). [Dev Release](../.github/workflows/dev-release.yml) deploys the site from `main` of the public repository, on a push or a manual run.
+`npm run build` also checks headings, internal links and anchors, and the links to the site from the three READMEs. The `Docs` check runs it for every [pull request](../.github/workflows/pull-request.yml). [Dev Release](../.github/workflows/dev-release.yml) deploys the site from `main` of the public repository, on a push or a manual run.
 
 For the first deployment, set GitHub Pages to use GitHub Actions, set the custom domain to `server.qumine.io` and enforce HTTPS once the certificate is issued.
 
