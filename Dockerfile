@@ -37,7 +37,7 @@ RUN --network=none --mount=type=cache,target=/root/.cache/go-build \
     go build -mod=readonly -trimpath -ldflags="-s -w" -o /out/fetch-server ./cmd/fetch-server
 
 # Compile once for all supported JVMs. ASM is isolated from mod class loaders.
-FROM --platform=$BUILDPLATFORM eclipse-temurin:25-jdk@sha256:eb239215d8ac266fa3bee3a79b24274dcfb53ce7e762d24d2147685435b1aaec AS probe
+FROM --platform=$BUILDPLATFORM eclipse-temurin:25-jdk@sha256:a3004be8af9de358fb952d3535a3c3475d16d32430b9dff29f91a6fb8f9c8677 AS probe
 WORKDIR /probe
 ADD --checksum=sha256:6f3828a215c920059a5efa2fb55c233d6c54ec5cadca99ce1b1bdd10077c7ddd https://repo.maven.apache.org/maven2/org/ow2/asm/asm/9.9.1/asm-9.9.1.jar asm.jar
 COPY jvm/probe/*.java jvm/probe/build.sh ./
@@ -45,7 +45,7 @@ RUN --network=none sh build.sh && chmod 644 *.jar
 
 # The Log4Shell guard agent. ASM and the guard stay in their own jars so the
 # agent loads them in a private class loader, off the game's class path.
-FROM --platform=$BUILDPLATFORM eclipse-temurin:25-jdk@sha256:eb239215d8ac266fa3bee3a79b24274dcfb53ce7e762d24d2147685435b1aaec AS jndiguard
+FROM --platform=$BUILDPLATFORM eclipse-temurin:25-jdk@sha256:a3004be8af9de358fb952d3535a3c3475d16d32430b9dff29f91a6fb8f9c8677 AS jndiguard
 WORKDIR /jndiguard
 ADD --checksum=sha256:6f3828a215c920059a5efa2fb55c233d6c54ec5cadca99ce1b1bdd10077c7ddd https://repo.maven.apache.org/maven2/org/ow2/asm/asm/9.9.1/asm-9.9.1.jar asm.jar
 ADD --checksum=sha256:0f3555096b720b820bbacab0b515589bee0200bee099bda14c561738ae837ba1 https://repo.maven.apache.org/maven2/org/ow2/asm/asm-tree/9.9.1/asm-tree-9.9.1.jar asm-tree.jar
