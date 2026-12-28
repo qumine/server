@@ -26,7 +26,11 @@ for (const file of readdirSync('dist', { recursive: true })) {
   const page = new URL(route, site).href;
   anchors.set(page, new Set());
   headings.set(page, []);
-  inspect(parse(readFileSync('dist/' + file, 'utf8')), page);
+  const html = readFileSync('dist/' + file, 'utf8');
+  if (html.includes("plausible?.('404')") !== (file === '404.html')) {
+    throw new Error('Expected the 404 event on the 404 page only: ' + page);
+  }
+  inspect(parse(html), page);
 }
 
 // Check the links into Pages from the repository and chart READMEs.
