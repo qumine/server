@@ -59,6 +59,8 @@ These are the rules behind [access changes](runtime.md#access-changes).
 
 **Generations.** Operator changes `generation` only when the operators or the allowlist change. A new generation is asserted: listed entries are present, operators have their listed level, `white-list` is as listed, and entries the agent added are gone once unlisted. Until the next one, changes made in game stand, even to listed entries and across restarts. Generation 0, from the standalone chart, is asserted at every change and every start.
 
+**Servers.** Generations of two servers can be equal, and `.qumine/access.json` travels with the world. It therefore names the server, by an ID derived from the agent token. At each start, before any file is written, the agent drops the recorded generation of another server, so the lists are asserted. The entries it added there are then removed as unlisted, and names are looked up again. Server v0.9.0 and earlier recorded no server. Their generation counts only if the recorded lists match the access file and an enabled allowlist is on. A new key for Operator's agent tokens makes every server look like another one, so its lists are asserted once.
+
 `.qumine/access.json` records a generation once it is asserted in full. A change that cannot be exact on a running server is recorded only by the next start, which writes the files by UUID: a level other than `op-permission-level`, a changed `bypassesPlayerLimit` or a name that is not confirmed.
 
 **At start**, a new generation is merged into the files. For one already asserted, `ops.json`, `whitelist.json` and `white-list` stay as the game left them, except for allowlist names resolved since.

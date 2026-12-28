@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+Existing worlds need no migration, and game pins are unchanged. **Upgrade if you import worlds from other QuMine servers, or start servers from backups of others.** Works with every Operator that supports your current Server release.
+
+- A server keeps its own operators and allowlist when its world comes from another QuMine server. The agent could take that server's applied lists for its own, and then didn't apply yours. Servers this already happened to are corrected at their first start with this release.
+- Restoring a server's own backup still keeps the changes made in game. Only a backup from before this release that had the allowlist turned off in game against your settings comes back with it on. So does a server in that state at its first start with this release.
+
 ## 0.9.0 · 2026-12-27
 
 Existing worlds need no migration, and existing game pins are unchanged. Upgrade to run Minecraft 1.3.1 to 1.7.10, and to back up running servers older than 1.13.

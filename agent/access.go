@@ -3,6 +3,9 @@ package agent
 import (
 	"bytes"
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"io/fs"
 	"log/slog"
@@ -16,6 +19,21 @@ import (
 
 // maxAccessBackoff bounds the wait before retrying a failed access change.
 const maxAccessBackoff = 5 * time.Minute
+
+// serverID identifies this server in state that travels with the world. It
+// derives from the agent token, which Operator binds to the MinecraftServer's
+// UID, and is "" without one. The world can be shared, so it must not reveal
+// the token.
+func serverID(tokenFile string) string {
+	data, err := os.ReadFile(tokenFile)
+	token := bytes.TrimSpace(data)
+	if err != nil || len(token) == 0 {
+		return ""
+	}
+	mac := hmac.New(sha256.New, token)
+	mac.Write([]byte("qumine server ID"))
+	return hex.EncodeToString(mac.Sum(nil)[:16])
+}
 
 // watchAccess polls the access file, since kubelet replaces it through a
 // symlink swap, and applies the latest valid content until apply fully

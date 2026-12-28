@@ -29,6 +29,9 @@ const (
 )
 
 type state struct {
+	// Server is the server the rest is about (see Claim), "" in a state from
+	// an older runtime.
+	Server    string     `json:"server,omitempty"`
 	Operators []operator `json:"operators,omitempty"`
 	// RemovedOperators were deopped live but may still be in ops.json, as
 	// when the server knows the name as another account's. The next start
@@ -114,7 +117,7 @@ func (m *Manager) desiredPlayers(ctx context.Context, a *runtimev1.Access) ([]pl
 	for _, p := range a.Allowlist.Players {
 		name := p.Name
 		key := strings.ToLower(name)
-		uuid := cmp.Or(p.UUID, m.st.Resolved[key])
+		uuid := m.playerUUID(p)
 		if uuid == "" && !strings.HasPrefix(name, ".") {
 			rctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 			u, err := m.Resolver.Resolve(rctx, name)
@@ -139,6 +142,11 @@ func (m *Manager) desiredPlayers(ctx context.Context, a *runtimev1.Access) ([]pl
 		out = append(out, player{UUID: uuid, Name: name})
 	}
 	return out, errors.Join(errs...)
+}
+
+// playerUUID returns p's UUID, "" for a name not resolved yet.
+func (m *Manager) playerUUID(p runtimev1.Player) string {
+	return cmp.Or(p.UUID, m.st.Resolved[strings.ToLower(p.Name)])
 }
 
 func allowlistEnabled(a *runtimev1.Access) bool { return a.Allowlist != nil && a.Allowlist.Enabled }
