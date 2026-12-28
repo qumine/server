@@ -1,26 +1,22 @@
 # Server development and tests
 
-See [release maintenance](maintenance.md) for signing, publishing and registry access.
+For signing, publishing and registry access, see [Releasing QuMine Server](maintenance.md).
 
 ## Image builds
 
 Build a runtime locally with `make server-image RUNTIME=java25` or `make server-image RUNTIME=native`.
 
-BuildKit shares the Go compiler cache across builds on the same builder. The agent, release manifest, probe and JRE have separate layers. Changing the manifest alone leaves the agent build cached.
-
-The Wolfi builder and Temurin images are pinned by digest. Wolfi package versions can change on a fresh build, so deploy by the final image digest for repeatability. To refresh packages on a persistent builder, run `docker buildx build --load --no-cache-filter wolfi,jre-root --build-arg RUNTIME=java25 -t qumine/server:java25 .`. For native builds use `--no-cache-filter wolfi,native-root`, `RUNTIME=native` and a native tag.
+The Wolfi builder and Temurin images are pinned by digest, but Wolfi packages can change on a fresh build. To refresh them on a persistent builder, run `docker buildx build --load --no-cache-filter wolfi,jre-root --build-arg RUNTIME=java25 -t qumine/server:java25 .`. For the native image, use `--no-cache-filter wolfi,native-root`, `RUNTIME=native` and a native tag.
 
 ### Catalog
 
-The [release catalog](https://github.com/qumine/server/releases/latest/download/catalog.yaml) maps each software and game version to a digest-pinned shared image, the Java world data version and a loader version where applicable. Bedrock and Pumpkin use `dataVersion: 0` and separate formats. Upgrade the operator and its CRDs before applying a catalog with native entries.
+`cmd/catalog` checks game versions, pins them and builds the [release catalog](images.md#catalog) for Operator. `resolve` only checks upstream metadata:
 
 ```sh
 go run ./cmd/catalog resolve vanilla:26.4 fabric:26.4@0.20.1
 ```
 
-`resolve` checks upstream metadata. [Refresh a pin](maintenance.md#prepare-a-version) with `catalog lock` when preparing a new game version. Both commands are separate from publishing.
-
-The following example **pushes** to a registry. Run it from the repository root with a registry you control. A fresh output file creates a new catalog. Reusing an output file merges entries by software and game version. It keeps the name of the existing catalog, so a different `--name` is an error.
+`lock` [pins a game version](maintenance.md#prepare-a-version) for the next release. `build` builds each runtime once, **pushes** it and checks that the registry serves its digest. Run it from the repository root with a registry you control:
 
 ```sh
 xargs go run ./cmd/catalog build \
@@ -29,15 +25,18 @@ xargs go run ./cmd/catalog build \
   --name default --out catalog.yaml < catalog/release.txt
 ```
 
-`catalog build` validates the requested pins, builds each runtime once and checks that the registry serves its digest. `--release-version X.Y.Z` produces tags such as `java25-vX.Y.Z`. Without that flag the tag is simply `java25`. Use `--platform` for a multi-architecture registry. Bedrock requires linux/amd64 even when the native image supports both architectures. Upgrade the operator and its CRDs before applying a catalog with native entries. Apply the resulting file with `kubectl apply --server-side -f catalog.yaml` on the intended operator cluster.
+- `--out` creates the file or merges into an existing one by software and game version. An existing catalog keeps its name, so another `--name` is an error.
+- `--release-version X.Y.Z` produces tags such as `java25-vX.Y.Z`. Without it, the tag is `java25`.
+- `--platform` can name several architectures. Bedrock always needs linux/amd64.
+- `--upstream=false` restricts the catalog to its exact `spec.images`. By default, `spec.javaRuntimes` also lists one approved digest per Java version, so servers can select versions that are not in `release.txt`.
 
-The catalog CLI enables upstream resolution for the Java groups it publishes by default. The generated `spec.javaRuntimes` includes one approved digest per JVM. Set `catalog build --upstream=false` to restrict a catalog to the exact `spec.images` rows. A release build still requires locked defaults for every requested target. Additional versions selected by a server do not need entries in `release.txt`.
+Every game you build needs an entry in the release manifest. Upgrade Operator and its CRDs before you apply a catalog with Bedrock or Pumpkin, then run `kubectl apply --server-side -f catalog.yaml` on that cluster.
 
 ## Tests
 
-Use `make test` for race-enabled fixture tests and `make chart` to check every game selection against the image a release builds. Neither starts a game.
+`make test` runs the fixture tests with the race detector. `make chart` checks every game against the image a release builds. Neither starts a game.
 
-The Docker smoke suite starts real disposable servers. Review the [Minecraft EULA](https://aka.ms/MinecraftEULA) first. Run these commands only if you accept it.
+The smoke tests start real, disposable servers in Docker. Run them only if you accept the [Minecraft EULA](https://aka.ms/MinecraftEULA).
 
 ```sh
 make server-image RUNTIME=java25
@@ -47,37 +46,49 @@ ACCEPT_MINECRAFT_EULA=true SMOKE_START_ONLY=true \
   go test -count=1 -tags smoke ./test/smoke -v -timeout 20m
 ```
 
-`SMOKE_IMAGES` accepts comma-separated `software:game=image` pairs. The short test starts the server, stops it, checks the world and restarts with an unreachable download proxy. Native servers always use this path. The Bedrock test also checks a linked pack pair, the server card from the Docker host and a fresh-volume restore. Set `QUMINE_DOWNLOAD_PROXY` to exercise a mirror on first boot.
+`SMOKE_IMAGES` takes `software:game=image` pairs, separated by commas. Set `QUMINE_DOWNLOAD_PROXY` to test a mirror on the first start.
 
-Omit `SMOKE_START_ONLY` for the full modern Java test. The loader tests run the volume-free upgrade check before launching the server. It exercises game status, console, access changes, live backup where supported, offline backup, restore and a start from the restored volume. Fabric, Quilt, Forge and NeoForge also install test mods and a Modrinth pack.
+- **With `SMOKE_START_ONLY`**, the test starts the server, stops it, checks the world and starts it again with a download proxy that cannot be reached. Native servers always use this path. Bedrock also tests a linked pair of packs, the server card and a restore to a new volume.
+- **Without it**, modern Java servers go through the status, console, access changes, a live backup where supported, an offline backup, a restore and a start from the restored volume. Fabric, Quilt, Forge and NeoForge first run the upgrade check without a volume, and install test mods and a Modrinth pack.
 
 ## Access reconciliation
 
-- **Access changes** are polled every 5 s. kubelet replaces the file through a symlink swap. A change is applied at the next poll. The latest valid file is applied again until all its console commands succeeded, also when it goes back to content applied before; after each failure the next attempt waits twice as long, from 5 s up to 5 minutes, so a rate-limited player lookup is not hammered.
-  - **Who wins.** The lists are asserted when the access file's `generation` changes (the operator changes it only when the operators or the allowlist change): listed operators and players are made present at their listed level, `white-list` is set as listed, entries the runtime added are removed once unlisted, and entries added in game are kept. Between changes, in-game changes stand, also to listed entries: a `/deop`, `/whitelist remove` or `/whitelist off` survives restarts until the next access change. Generation 0 (the standalone chart) is asserted at every change and every start. Once a generation is asserted in full (every listed operator at its listed level, the allowlist written and reloaded, `whitelist on|off` answered), `.qumine/access.json` records it with the lists; a live change that cannot be exact yet (a level other than `op-permission-level`, a `bypassesPlayerLimit` change, a name not confirmed) is recorded only by the next start, which writes the files by UUID.
-  - **At start**, an asserted generation leaves `ops.json`, `whitelist.json` and `white-list` as the game left them; only allowlist names resolved since are added. A new generation merges the lists into the files.
-  - **Live**, a new generation is compared with the files, not with what the runtime last sent: a listed operator missing from `ops.json` is opped again, one at another level is set again with the steps below, `whitelist.json` is rewritten when a listed player is missing, and `whitelist on|off` runs when `server.properties` differs. The same generation sends nothing, except a reload for names resolved since.
-  - `whitelist.json` is rewritten, then `whitelist reload` and `whitelist on|off` run. A failed reload is retried on its own; the rewritten file counts as written. A listed name whose lookup failed is left out for now and the change is retried; a name no account has waits for the next change or start.
-  - Operators change with `op` and `deop`. `op` grants the `op-permission-level` the server started with (an edit of `server.properties` takes effect at the next start), so a live change never grants more than the listed level: an operator listed below that level is deopped, or not opped, until the next start writes the exact level.
-  - Both commands take a name, and names move between accounts. So a live `op` or `deop` runs only once Mojang's profile API confirms that the name belongs to the listed UUID, and it counts once the server answered it (`Made <name> a server operator` or `Nothing changed`, and `Opped <name>` before 1.13). When the name belongs to another account now, or to none, or is a Bedrock (Floodgate) name starting with `.`, the change waits for the next start, which writes `ops.json` by UUID, and the agent logs it. A failed lookup (a timeout, HTTP 429 or 5xx, no network) says nothing about the name, so the change is retried. An `op` may be applied even when its answer is missed or the agent dies first, so its UUID is recorded in `.qumine/access.json` before the command is sent (no record, no `op`) and counts as the runtime's until an answer settles it: unlisted, it is deopped live and dropped from `ops.json` at the next start. Likewise, after a `deop` whose answer was missed, or a level change whose `op` failed after its `deop`, the account's level is unknown: the next change sends what its listed level needs, also when that is the level recorded before.
-  - `enforce-whitelist` and `bypassesPlayerLimit` changes apply at the next start.
+These are the rules behind [access changes](runtime.md#access-changes).
+
+**Retries.** The agent reads the access file every 5 seconds and applies the latest valid one until all its console commands succeeded, even if it returns to content applied before. After each failure the wait doubles, up to 5 minutes, to go easy on rate-limited player lookups.
+
+**Generations.** Operator changes `generation` only when the operators or the allowlist change. A new generation is asserted: listed entries are present, operators have their listed level, `white-list` is as listed, and entries the agent added are gone once unlisted. Until the next one, changes made in game stand, even to listed entries and across restarts. Generation 0, from the standalone chart, is asserted at every change and every start.
+
+`.qumine/access.json` records a generation once it is asserted in full. A change that cannot be exact on a running server is recorded only by the next start, which writes the files by UUID: a level other than `op-permission-level`, a changed `bypassesPlayerLimit` or a name that is not confirmed.
+
+**At start**, a new generation is merged into the files. For one already asserted, `ops.json`, `whitelist.json` and `white-list` stay as the game left them, except for allowlist names resolved since.
+
+**While running**, a new generation is compared with the files, not with what the agent sent last. The same generation sends nothing but a reload for names resolved since.
+
+- **Allowlist:** `whitelist.json` is rewritten if a listed player is missing, then `whitelist reload` runs, and `whitelist on|off` if `server.properties` differs. A failed reload is retried on its own. A name whose lookup failed is left out and retried. A name no account has waits for the next change or start.
+- **Levels:** `op` grants the `op-permission-level` the server started with. An operator listed below that level is deopped, or not opped, until the next start writes the exact level.
+- **Names:** `op` and `deop` take a name, and names move between accounts. They run only once Mojang confirms the name for the listed UUID, and count once the server answers `Made <name> a server operator`, `Nothing changed` or, before 1.13, `Opped <name>`. If the name belongs to someone else or nobody, or is a Floodgate name that starts with `.`, the change is logged and waits for the next start. A failed lookup (timeout, HTTP 429 or 5xx, no network) is retried.
+- **Missed answers:** an `op` can take effect even if the agent dies first, so the UUID is recorded in `.qumine/access.json` before the command is sent. If it is no longer listed, it is deopped live and dropped at the next start. After a `deop` without an answer, or a level change that stopped halfway, the level counts as unknown and the next change sends what the listed level needs.
+- **At the next start:** `enforce-whitelist` and `bypassesPlayerLimit`.
 
 ## Managed file writes
 
-The addon destination is checked again right before each install, which file-manager uploads and deletes wait for, so a file that appears or changes while addons download is not overwritten either. Each install is recorded at once, so a failed start leaves the runtime's files its own. Before the list is recorded, every file is checked again the same way, so one that changed during the sync fails the start with `AddonConflict` instead of being recorded as verified. A dropped addon's file is checked and removed under the same lock.
+**Addons.** The agent checks each destination again right before it installs, under the volume's write lock, so it never overwrites a file that appeared or changed during the downloads. It records each install at once, so a failed start does not disown its files. All files are checked once more before the full list is recorded, and one that changed fails the start with `AddonConflict`. Dropped addons are checked and removed under the same lock.
 
-**Configs** (`configs`, from the MinecraftServer's `spec.configs`) set keys in plugin and mod configuration files, after the addons, so a file can be set before its plugin first writes it. Each file is set in order under the volume's write lock, which file-manager writes wait for, and written only when that changes it. A missing file is created with its folders; other keys, their order and comments are kept.
-   - The path is checked again, as `runtimev1.ConfigPathAllowed` checks it (under `plugins/` or `config/`, segments that start with a letter, digit, `_` or `-`, the format's extension, not `config/paper-global.yml`). The start fails with `ConfigFailed`, naming the path, for a path not allowed, a symbolic link anywhere on the path, something other than a regular file, a file over 4 MiB, a file the runtime installed (an addon, or a file of the modpack's index), or a file that does not parse.
-   - **Properties:** every entry of a key is replaced in place, with `java.util.Properties` escaping, a missing key is appended, and every other line is kept as it is. The value is written as given.
-   - **YAML:** a key is a dotted path into nested maps, created as needed, replacing whatever is in the way. The top level must be a mapping. The file is written back with two-space indentation, comments kept.
-   - **HOCON:** top-level keys only. The first top-level line that sets the key (`key:` or `key =`, quoted or not) is replaced, together with the lines of a value that continues over several lines; a missing key is appended, inside the root braces when the file has them. A file whose braces, brackets or strings don't close, whose top level is not an object, or with content after its root braces fails.
-   - **Values in YAML and HOCON** are typed strictly, so that YAML 1.1 (SnakeYAML, which Bukkit and Paper use), YAML 1.2 and HOCON read the same value: a number only when it is a plain integer or decimal (`24454`, `-1`, `0.75`; not `+1`, `007`, `1e3`, `0x10` or `.5`), a boolean only when it is `true` or `false` (not `yes`, `on` or `True`), and a string otherwise. YAML writes a string plain only when it starts with a letter and is not a word YAML 1.1 reads as a boolean or null (`y`, `n`, `yes`, `no`, `on`, `off`, `true`, `false`, `null`, in any case), and double-quoted otherwise, so `"no"` and `"007"` stay strings for Bukkit. HOCON writes every string quoted, as JSON. A value the file already holds with the same text and type keeps its style.
+**`configs`** are written after the addons, in order and under the same lock, so a file can be set before its plugin first writes it. A file is written only if its content changes. Missing files and folders are created. Beyond the [user guide](runtime.md#managed-configuration):
+
+- **Paths** follow `runtimev1.ConfigPathAllowed`: under `plugins/` or `config/`, segments that start with a letter, digit, `_` or `-`, and the extension of the format. A path that leads through a symbolic link or to a file of an addon or the modpack's index fails too.
+- **Properties:** every entry of a key is replaced in place with `java.util.Properties` escaping. A missing key is appended.
+- **YAML:** missing maps on the dotted path are created and replace whatever is in the way. The top level must be a mapping. The file is written with two-space indentation.
+- **HOCON:** the line that sets the key (`key:` or `key =`, quoted or not) is replaced with all lines of its value. A missing key is appended, inside the root braces if there are any. An unclosed brace, bracket or string, a top level that is not an object, or content after the root braces fails.
+- **Types** are strict, so that YAML 1.1 (SnakeYAML in Bukkit and Paper), YAML 1.2 and HOCON read the same value. Numbers are plain integers and decimals (`24454`, `-1`, `0.75`, not `+1`, `007`, `1e3`, `0x10` or `.5`). Booleans are `true` and `false`, not `yes`, `on` or `True`. The rest is a string.
+- **Quotes:** YAML strings are double-quoted unless they start with a letter and are not a YAML 1.1 boolean or null (`y`, `n`, `yes`, `no`, `on`, `off`, `true`, `false`, `null`, in any case). HOCON strings are always quoted. A value with the same text and type keeps its style.
 
 ## Game instrumentation
 
-The image supplies [a Java 8-compatible probe](../jvm/probe/) with checksum-pinned ASM on an isolated class loader. It uses a private pipe to the supervisor, with no remote listener, JMX or game plugin. An unrecognized Java method leaves the affected reading absent. Native commands run only on ready processes. The supervisor consumes the matching reply within a short window, leaving ordinary game messages visible.
+The Java images include [a probe](../jvm/probe/) that works from Java 8. It uses checksum-pinned ASM on a class loader of its own and reports through a private pipe, without a remote listener, JMX or a plugin. If it does not recognize a method of the game, that reading is missing. On native servers the agent sends console commands once the server is ready. It takes the matching reply out of the output within a short window, and other messages stay visible.
 
-The JVM observer reads only the identifiers in the concurrent session indexes. SVC 2.6 uses player UUIDs. The experimental 2.7 adapter uses connection IDs and checks protocol 20 compatibility. This integration depends on internal class layouts. A changed layout can disable registration. Check `voice.probe` in the authenticated status API, and retest after SVC releases. `test/voice/check.sh` exercises mixed IDs with a synthetic 2.7 layout using a JDK and the pinned `ASM_JAR`.
+For [shared voice](voice.md), the probe reads only the IDs in Simple Voice Chat's session indexes: player UUIDs for 2.6 and connection IDs for the experimental 2.7 adapter, which also checks for protocol 20. This depends on the plugin's internal classes, so test it again after each of its releases and look at `voice.probe` in the status API. `test/voice/check.sh` tests mixed IDs against an imitated 2.7 layout. It needs a JDK and the pinned `ASM_JAR`.
 
 ## Layout
 

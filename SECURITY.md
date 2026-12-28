@@ -1,15 +1,15 @@
 # Reporting a security concern
 
-Use [GitHub private vulnerability reporting](https://github.com/qumine/server/security/advisories/new). Sign in and select **Report a vulnerability** on the Security tab. Keep reports and sensitive details out of public issues, discussions and pull requests.
+Use [GitHub private vulnerability reporting](https://github.com/qumine/server/security/advisories/new) (sign in, open the Security tab and select **Report a vulnerability**). Keep the details out of public issues, discussions and pull requests.
 
 ## What to include
 
-- The affected QuMine Server version or commit, the environment and what you expected.
-- The observed impact, especially on world integrity, file access, downloads and the agent API.
-- A minimal example using synthetic data. Use a new data directory and synthetic files. Include the server distribution, loader, build and the affected agent operation.
+- The QuMine Server version or commit, your environment and what you expected to happen.
+- The impact you saw, especially on worlds, file access, downloads or the agent API.
+- A minimal example in a new data directory with synthetic files. Name the server distribution, loader and build, and the agent operation involved.
 
-Remove access tokens, private mod URLs, player identities and world data before sharing. If a credential has already been disclosed, revoke it through its issuer and tell the maintainer what was affected without sending the credential.
+Remove access tokens, private mod URLs, player identities and world data first. If a credential has already leaked, revoke it with its issuer and tell us what it gave access to, without sending the credential.
 
 ## Coordinating a fix
 
-Maintainers can use a private advisory to track the affected versions, coordinate a fix and agree on disclosure. Reference the fixed release and any upgrade steps in the changelog once disclosure is appropriate.
+Maintainers can track affected versions, prepare the fix and agree on disclosure in a private advisory. Once it can be disclosed, the changelog names the fixed release and any upgrade steps.

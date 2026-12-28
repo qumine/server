@@ -1,51 +1,58 @@
 # Releasing QuMine Server
 
-See [development and smoke tests](development.md), [Bedrock provider qualification](bedrock-testing.md) and the [public verification guide](releases.md).
+A signed tag of the form `vMAJOR.MINOR.PATCH` starts a rehearsal that publishes nothing. To publish, a maintainer runs the [release workflow](../.github/workflows/release.yml) again on that tag and approves its commit. Pull requests cannot publish, and nothing is deployed to Kubernetes.
 
-The [release workflow](../.github/workflows/release.yml) checks signed stable tags of the form `vMAJOR.MINOR.PATCH`. A tag push checks the release without publishing. Pull requests cannot publish. Publication requires a separate manual run on the tag with its approved commit SHA. It does not deploy to Kubernetes.
+See also [development and smoke tests](development.md), the [Bedrock provider test](bedrock-testing.md) and [how users verify a release](releases.md).
 
 ## Development image
 
-Publishing from [Dev Release](../.github/workflows/dev-release.yml) is opt-in. Set `SERVER_MAIN_IMAGE=true` only after confirming the public repository has write access to its GHCR package. Every push to main whose checks pass, or a manual run there, builds one development image, `ghcr.io/qumine/server:main`, using the Dockerfile default runtime (Java 25). It is for testing, has no matching stable chart and never updates `latest`. Stable releases cover all six runtimes.
+[Dev Release](../.github/workflows/dev-release.yml) can publish `ghcr.io/qumine/server:main` from every push to `main` that passes its checks, or from a manual run. It uses the Dockerfile's default runtime, Java 25. The image is for testing. It has no matching chart and never updates `latest`.
+
+This is off by default. Set the repository variable `SERVER_MAIN_IMAGE=true` once the public repository has write access to its GHCR package.
 
 ## Prepare a version
 
-Check for Temurin digest updates within each supported Java major before tagging, including the build JDK. Confirm the selected image indexes support both Linux amd64 and arm64. Review the pinned Docker frontend and BuildKit images when upgrading release tooling.
+1. Pick an unused version. Set `version` and `appVersion` in [Chart.yaml](../charts/server/Chart.yaml) to it, without the `v`. Keep `appVersion` in quotes.
+2. Update the pinned images. Check for new Temurin digests for every supported Java version, including the build JDK, and confirm that the images support Linux amd64 and arm64. If you update the release tooling, review the pinned Docker frontend and BuildKit images too.
+3. Move the [Unreleased](../CHANGELOG.md#unreleased) entries under a dated version heading and leave an empty Unreleased section at the top.
+4. Run the [contributor checks](../CONTRIBUTING.md#test-your-changes). Look through the chart in `bin/` and confirm that its default image matches the release.
+5. Try the [quickstart](quickstart.md) and the [chart guide](helm.md).
+6. Test a [server ZIP](helm.md#bring-your-own-server-zip) with an archive you can throw away. The game Pod and the upgrade check must mount the input claim read-only, and the check must have no world volume. Use the pack fixtures to test an unchanged restart and a missing managed file.
+7. Test a live backup on a disposable server and verify the archive. Before the rollout, every installation with live backups needs the right [upload origin](api.md#uploads) on its game Pods. For managed servers, confirm that Operator puts the backup's UID and origin into the agent Secret.
+8. Merge into `main` and wait for CI before you create a tag.
 
-Before rollout, confirm that every installation using live backups pins the correct object-store origin on its game Pods. For managed installations confirm the Operator projects the backup-specific pin into the agent Secret. Run a backup on a disposable server and verify the resulting archive. See [backup configuration](api.md#uploads).
+### Game versions
 
-1. Pick an unused version. Set `version` and `appVersion` in [Chart.yaml](../charts/server/Chart.yaml) to the same version without the leading `v`. Keep `appVersion` quoted.
-2. Smoke-test the [quickstart](quickstart.md) and [chart guide](helm.md). Move the relevant [Unreleased](../CHANGELOG.md#unreleased) entries under a dated version heading. Leave a new Unreleased section at the top.
-3. Run the [contributor checks](../CONTRIBUTING.md#test-your-changes). Review the chart in `bin/` and confirm that the default image matches the release.
-4. Check [server ZIP imports](helm.md#bring-your-own-server-zip) using a disposable archive. Verify the chart mounts the input claim read-only in both the game Pod and the pre-upgrade Job. The Job must have no world volume. Check an unchanged restart and a missing managed file with the pack fixtures.
-5. Merge the changes into `main`. Check the commit and passing CI before creating a tag.
+The published games are tested defaults. Servers can select [other Java versions](compatibility.md) without a new image, so keep that behavior and the preview compatible with the matching Operator release. Review the generated `spec.javaRuntimes` against the catalog policy of your deployments. `--upstream=false` builds a restricted catalog.
 
-The published game list is a set of tested defaults. Keep the [Java resolution and preview contract](compatibility.md) compatible with the paired operator. Review the generated `spec.javaRuntimes` under the deployment's catalog policy. Use `--upstream=false` for a restricted catalog. A new upstream selection does not require another published image.
-
-Keep the default chart selection in [release.txt](../catalog/release.txt). Use one line per game and pin upstream builds and loaders. When adding or changing a pin, refresh that entry in [versions.json](../charts/server/versions.json) from the repository root. For example, the following command prepares one Fabric installation in a disposable Docker container. It never starts Minecraft or pushes an image.
+[release.txt](../catalog/release.txt) has one line per game with its pinned build or loader, and [versions.json](../charts/server/versions.json) the matching installation. To add or change one, edit the line and refresh its entry from the repository root. This prepares a Fabric installation in a disposable Docker container, without starting Minecraft or pushing an image.
 
 ```sh
 go run ./cmd/catalog lock fabric:26.4@0.20.1
 make chart
 ```
 
-The lock records the resolved URLs, checksums, Java version, world data version and a digest of the prepared installation. Review the diff and run [cold and warm smoke tests](development.md#tests) for the changed target. For a removal, delete both its target and its manifest entry. Changing how the installer writes files may require regenerating affected pins. Use `xargs go run ./cmd/catalog lock < catalog/release.txt` to rebuild the complete set. Normal publishing consumes the reviewed manifest as-is.
+The entry records the URLs, checksums, Java version, world data version and a digest of the installation. Review the diff and run the [first-start and restart tests](development.md#tests) for that game. To remove a game, delete both its line and its entry.
 
-Native binaries and Purpur builds have explicit SHA-256 pins in [pinned.go](../dist/pinned.go). Check both Pumpkin architectures when updating a pin. Bedrock requires amd64. To check upstream metadata without preparing games, run `xargs go run ./cmd/catalog resolve < catalog/release.txt`.
+If you change how an installer writes files, the affected entries may need new digests. `xargs go run ./cmd/catalog lock < catalog/release.txt` rebuilds all of them. `xargs go run ./cmd/catalog resolve < catalog/release.txt` only checks upstream metadata. A release uses the reviewed file as it is.
 
-For a full image rehearsal use a throwaway registry, a **new** catalog output path and the [catalog builder](development.md#catalog). It pushes images. Use the [image tests](development.md#tests) only with explicit EULA acceptance.
+Native servers and Purpur builds have their SHA-256 in [pinned.go](../dist/pinned.go). Check both Pumpkin architectures when you change one. Bedrock is amd64 only.
 
-The [release notes generator](../hack/release-notes.py) groups squash titles since the previous published stable version in this branch’s history. Tags used only for rehearsals do not cut off the changelog. Use a breaking-change marker such as `fix(config)!:` when migration is needed. Review the generated notes in the rehearsal summary.
+### Rehearse the images
+
+To rehearse the full image build, use the [catalog builder](development.md#catalog) with a throwaway registry and a **new** output file. It pushes images. The [smoke tests](development.md#tests) need your acceptance of the EULA.
+
+The [release notes](../hack/release-notes.py) group the squash titles since the last published stable version. Tags that were only rehearsed don't count. Mark a change that needs a migration as breaking, such as `fix(config)!:`. Review the notes in the rehearsal's summary.
 
 ## Trust release signers
 
-Set the `RELEASE_SIGNERS` repository Actions variable to the approved SSH public keys, one OpenSSH allowed-signers line per signer. Use the form `maintainer namespaces="git" ssh-ed25519 PUBLIC_KEY_BASE64` and verify fingerprints independently. An empty list blocks release tags. Keep private keys out of the repository. Run `bash hack/check-release-test.sh` to exercise the checks locally.
+The repository variable `RELEASE_SIGNERS` lists the SSH public keys that may sign releases, one per line in OpenSSH's allowed-signers format: `maintainer namespaces="git" ssh-ed25519 PUBLIC_KEY_BASE64`. Verify the fingerprints yourself. An empty list blocks release tags. Never put private keys in the repository. `bash hack/check-release-test.sh` tests the check locally.
 
 ## Publish
 
-Publish one release at a time. The shared publishing job serializes updates to both latest aliases. GitHub keeps one pending publisher and can replace it if another tag arrives.
+Publish one release at a time. Publishing jobs run one after another, but GitHub keeps only one waiting and can replace it when another tag arrives.
 
-After release approval, read the version from the reviewed checkout, create a signed tag and push that tag alone.
+You can rehearse the build without a tag by running the workflow on `main` without an approval. Once the release is approved, create the signed tag from the reviewed checkout and push only that tag.
 
 ```sh
 version=$(awk '$1 == "version:" {print $2}' charts/server/Chart.yaml)
@@ -60,45 +67,44 @@ version=$(awk '$1 == "version:" {print $2}' charts/server/Chart.yaml)
 )
 ```
 
-Run the workflow without an approval input on main for a build-only rehearsal. A tag push also builds all six runtimes without uploading them. Wait for the read-only tag checks to pass. Compare the full commit SHA with the reviewed checkout before approving publication. A maintainer with write access can then dispatch the workflow on that tag.
+The tag push builds all six runtimes without uploading them. Wait for it to pass and compare its full commit SHA with your reviewed checkout. Then approve the publication. This takes write access, and the workflow does not ask for a second person.
 
 ```sh
 gh workflow run release.yml -R qumine/server --ref "v$version" \
   -f approved_commit="$(git rev-parse HEAD)"
 ```
 
-The workflow reruns the [pull request checks](ci.md#required-checks) on the tag, verifies the signature and approved commit, checks that the tag is on the history of `main` and compares it with both chart versions. The stable publish job runs only on the public repository. It requests write access to contents and packages and uses GitHub OIDC to create provenance attestations. The dispatch is an explicit approval by a maintainer with write access. It does not enforce a second approver. GitHub Actions needs permission to publish both GHCR packages. Check the repository link and package access if those names already exist.
+The workflow then:
 
-The workflow runs the catalog builder for Linux amd64 and arm64 with BuildKit SBOMs enabled for each platform. Each image tag includes the QuMine version. The six tags use `<runtime>-v<appVersion>` for `java8`, `java11`, `java17`, `java21`, `java25` and `native`. Entries using the same runtime share an image digest. The GitHub release contains `catalog.yaml`, the chart, `images.txt` and `checksums.txt`. The image list pairs each versioned tag with its verified multi-platform registry digest. The operator consumes the digest references in the catalog. The release stays in draft until the workflow pushes the Helm package to GitHub Container Registry, pulls it back and verifies that the downloaded archive matches the original byte for byte.
+1. Repeats the [required checks](ci.md#required-checks), and checks the signature, the approved commit, both chart versions and that the tag is in the history of `main`.
+2. Checks that the six image tags `<runtime>-v<appVersion>` are unused, then builds and pushes them for Linux amd64 and arm64 with an SBOM for each platform.
+3. Creates a draft release with `catalog.yaml`, the chart, `images.txt` and `checksums.txt`, and attests the provenance of the files and images. `images.txt` pairs each image tag with its digest.
+4. Pushes the chart, downloads it again and compares it byte for byte. Only then does it publish the release and update the `latest` tags.
+
+GitHub Actions needs permission to publish both GHCR packages. If the packages already exist, check that they are linked to this repository.
 
 ## Verify delivery
 
-Run the [public verification steps](releases.md#verify-delivery) and test registry access from a clean client.
+Follow the [public verification steps](releases.md#verify-delivery) and test registry access from a computer that is not signed in.
 
-Before the first image push, the workflow checks that all six versioned runtime tags are unused. If an upload stops before draft creation, the workflow cannot resume a partial image build. An existing tag or an inconclusive registry check stops the build. Inspect GHCR before retrying and use a new version if any images were published.
+**If the run stopped before the draft existed**, it cannot continue. An image tag that exists, or a registry check without a clear answer, stops the next build. Look at GHCR first, and use a new version if any image was published.
 
-If publication stops after the draft upload, inspect the draft and registry, then rerun **Release** on the same signed tag with the same approved commit. The workflow verifies the attested checksums, compares the six live indexes with the draft and resumes attestations without rebuilding the images or chart. It retries temporary Helm failures and reuses an existing chart only after checking its manifest and downloading the exact archive.
+**If it stopped after the draft was uploaded**, look at the draft and the registry, then run **Release** again on the same tag with the same approved commit. It verifies the attested checksums, compares the six images with the draft and continues without rebuilding. It reuses a chart that is already in the registry only if it matches exactly.
 
-Stop and investigate incomplete drafts, digest conflicts or a release that is already public. For changed contents, use a new version and leave previous tags and digests intact. The [v0.2.0 verification steps](releases.md) explain that release’s separate chart provenance.
+Stop and investigate an incomplete draft, digests that differ or a release that is already public. Never change a published tag or digest. Use a new version instead.
 
 ## Discord announcements
 
-The **Announce** job in **Release** runs after
-the approved publication succeeds. It checks that GitHub lists the exact
-tag as published and stable, then sends the first three release note bullets and
-a link to all notes. Rehearsals and drafts never announce a release.
+After a release is published, the **Announce** job posts the first three points of its notes and a link to the rest. Rehearsals and drafts are never announced.
 
-With no webhook configured, published releases skip delivery. Set the repository Actions secret `DISCORD_RELEASE_WEBHOOK` to the channel's
-Discord webhook URL without a query string or a `/github` suffix. The optional
-Actions variable `DISCORD_RELEASES_ROLE_ID` is the numeric ID of the opt-in
-role. Only that role can be mentioned, subject to Discord permissions.
+Set the repository secret `DISCORD_RELEASE_WEBHOOK` to the channel's webhook URL, without a query string or a `/github` suffix. Without it, nothing is posted. The optional variable `DISCORD_RELEASES_ROLE_ID` is the numeric ID of the role to mention. No other role can be mentioned.
 
-For one silent test, run **Release** from **Actions**
-on `main` with `test_announcement`, which skips every other job. The card is labeled as a test and never mentions the role. It
-does not create a tag or release. Check the delivery step for confirmation.
-A failed announcement does not invalidate a published release. Check Discord
-before retrying a failed delivery to avoid duplicates.
+To test it, run **Release** from **Actions** on `main` with `test_announcement`. This posts a card marked as a test, mentions nobody and skips all other jobs. Check the delivery step for the result.
+
+A failed announcement does not affect the release. Look at Discord before you retry, so you don't post twice.
 
 ## Repository checks
 
-Keep the [DCO App](https://github.com/apps/dco) active on pull requests. Require all four [checks](ci.md#required-checks) on merge groups, and verify that direct pushes are blocked and failed groups cannot merge. Restrict release tag changes, keep private vulnerability reporting enabled and review package permissions before publication.
+- Keep the [DCO App](https://github.com/apps/dco) active on pull requests.
+- Require all four [checks](ci.md#required-checks) on merge groups. Verify that direct pushes are blocked and failed groups cannot merge.
+- Restrict changes to release tags, keep private vulnerability reporting enabled and review package permissions before you publish.

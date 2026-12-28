@@ -1,7 +1,5 @@
 # QuMine Server changelog
 
-Changes are grouped by release, newest first. Upgrade notes call out steps for existing installations.
-
 ## Unreleased
 
 ## 0.9.0 · 2026-12-27

@@ -1,21 +1,23 @@
 # Contributing to QuMine Server
 
-Run one Minecraft server per container. The agent prepares the selected Java or native runtime, supervises the game, serves the management API and preserves the world. Keep it usable without Kubernetes.
+QuMine Server runs one Minecraft server per container. An agent prepares the game, supervises it, serves the management API and protects the world. It must keep working without Kubernetes.
 
 ## Choose a starting point
 
-For installation and gameplay help, [join the QuMine Discord](https://discord.gg/BaHJGws575) and post in **support** with the **Server** tag. Include your server software, game version and the step where you got stuck. Remove tokens, private URLs and player details first.
+For help with an installation or the game, [join the QuMine Discord](https://discord.gg/BaHJGws575) and post in **support** with the **Server** tag. Name your server software, the game version and the step where you got stuck.
 
-- [Report a bug](https://github.com/qumine/server/issues/new?template=bug.yml) with a minimal, reproducible example.
-- [Suggest a feature](https://github.com/qumine/server/issues/new?template=feature.yml) by describing the task you want to accomplish.
-- [Report a documentation problem](https://github.com/qumine/server/issues/new?template=documentation.yml) with the page, section and confusing step.
+- [Report a bug](https://github.com/qumine/server/issues/new?template=bug.yml) with a small example that reproduces it.
+- [Suggest a feature](https://github.com/qumine/server/issues/new?template=feature.yml) and describe what you want to get done.
+- [Report a documentation problem](https://github.com/qumine/server/issues/new?template=documentation.yml) with the page, the section and the confusing step.
 - [Report a security concern privately](SECURITY.md).
 
-For API, storage format or deployment changes, an issue is a good place to discuss compatibility before coding. Small corrections can go straight into a pull request.
+Remove tokens, private URLs and player details from everything you post.
+
+Small corrections can go straight into a pull request. For changes to the API, a storage format or the deployment, open an issue first to discuss compatibility.
 
 ## Set up a checkout
 
-Use Go 1.27.5 or later, Make, Helm 3.8+ and [golangci-lint v2.16.0](https://github.com/golangci/golangci-lint/releases/tag/v2.16.0). Docker is required for image builds. Run the commands from the repository root.
+You need Go 1.27.5 or later, Make, Helm 3.8+ and [golangci-lint v2.16.0](https://github.com/golangci/golangci-lint/releases/tag/v2.16.0), and Docker to build images. Run all commands from the repository root.
 
 ```sh
 git clone https://github.com/qumine/server.git
@@ -24,37 +26,32 @@ git switch -c my-change
 go mod download
 ```
 
-See [runtime configuration](docs/runtime.md#run), [loader compatibility](docs/content.md#mods-and-modpacks) and [image smoke tests](docs/development.md#tests).
+Use a temporary data directory. Keep real worlds, server configurations and private download URLs out of fixtures. To try your change in a cluster, [build and install from source](docs/quickstart.md#from-source), with `helm upgrade --install` for repeated runs. The [catalog build](docs/development.md#catalog) pushes images, so test it with a disposable local registry.
+
+Good places to start reading are the [runtime configuration](docs/runtime.md#run), [loader compatibility](docs/content.md#mods-and-modpacks) and [development notes](docs/development.md).
 
 ## Test your changes
 
-[Server CI](docs/ci.md) runs the same checks for pull requests and merge groups. `Lint` also checks both Linux architectures against the Go advisory database.
+[CI](docs/ci.md) runs the same checks for pull requests and merge groups.
 
 ### Which tests should stay?
 
-Show how you verified the change. A reproduction command, a before-and-after observation or a temporary test can be enough for a narrow fix. Keep a permanent case when it catches a realistic failure the existing checks miss and the impact would justify fixing it promptly.
+Show how you verified the change. For a narrow fix, a command that reproduces the problem, a before-and-after observation or a temporary test can be enough. Add a permanent test if it catches a realistic failure that the existing checks miss and that you would want to fix right away.
 
-Keep regressions for startup, save and shutdown order, existing worlds, access decisions, loader compatibility, archive limits and the agent API. Use small fixtures for parsing. Launch a fake server only for behavior that depends on a running process.
+Keep regression tests for startup, the order of saving and shutdown, existing worlds, access decisions, loader compatibility, archive limits and the agent API. Use small fixtures for parsing. Start a fake server only for behavior that depends on a running process.
 
-Extend an existing case at the simplest layer that exposes the failure. Before removing a test, identify where each important outcome is still checked. Use a completion signal or a controlled clock for asynchronous work.
+Extend an existing test at the simplest layer that shows the failure. Before you remove a test, find out where each important outcome is still checked. For asynchronous work, wait for a signal or control the clock.
 
 ### Running checks
 
-To check one behavior quickly, run a focused test.
+Run a focused test while you work. For changes to game configuration or startup, start with these packages.
 
 ```sh
 go test -race ./agent -run TestStatusAcrossServerExit
-```
-
-For a change to game configuration or startup, start with these packages.
-
-```sh
 go test ./agent ./config ./setup ./addons ./modpack/...
 ```
 
-Use temporary directories and fake server processes for normal tests. Run `make fuzz FUZZTIME=30s` for parser changes. The [smoke suite](docs/development.md#tests) is separate and requires suitable local images.
-
-Format changed Go files with `gofmt` and run the checks relevant to your change. CI runs the full suite. To reproduce all the local checks, use the commands below.
+Format changed Go files with `gofmt`. These commands run all local checks.
 
 ```sh
 go mod verify
@@ -62,44 +59,41 @@ make lint verify vet server-build chart
 make test
 ```
 
-`make test` uses the Go race detector and fixtures. `make chart` renders for Kubernetes 1.35, 1.36 and 1.37 and checks that Helm rejects 1.34. `make chart` checks the EULA gate and all [release image tags](catalog/release.txt), then parses the rendered runtime configuration with the agent's own reader. A real server image and external downloads are only needed for image or smoke tests.
+- `make test` uses fixtures, fake server processes and the race detector.
+- `make chart` renders the chart for Kubernetes 1.35, 1.36 and 1.37 and checks that Helm rejects 1.34. It checks the EULA gate and every [release image tag](catalog/release.txt), and reads the rendered configuration with the agent's own parser.
+- `make fuzz FUZZTIME=30s` is for parser changes.
+- The [smoke tests](docs/development.md#tests) are separate. They need local images and start real servers.
 
-## Local images
-
-Use a temporary data directory. Keep customer worlds, real server configs and private download URLs out of fixtures. The catalog build pushes images. Use a disposable local registry for publishing tests.
-
-[Build and install from source](docs/quickstart.md#from-source) covers the image, the local cluster and the chart. Use `helm upgrade --install` for repeated runs. To change an upstream build or loader, [refresh its pin](docs/maintenance.md#prepare-a-version).
+In CI, `Lint` also checks both Linux architectures against the Go advisory database. To change an upstream build or loader, [refresh its pin](docs/maintenance.md#prepare-a-version).
 
 ## Commits and pull request titles
 
-Use [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/) for **every commit in a pull request** and for the **PR title**. Start with a lowercase type, an optional scope in parentheses and a short description of the change. For example, a PR titled `fix(server): preserve world data during shutdown` might contain the following two commits.
+Use [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/) for **every commit in a pull request** and for the **PR title**: a lowercase type, an optional scope in parentheses and a short description. A PR titled `fix(server): preserve world data during shutdown` might contain these commits.
 
 - `fix(helm): wait for the final save`
 - `docs(helm): explain the shutdown grace period`
 
-Use `!` before the colon for a breaking change, such as `feat(api)!: remove the deprecated status field`. Explain the impact and migration in the PR.
+Mark a breaking change with `!` before the colon, such as `feat(api)!: remove the deprecated status field`, and explain the impact and migration in the PR.
 
-Prefer small commits that each build, pass their relevant tests and can be reverted independently. Keep a fix with its regression test and include generated files with their source change. Split unrelated work into separate PRs.
+Prefer small commits that build, pass their tests and can be reverted on their own. Keep a fix with its regression test and generated files with their source. Put unrelated work into separate PRs.
 
-Server uses squash merges only. The PR title becomes the default commit subject on `main`, so describe the overall result. Check the title again before merging, including on automated PRs.
+We only squash-merge. The PR title becomes the commit subject on `main`, so it should describe the overall result. Check it again before you merge, also on automated PRs.
 
 ### DCO sign-off
 
-Read the [Developer Certificate of Origin](https://developercertificate.org/) (DCO). By signing off, you certify that you have the right to submit the contribution under the project's license. Sign off each commit you author, even when the PR will be squash-merged.
+Sign off each commit you author, even though the PR is squash-merged. With it you certify, under the [Developer Certificate of Origin](https://developercertificate.org/) (DCO), that you have the right to submit the work under the project's license.
 
 ```sh
 git commit -s -m "docs(helm): explain the shutdown grace period"
 git log -1 --format=%B
 ```
 
-Check that the `Signed-off-by` trailer matches your commit author name and email. Both appear in the public history. Lowercase `-s` adds the trailer using your Git committer identity. Uppercase `-S` creates a cryptographic signature. Use `git commit -sS` for both.
+The `Signed-off-by` line must match your commit's author name and email. Both are public. Lowercase `-s` adds that line from your Git identity. Uppercase `-S` creates a cryptographic signature instead, and `git commit -sS` does both.
 
-If you forgot the trailer on your own latest commit, use `git commit --amend --no-edit --signoff` before pushing. If the commit is already public, coordinate with collaborators before rewriting a shared branch. Never sign off for someone else.
+If you forgot it on your latest commit, run `git commit --amend --no-edit --signoff` before you push. If the commit is already public, talk to your collaborators before you rewrite a shared branch. Never sign off for someone else.
 
 ## Open a pull request
 
-Keep one behavior change per pull request. Link any related issue, explain the user-visible result and include your verification steps. Identify the Minecraft version, distribution, loader and platform. Say which tests used fixtures or real images. For config changes, describe the next restart of an existing world.
+Keep it to one change in behavior. Link the related issue, explain what users will notice and how you verified it. Name the Minecraft version, distribution, loader and platform, and say which tests used fixtures and which a real image. For configuration changes, describe what happens to an existing world at the next restart.
 
-Update [the reference](docs/reference.md) and [chart guide](docs/helm.md) when applicable. Add a short entry under [Unreleased](CHANGELOG.md#unreleased) for user-facing changes. Keep examples free of private data.
-
-[Release steps](docs/maintenance.md) are for maintainers.
+Update the [reference](docs/reference.md) and the [chart guide](docs/helm.md) if they are affected. Add a short entry under [Unreleased](CHANGELOG.md#unreleased) for changes users will notice.
