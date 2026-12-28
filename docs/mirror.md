@@ -9,7 +9,7 @@ You build this optional chart from source. You need Docker, a private registry y
 Run this in the Server repository, at the same revision as your servers' release. Check your current cluster first. For repeatable deployments, install the image by its pushed digest.
 
 ```sh
-IMAGE=registry.example.org/qumine/mirror:v0.9.0  # Replace with your registry and tag
+IMAGE=registry.example.org/qumine/mirror:v0.9.1  # Replace with your registry and tag
 docker build --target mirror -t "$IMAGE" .
 docker push "$IMAGE"
 helm upgrade --install game ./charts/mirror -n qumine-cache --create-namespace \

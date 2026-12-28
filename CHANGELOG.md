@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.9.1 · 2026-12-28
+
 Existing worlds need no migration, and game pins are unchanged. **Upgrade if you import worlds from other QuMine servers, or start servers from backups of others.** Works with every Operator that supports your current Server release.
 
 **Don't go back to v0.9.0** while anyone can import worlds or start servers from backups of others: it takes another server's lists for its own again. With Operator, a restore into an existing server uses the image that server last ran, so an existing server restores with v0.9.1 only after its first start with it. The first start with v0.9.1 checks such a volume too.
