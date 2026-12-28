@@ -39,7 +39,7 @@ type movedServer struct {
 	software runtimev1.SoftwareType
 	dir      string
 	token    string
-	host     string   // unless it follows the token
+	host     string   // unless it differs with the token
 	players  accounts // by name
 }
 
@@ -99,6 +99,9 @@ func (s movedServer) restored(token string, older bool) movedServer {
 	if err != nil {
 		s.t.Fatal(err)
 	}
+	if _, err := os.Stat(filepath.Join(to.dir, datadir.Host)); err == nil {
+		s.t.Error("the restored volume names a host")
+	}
 	if older {
 		to.olderRuntime()
 	}
@@ -112,7 +115,7 @@ func (s movedServer) olderRuntime() {
 	if s.software == runtimev1.SoftwareBedrock {
 		name = ".qumine/bedrock-access.json"
 	}
-	s.editState(name, func(st map[string]any) { delete(st, "server"); delete(st, "host") })
+	s.editState(name, func(st map[string]any) { delete(st, "server") })
 }
 
 func (s movedServer) editState(name string, edit func(map[string]any)) {
@@ -364,7 +367,16 @@ func TestAccessOfTheSameServer(t *testing.T) {
 		s.token, s.players = "b", accounts{"jeb_": uuidNotch} // the name changed hands
 		check(t, s, named, "listed, operators: , players: jeb_", "")
 		account(t, s, uuidJeb)
-		s.token, s.host = "c", "other-0" // another server looks the name up itself
+	})
+	t.Run("another server looks names up itself", func(t *testing.T) {
+		s := server(t, named)
+		// Of the same name, in another namespace.
+		b := s.restored("b", false)
+		b.players = accounts{"jeb_": uuidNotch}
+		check(t, b, named, "listed, operators: , players: jeb_", "")
+		account(t, b, uuidNotch)
+		// From a snapshot, which has every file.
+		s.token, s.host, s.players = "c", "other-0", b.players
 		check(t, s, named, "listed, operators: , players: jeb_", "")
 		account(t, s, uuidNotch)
 	})
@@ -427,6 +439,8 @@ func TestBedrockAccessOfAMovedWorld(t *testing.T) {
 			}
 		}
 	})
+	another := s.restored("c", false) // of the same name
 	s.token = "b"
 	check(t, s, lists("3", "Bob", ""), "listed, operators: /3, players: Bobby/5 Op3/3")
+	check(t, another, lists("3", "Bob", ""), "listed, operators: /3, players: Bob Op3/3")
 }

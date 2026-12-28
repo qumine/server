@@ -1,9 +1,7 @@
 package access
 
 import (
-	"errors"
-	"io/fs"
-	"path/filepath"
+	"cmp"
 	"slices"
 
 	runtimev1 "github.com/qumine/server/api/runtime/v1"
@@ -13,37 +11,29 @@ import (
 	"github.com/qumine/server/pumpkintoml"
 )
 
-// Identity tells this server from others in state that travels with the
-// world. Empty fields are unknown.
+// Identity tells this server from others. Empty fields are unknown.
 type Identity struct {
 	// Server is unique to the server, but changes with its agent token.
 	Server string
-	// Host stays when the token changes, but another server can have the same.
+	// Host is the host name. It stays when the token changes, but another
+	// server can have the same.
 	Host string
 }
 
-// owner is the Identity that recorded a state, empty before v0.9.1.
-type owner struct {
-	Server string `json:"server,omitempty"`
-	Host   string `json:"host,omitempty"`
+// ownVolume reports whether this server ran on the volume before. Backups
+// leave the file out, so a restored volume isn't its own. A volume from a
+// snapshot has the file of the server the snapshot is of.
+func (id Identity) ownVolume(d *datadir.Dir) bool {
+	host, err := datadir.ReadRegular(d.Root(), datadir.Host, 4<<10)
+	return err == nil && id.Host != "" && string(host) == id.Host
 }
 
-func (o owner) is(id Identity) bool { return id.Server != "" && o.Server == id.Server }
-
-func (o owner) other(id Identity) bool {
-	return id.Server != "" && o.Server != "" && o.Server != id.Server
-}
-
-// movedHost reports whether o is another server, rather than this one before
-// its agent token changed.
-func (o owner) movedHost(id Identity) bool {
-	return o.other(id) && (id.Host == "" || o.Host != id.Host)
-}
-
-func (o *owner) set(id Identity) {
-	if id.Server != "" {
-		*o = owner(id)
+// claimVolume runs once the state is this server's: it vouches for it.
+func (id Identity) claimVolume(d *datadir.Dir) error {
+	if id.ownVolume(d) {
+		return nil
 	}
+	return d.WriteFile(datadir.Host, []byte(id.Host), 0o644)
 }
 
 // Claim makes the recorded state this server's own, at every start, before
@@ -53,44 +43,50 @@ func (o *owner) set(id Identity) {
 // The recorded generation stands only if it can be this server's and the
 // state describes a. Otherwise Prepare asserts a, and removes what the
 // access file of the state's server added. Where it stands, so do changes
-// made in game, except that a world that was restored, or whose state names
-// no server, can't turn off an allowlist that a turns on.
+// made in game, except that an allowlist that a turns on can only be off on
+// this server's own volume. Elsewhere, that can be older than a.
 func (m *Manager) Claim(a *runtimev1.Access, id Identity) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if err := m.load(); err != nil {
 		return err
 	}
-	restored := datadir.Exists(filepath.Join(m.Dir.Path, datadir.Restored))
 	return m.Dir.Update(func() error {
-		if m.st.movedHost(id) {
+		own, foreign := owned(m.st.Server, id)
+		volume := id.ownVolume(m.Dir)
+		if foreign && !volume {
 			// Accounts may have been renamed since that server found them.
+			// On this server's own volume, only its token changed.
 			m.st.Resolved = map[string]string{}
 		}
-		if m.st.other(id) || !m.unchanged(a) || !m.describes(a) {
+		if foreign || !m.unchanged(a) || !m.describes(a, own) {
 			m.st.AppliedGeneration = 0
-		} else if allowlistEnabled(a) && (restored || !m.st.is(id)) {
+		} else if allowlistEnabled(a) && (!own || !volume) {
 			if err := m.turnOnAllowlist(); err != nil {
 				return err
 			}
 		}
-		m.st.set(id)
+		m.st.Server = cmp.Or(id.Server, m.st.Server)
 		if err := m.Dir.SaveState(stateFile, m.st); err != nil {
 			return err
 		}
-		// Last: a killed start checks the switch again.
-		if err := m.Dir.Root().Remove(datadir.Restored); !errors.Is(err, fs.ErrNotExist) {
-			return err
-		}
-		return nil
+		return id.claimVolume(m.Dir)
 	})
 }
 
-// describes reports whether a's lists are the ones last asserted.
-func (m *Manager) describes(a *runtimev1.Access) bool {
+// owned compares the server a state names with this one. Without both,
+// neither is certain.
+func owned(server string, id Identity) (own, foreign bool) {
+	known := server != "" && id.Server != ""
+	return known && server == id.Server, known && server != id.Server
+}
+
+// describes reports whether a's lists are the ones last asserted. own is
+// whether this server certainly recorded them.
+func (m *Manager) describes(a *runtimev1.Access, own bool) bool {
 	last, ops := m.st.Asserted, m.desiredOps(a)
-	if m.Names {
-		// One whose name isn't theirs any more was left out.
+	if m.Names && own {
+		// It left out one whose name isn't theirs any more.
 		ops = slices.DeleteFunc(ops, func(o operator) bool { return !slices.Contains(last.Operators, o) })
 	}
 	if last.AllowlistEnabled != allowlistEnabled(a) || !slices.Equal(last.Operators, ops) {
@@ -153,7 +149,8 @@ func (m *BedrockManager) Claim(a *runtimev1.Access, id Identity) error {
 	if err := m.load(); err != nil {
 		return err
 	}
-	if m.st.movedHost(id) {
+	_, foreign := owned(m.st.Server, id)
+	if foreign && !id.ownVolume(m.Dir) {
 		// Removed before a is asserted, or a name in a would get the XUID
 		// that the other server found for it.
 		if len(m.st.Operators)+len(m.st.Allowlist) > 0 {
@@ -163,11 +160,16 @@ func (m *BedrockManager) Claim(a *runtimev1.Access, id Identity) error {
 		}
 		m.st = bedrockState{Managed: m.st.Managed}
 	}
-	if m.st.other(id) || a.Generation != m.st.AppliedGeneration || !m.describes(a.Bedrock) {
+	if foreign || a.Generation != m.st.AppliedGeneration || !m.describes(a.Bedrock) {
 		m.st.AppliedGeneration = 0
 	}
-	m.st.set(id)
-	return m.Dir.Update(func() error { return m.Dir.SaveState(bedrockStateFile, m.st) })
+	m.st.Server = cmp.Or(id.Server, m.st.Server)
+	return m.Dir.Update(func() error {
+		if err := m.Dir.SaveState(bedrockStateFile, m.st); err != nil {
+			return err
+		}
+		return id.claimVolume(m.Dir)
+	})
 }
 
 func (m *BedrockManager) describes(b *runtimev1.BedrockAccess) bool {

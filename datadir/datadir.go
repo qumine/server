@@ -38,10 +38,10 @@ const Tmp = StateDir + "/tmp"
 // relative to the data directory. Extraction never touches it or Tmp.
 const Restoring = StateDir + "/restoring"
 
-// Restored marks a volume filled from an archive until the next start,
-// relative to the data directory. The archive itself can't tell: this
-// server's own state in it may be older than a change made in game.
-const Restored = StateDir + "/restored"
+// Host names the host that last ran a server on the volume, relative to the
+// data directory. Every release leaves *.lock out of backups, and a restore
+// leaves it out too, so a restored volume has none until its first start.
+const Host = StateDir + "/host.lock"
 
 var uploadTemp = regexp.MustCompile(`(?s)^\..*\.upload-[0-9a-f]{12}$`)
 

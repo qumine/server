@@ -61,21 +61,10 @@ These are the rules behind [access changes](runtime.md#access-changes).
 
 **Servers.** Generations of two servers can be equal, and `.qumine/access.json` travels with the world. It therefore names the server, by an ID derived from the agent token. At each start, before any file is written, the agent keeps the recorded generation only if it can be this server's and the recorded lists are those of the access file. Otherwise the lists are asserted, and entries the agent added elsewhere are removed as unlisted. Server v0.9.0 and earlier recorded no server, so only the lists are compared.
 
-**The allowlist's switch** also depends on where the volume comes from. Off in game stands on the server's own volume. After a restore from an archive (`.qumine/restored`), or with a record that names no server, an enabled allowlist is turned on again: a backup can be older than the last change in game. A volume restored from a storage snapshot has no such mark.
+**Volumes.** `.qumine/host.lock` names the host that last ran a server on the volume. Backups and restores leave it out, so a restored volume isn't the server's own until its next start. One from a storage snapshot of another server names that server.
 
-**A new agent token**, for example after a new key for Operator's tokens, looks like another server, so the lists are asserted once. If the host name is the same, the accounts found for names stay, and a later owner of a name inherits nothing.
-
-`.qumine/access.json` records a generation once it is asserted in full. A change that cannot be exact on a running server is recorded only by the next start, which writes the files by UUID: a level other than `op-permission-level`, a changed `bypassesPlayerLimit` or a name that is not confirmed.
-
-**At start**, a new generation is merged into the files. For one already asserted, `ops.json`, `whitelist.json` and `white-list` stay as the game left them, except for allowlist names resolved since.
-
-**While running**, a new generation is compared with the files, not with what the agent sent last. The same generation sends nothing but a reload for names resolved since.
-
-- **Allowlist:** `whitelist.json` is rewritten if a listed player is missing, then `whitelist reload` runs, and `whitelist on|off` if `server.properties` differs. A failed reload is retried on its own. A name whose lookup failed is left out and retried. A name no account has waits for the next change or start.
-- **Levels:** `op` grants the `op-permission-level` the server started with. An operator listed below that level is deopped, or not opped, until the next start writes the exact level.
-- **Names:** `op` and `deop` take a name, and names move between accounts. They run only once Mojang confirms the name for the listed UUID, and count once the server confirms the new role or answers that nothing changed. If the name belongs to someone else or nobody, or is a Floodgate name that starts with `.`, the change is logged and waits for the next start. A failed lookup (timeout, HTTP 429 or 5xx, no network) is retried.
-- **Missed answers:** an `op` can take effect even if the agent dies first, so the UUID is recorded in `.qumine/access.json` before the command is sent. If it is no longer listed, it is deopped live and dropped at the next start. After a `deop` without an answer, or a level change that stopped halfway, the level counts as unknown and the next change sends what the listed level needs.
-- **At the next start:** `enforce-whitelist` and `bypassesPlayerLimit`.
+- **The allowlist's switch:** off in game stands only on the server's own volume, with its own record. Elsewhere an enabled allowlist is turned on again, because a backup can be older than the last change in game. A snapshot of the same server can't be told apart, so it brings the switch back.
+- **A new agent token**, for example after a new key for Operator's tokens, looks like another server, so the lists are asserted once. On the server's own volume, the accounts found for names stay, and a later owner of a name inherits nothing. Elsewhere, names are looked up again.
 
 ## Managed file writes
 

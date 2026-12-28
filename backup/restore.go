@@ -169,6 +169,9 @@ func extract(ctx context.Context, f *os.File, dataDir string, req agentv1.Restor
 	if err := datadir.SyncDir(dataDir); err != nil {
 		return agentv1.WorldInfo{}, err
 	}
+	if err := os.RemoveAll(filepath.Join(dataDir, datadir.Host)); err != nil {
+		return agentv1.WorldInfo{}, err
+	}
 	ex, err := archive.Extract(ctx, f, dataDir, archive.Options{MaxBytes: req.MaxBytes})
 	if err != nil {
 		return agentv1.WorldInfo{}, fmt.Errorf("extracting archive: %w", err)
@@ -195,9 +198,6 @@ func extract(ctx context.Context, f *os.File, dataDir string, req agentv1.Restor
 		if err := resetTerrain(dataDir, req.ResetDimension); err != nil {
 			return agentv1.WorldInfo{}, err
 		}
-	}
-	if err := datadir.WriteFileAtomic(filepath.Join(dataDir, datadir.Restored), nil, 0o644); err != nil {
-		return agentv1.WorldInfo{}, err
 	}
 	// After a crash, the sentinel must still be there unless the world is
 	// complete on disk, and gone once a success was reported.

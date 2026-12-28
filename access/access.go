@@ -29,7 +29,8 @@ const (
 )
 
 type state struct {
-	owner
+	// Server is the Identity.Server that recorded the state, "" before v0.9.1.
+	Server    string     `json:"server,omitempty"`
 	Operators []operator `json:"operators,omitempty"`
 	// RemovedOperators were deopped live but may still be in ops.json, as
 	// when the server knows the name as another account's. The next start

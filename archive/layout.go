@@ -52,7 +52,7 @@ func (m mapping) apply(name string) (string, bool) {
 		name = path.Join(m.to, strings.TrimPrefix(name, m.from+"/"))
 	}
 	top, _, _ = strings.Cut(name, "/")
-	if name == "" || top == "lost+found" || name == datadir.Tmp || strings.HasPrefix(name, datadir.Tmp+"/") ||
+	if name == "" || top == "lost+found" || name == datadir.Host || name == datadir.Tmp || strings.HasPrefix(name, datadir.Tmp+"/") ||
 		name == datadir.Restoring || strings.HasPrefix(name, datadir.Restoring+"/") {
 		return "", false
 	}

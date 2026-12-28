@@ -277,10 +277,14 @@ func TestExtractLeavesTheRestoreAlone(t *testing.T) {
 		{name: "server.properties", body: "x"},
 		{name: ".qumine/addons.json", body: "{}"},
 		{name: ".qumine/restoring", body: "from the archive"},
+		{name: ".qumine/host.lock", body: "survival-0"},
 		{name: ".qumine/tmp/download", body: "from the archive"},
 	})
 	if _, err := Extract(t.Context(), writeTemp(t, data), dst, Options{MaxBytes: 1 << 30}); err != nil {
 		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dst, ".qumine/host.lock")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("an archive says whose volume this is: %v", err)
 	}
 	for p, want := range map[string]string{".qumine/restoring": "", ".qumine/tmp/download": "archive", ".qumine/addons.json": "{}"} {
 		if b, err := os.ReadFile(filepath.Join(dst, p)); err != nil || string(b) != want {

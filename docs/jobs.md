@@ -37,7 +37,7 @@ Stop the server before a `backup` job. Any backup refuses a volume with an unfin
 - **Size:** up to 1,048,576 entries and 64 MiB of names and link targets, for backups, restores and bootstrap archives. The directory of a ZIP can have another 64 MiB. Skipped tar entries still count toward `maxBytes`.
 - **Mod JARs** with more than 150,000 entries or a directory over 32 MiB are ignored when the agent detects the loader. As an addon, such a JAR fails the check.
 - **Rejected entries:** absolute paths, drive letters, `..`, NUL, entries written through a symbolic link, symbolic links that lead out of the data directory (also through other links), hard links to anything but a regular file of the archive, devices and FIFOs.
-- **Skipped entries:** `__MACOSX/`, a top-level `lost+found/`, `.qumine/tmp/` and `.qumine/restoring`. The rest of `.qumine/` is restored, because it records what the agent installed and which access it granted. On [another server](runtime.md#access-changes), that server's own operators and allowlist apply.
+- **Skipped entries:** `__MACOSX/`, a top-level `lost+found/`, `.qumine/tmp/`, `.qumine/restoring` and `.qumine/host.lock`. The rest of `.qumine/` is restored, because it records what the agent installed and which access it granted. On [another server](runtime.md#access-changes), that server's own operators and allowlist apply.
 
 ### World layout
 

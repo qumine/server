@@ -21,23 +21,20 @@ import (
 // maxAccessBackoff bounds the wait before retrying a failed access change.
 const maxAccessBackoff = 5 * time.Minute
 
-// identity derives from the agent token, which Operator binds to the
-// MinecraftServer's UID, and from the host name, which is the Pod's. The world
-// can be shared, so it must reveal neither.
+// identity derives the server's ID from the agent token, which Operator binds
+// to the MinecraftServer's UID. The world can be shared, so the ID must not
+// reveal the token.
 func identity(tokenFile, host string) access.Identity {
-	id := func(key []byte) string {
-		if len(key) == 0 {
-			return ""
-		}
-		mac := hmac.New(sha256.New, key)
-		mac.Write([]byte("qumine server ID"))
-		return hex.EncodeToString(mac.Sum(nil)[:16])
-	}
+	id := access.Identity{Host: host}
 	token, err := os.ReadFile(tokenFile)
-	if err != nil {
-		token = nil
+	token = bytes.TrimSpace(token)
+	if err != nil || len(token) == 0 {
+		return id
 	}
-	return access.Identity{Server: id(bytes.TrimSpace(token)), Host: id([]byte(host))}
+	mac := hmac.New(sha256.New, token)
+	mac.Write([]byte("qumine server ID"))
+	id.Server = hex.EncodeToString(mac.Sum(nil)[:16])
+	return id
 }
 
 // watchAccess polls the access file, since kubelet replaces it through a
