@@ -74,7 +74,8 @@ func (o *Options) defaults() {
 	}
 	o.Downloader.UserAgent = o.UserAgent
 	if o.hostname == "" {
-		o.hostname, _ = os.Hostname() // without one, a new token counts as another server
+		name, _ := os.Hostname()
+		o.hostname = cmp.Or(name, "unknown")
 	}
 	if o.Resolver == nil {
 		o.Resolver = &access.MojangResolver{UserAgent: o.UserAgent}

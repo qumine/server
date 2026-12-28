@@ -61,10 +61,13 @@ These are the rules behind [access changes](runtime.md#access-changes).
 
 **Servers.** Generations of two servers can be equal, and `.qumine/access.json` travels with the world. It therefore names the server, by an ID derived from the agent token. At each start, before any file is written, the agent keeps the recorded generation only if it can be this server's and the recorded lists are those of the access file. Otherwise the lists are asserted, and entries the agent added elsewhere are removed as unlisted. Server v0.9.0 and earlier recorded no server, so only the lists are compared.
 
-**Volumes.** `.qumine/host.lock` names the host that last ran a server on the volume. Backups and restores leave it out, so a restored volume isn't the server's own until its next start. One from a storage snapshot of another server names that server.
+**Volumes.** `.qumine/host.lock` names the host that last ran a server on the volume. Backups leave it out, and a restore leaves it empty, so a restored volume isn't the server's own until its next start. One from a storage snapshot of another server names that server's host.
+
+Before Server v0.9.1 there was no such file. The first start of v0.9.1 looks for `cache/qumine-runtime` or `cache/qumine-inputs` before it installs anything. Every start leaves one of them on the volume and no backup has them, so without them an older restore Job filled the volume. A snapshot taken before v0.9.1 can't be told from the volume itself. An older restore Job also doesn't filter a `host.lock` that someone added to an archive by hand.
 
 - **The allowlist's switch:** off in game stands only on the server's own volume, with its own record. Elsewhere an enabled allowlist is turned on again, because a backup can be older than the last change in game. A snapshot of the same server can't be told apart, so it brings the switch back.
 - **A new agent token**, for example after a new key for Operator's tokens, looks like another server, so the lists are asserted once. On the server's own volume, the accounts found for names stay, and a later owner of a name inherits nothing. Elsewhere, names are looked up again.
+- **A record without a server**, from an older release, doesn't show who found its accounts. On a restored volume, names are looked up again, also after a restore of the server's own older backup.
 
 ## Managed file writes
 

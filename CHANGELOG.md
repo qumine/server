@@ -4,7 +4,10 @@
 
 Existing worlds need no migration, and game pins are unchanged. **Upgrade if you import worlds from other QuMine servers, or start servers from backups of others.** Works with every Operator that supports your current Server release.
 
+**Don't go back to v0.9.0** while anyone can import worlds or start servers from backups of others: it takes another server's lists for its own again. With Operator, a restore into an existing server uses the image that server last ran, so an existing server restores with v0.9.1 only after its first start with it. The first start with v0.9.1 checks such a volume too.
+
 - A server keeps its own operators and allowlist when its world comes from another QuMine server. The agent could take that server's applied lists for its own, and then didn't apply yours. Servers this happened to get the configured lists at their first start with this release. **Check the settings of servers with an imported world**: a platform that copies in-game changes into them may have changed them meanwhile.
+- Players listed by name alone are looked up again when a world comes from another server, or from any backup made before this release. The accounts another server had found for these names could get in after a name changed hands. Existing servers keep the accounts they found.
 - A backup no longer turns off an allowlist that your settings turn on, even if it was off in game when the backup was made. Other in-game changes still come back with a server's own backup.
 - An allowlist that was turned off in game against your settings is turned on once, at the first start with this release. Turn it off in your settings if you want it off.
 - On Bedrock, an older backup with a player's name alone no longer keeps the Xbox ID from your settings from being applied.

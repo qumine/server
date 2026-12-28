@@ -38,6 +38,12 @@ func (c *Client) report(p Progress) {
 const runtimeCache = "cache/qumine-runtime"
 const maxPackage = 512 << 20
 
+// Installed reports whether some release was installed on the volume. Every
+// start leaves its files there, and no backup has them.
+func Installed(d *datadir.Dir) bool {
+	return datadir.Exists(filepath.Join(d.Path, runtimeCache)) || datadir.Exists(filepath.Join(d.Path, inputsDir))
+}
+
 // Copy before verifying. A server or file manager can change the volume;
 // never execute or unpack bytes directly from it.
 func copyVerified(ctx context.Context, d *datadir.Dir, cached, file, digest string, h hash.Hash, limit int64) (string, error) {

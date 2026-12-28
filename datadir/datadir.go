@@ -39,8 +39,9 @@ const Tmp = StateDir + "/tmp"
 const Restoring = StateDir + "/restoring"
 
 // Host names the host that last ran a server on the volume, relative to the
-// data directory. Every release leaves *.lock out of backups, and a restore
-// leaves it out too, so a restored volume has none until its first start.
+// data directory. It is empty on a volume filled by a restore, and missing
+// before v0.9.1 first starts on one. Every release leaves *.lock out of
+// backups.
 const Host = StateDir + "/host.lock"
 
 var uploadTemp = regexp.MustCompile(`(?s)^\..*\.upload-[0-9a-f]{12}$`)

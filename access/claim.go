@@ -20,12 +20,12 @@ type Identity struct {
 	Host string
 }
 
-// ownVolume reports whether this server ran on the volume before. Backups
-// leave the file out, so a restored volume isn't its own. A volume from a
-// snapshot has the file of the server the snapshot is of.
+// ownVolume reports whether this server ran on the volume before (see
+// datadir.Host). A snapshot of another server names that one's host. Without
+// a token, servers can't be told apart, and a new container has a new host.
 func (id Identity) ownVolume(d *datadir.Dir) bool {
 	host, err := datadir.ReadRegular(d.Root(), datadir.Host, 4<<10)
-	return err == nil && id.Host != "" && string(host) == id.Host
+	return err == nil && len(host) > 0 && (id.Server == "" || string(host) == id.Host)
 }
 
 // claimVolume runs once the state is this server's: it vouches for it.
@@ -54,9 +54,10 @@ func (m *Manager) Claim(a *runtimev1.Access, id Identity) error {
 	return m.Dir.Update(func() error {
 		own, foreign := owned(m.st.Server, id)
 		volume := id.ownVolume(m.Dir)
-		if foreign && !volume {
-			// Accounts may have been renamed since that server found them.
-			// On this server's own volume, only its token changed.
+		if !own && !volume {
+			// Another server may have found these accounts, and they may
+			// have been renamed since. On this server's own volume, only
+			// its token changed, or an older runtime ran before.
 			m.st.Resolved = map[string]string{}
 		}
 		if foreign || !m.unchanged(a) || !m.describes(a, own) {
@@ -149,10 +150,10 @@ func (m *BedrockManager) Claim(a *runtimev1.Access, id Identity) error {
 	if err := m.load(); err != nil {
 		return err
 	}
-	_, foreign := owned(m.st.Server, id)
-	if foreign && !id.ownVolume(m.Dir) {
+	own, foreign := owned(m.st.Server, id)
+	if !own && !id.ownVolume(m.Dir) && !m.describesAccounts(a.Bedrock) {
 		// Removed before a is asserted, or a name in a would get the XUID
-		// that the other server found for it.
+		// that another server may have found for it.
 		if len(m.st.Operators)+len(m.st.Allowlist) > 0 {
 			if _, _, _, err := m.write(nil); err != nil {
 				return err
@@ -170,6 +171,14 @@ func (m *BedrockManager) Claim(a *runtimev1.Access, id Identity) error {
 		}
 		return id.claimVolume(m.Dir)
 	})
+}
+
+// describesAccounts reports whether the state has b's players, each with the
+// XUID that b gives. The server can have found one for a name alone.
+func (m *BedrockManager) describesAccounts(b *runtimev1.BedrockAccess) bool {
+	want := new(BedrockManager).desired(b).players
+	return slices.Equal(m.st.Allowlist, want) &&
+		!slices.ContainsFunc(want, func(p runtimev1.BedrockPlayer) bool { return p.XUID == "" })
 }
 
 func (m *BedrockManager) describes(b *runtimev1.BedrockAccess) bool {

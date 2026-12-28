@@ -10,12 +10,15 @@ import (
 	"io/fs"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"time"
 
 	runtimev1 "github.com/qumine/server/api/runtime/v1"
 
 	"github.com/qumine/server/access"
 	"github.com/qumine/server/config"
+	"github.com/qumine/server/datadir"
+	"github.com/qumine/server/dist"
 )
 
 // maxAccessBackoff bounds the wait before retrying a failed access change.
@@ -35,6 +38,19 @@ func identity(tokenFile, host string) access.Identity {
 	mac.Write([]byte("qumine server ID"))
 	id.Server = hex.EncodeToString(mac.Sum(nil)[:16])
 	return id
+}
+
+// noteHost settles, on a volume from before v0.9.1, whether a server ran on it
+// or an older restore Job filled it. It runs before this start installs
+// anything, and is kept in case the start is interrupted.
+func noteHost(d *datadir.Dir, host string) error {
+	if datadir.Exists(filepath.Join(d.Path, datadir.Host)) {
+		return nil
+	}
+	if !dist.Installed(d) {
+		host = ""
+	}
+	return d.WriteFile(datadir.Host, []byte(host), 0o644)
 }
 
 // watchAccess polls the access file, since kubelet replaces it through a

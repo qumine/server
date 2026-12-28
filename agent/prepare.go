@@ -32,6 +32,9 @@ import (
 func prepare(ctx context.Context, opts Options, cfg *runtimev1.Config, acc *runtimev1.Access, ri *config.RuntimeInfo, d *datadir.Dir) (retryAccess bool, err error) {
 	log := opts.Log
 	srv := cfg.Server
+	if err := noteHost(d, opts.hostname); err != nil {
+		return false, fail(agentv1.ReasonPrepareFailed, err)
+	}
 
 	packs := &modpack.Syncer{Dir: d, Downloader: opts.Downloader, Log: log}
 	packPlan, err := packs.Check(ctx, srv.Modpack, packTarget(cfg, ri, opts.releases), addons.Owns(srv.Addons))

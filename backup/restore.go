@@ -169,7 +169,7 @@ func extract(ctx context.Context, f *os.File, dataDir string, req agentv1.Restor
 	if err := datadir.SyncDir(dataDir); err != nil {
 		return agentv1.WorldInfo{}, err
 	}
-	if err := os.RemoveAll(filepath.Join(dataDir, datadir.Host)); err != nil {
+	if err := datadir.WriteFileAtomic(filepath.Join(dataDir, datadir.Host), nil, 0o644); err != nil {
 		return agentv1.WorldInfo{}, err
 	}
 	ex, err := archive.Extract(ctx, f, dataDir, archive.Options{MaxBytes: req.MaxBytes})

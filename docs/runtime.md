@@ -182,7 +182,7 @@ On a Java server from the chart, changes to `access.allowlist.players` and `acce
 
 - **Who wins.** The chart applies your lists at every start and every change. With Operator, a new generation applies them, and changes made in game stand until the next one. Entries added in game stay. The agent removes only entries that you listed and later took off the list.
 - **Worlds from another server.** With Operator, the agent records in `.qumine/access.json` which lists it applied and on which server. If the world comes from another server, for example through an import or a backup, your lists are applied and those the agent added there are removed. As with any imported world, entries added in game there stay, and the status shows them.
-- **Backups of the same server** bring its in-game changes back, with one exception: an archive never turns off an allowlist that your settings turn on. Backups from before Server v0.9.1 don't name their server. They count as its own only if they were made with the lists you have now.
+- **Backups of the same server** bring its in-game changes back, with one exception: an archive never turns off an allowlist that your settings turn on. Backups from before Server v0.9.1 don't name their server. They count as its own only if they were made with the lists you have now, and players you list by name alone are looked up again. Give them a UUID if a name may have changed hands.
 - **Operators.** A live change needs a name and UUID that Mojang confirms. `op` always grants the server's `op-permission-level`. If an operator should have less, the agent grants nothing, or revokes what they have, until the next start writes the exact level.
 - **At the next start:** changes to `enforce` and `bypassesPlayerLimit`.
 

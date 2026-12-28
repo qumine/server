@@ -89,23 +89,25 @@ func (s movedServer) restored(token string, older bool) movedServer {
 	if err := archive.Create(s.t.Context(), s.dir, &buf); err != nil {
 		s.t.Fatal(err)
 	}
-	host := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(buf.Bytes()) }))
-	defer host.Close()
 	to := s
 	to.dir, to.token = s.t.TempDir(), token
-	_, err := backup.Restore(s.t.Context(), openDir(s.t, to.dir), agentv1.RestoreRequest{
-		URL: host.URL + "/backup", Checksum: fmt.Sprintf("sha256:%x", sha256.Sum256(buf.Bytes())), MaxBytes: 1 << 30,
-	}, &fetch.Downloader{Client: host.Client()}, slog.New(slog.DiscardHandler))
-	if err != nil {
-		s.t.Fatal(err)
-	}
-	if _, err := os.Stat(filepath.Join(to.dir, datadir.Host)); err == nil {
-		s.t.Error("the restored volume names a host")
-	}
+	restoreArchive(s.t, buf.Bytes(), to.dir)
 	if older {
 		to.olderRuntime()
 	}
 	return to
+}
+
+func restoreArchive(t *testing.T, archive []byte, dir string) {
+	t.Helper()
+	host := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(archive) }))
+	defer host.Close()
+	_, err := backup.Restore(t.Context(), openDir(t, dir), agentv1.RestoreRequest{
+		URL: host.URL + "/backup", Checksum: fmt.Sprintf("sha256:%x", sha256.Sum256(archive)), MaxBytes: 1 << 30,
+	}, &fetch.Downloader{Client: host.Client()}, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
 }
 
 // olderRuntime leaves the state as a start of v0.9.0 does.
@@ -180,6 +182,19 @@ func (s movedServer) list(name string) string {
 	}
 	slices.Sort(out)
 	return strings.Join(out, " ")
+}
+
+// account checks the allowlist's only entry.
+func (s movedServer) account(want string) {
+	s.t.Helper()
+	name := "whitelist.json"
+	if s.software == runtimev1.SoftwarePumpkin {
+		name = "data/" + name
+	}
+	b, err := os.ReadFile(filepath.Join(s.dir, name))
+	if err != nil || strings.Count(string(b), "uuid") != 1 || !strings.Contains(string(b), want) {
+		s.t.Errorf("allowlist %s, %v, want only %s", b, err, want)
+	}
 }
 
 // lists describes who gets in: the switch, the operators and the players.
@@ -317,6 +332,197 @@ func TestAccessOfAMovedWorld(t *testing.T) {
 	}
 }
 
+// Where the record is from and how the volume was filled decide what stands,
+// here with the same generation and the same host name wherever it can be.
+func TestAccessByRecordAndVolume(t *testing.T) {
+	const former, now = "11111111-2222-4333-8444-555555555555", uuidJeb // jeb_'s accounts
+	java := func(op, opID string, player runtimev1.Player) *runtimev1.Access {
+		return &runtimev1.Access{Generation: 1, Operators: []runtimev1.Operator{{UUID: opID, Name: op, Level: 4}},
+			Allowlist: &runtimev1.Allowlist{Enabled: true, Enforce: true, Players: []runtimev1.Player{player}}}
+	}
+	settings := java("Notch", uuidNotch, runtimev1.Player{Name: "jeb_", UUID: uuidJeb})
+	byName := java("Notch", uuidNotch, runtimev1.Player{Name: "jeb_"})
+	otherByName := java("Dinnerbone", uuidDinn, runtimev1.Player{Name: "jeb_"})
+	bedrock := func(op string, player runtimev1.BedrockPlayer) *runtimev1.Access {
+		return &runtimev1.Access{Generation: 1, Bedrock: &runtimev1.BedrockAccess{Operators: []runtimev1.BedrockPlayer{{XUID: op, Name: "Op" + op}},
+			Allowlist: &runtimev1.BedrockAllowlist{Enabled: true, Players: []runtimev1.BedrockPlayer{player}}}}
+	}
+	const (
+		// In game, the list was turned off, Notch deopped, jeb_ removed and
+		// Dinnerbone added.
+		allStands  = "open, operators: , players: Dinnerbone"
+		listOn     = "listed, operators: , players: Dinnerbone"
+		reasserted = "listed, operators: Notch, players: Dinnerbone jeb_"
+	)
+	for _, tt := range []struct {
+		record, volume string
+		want, account  string
+	}{
+		{"none", "untouched", listOn, former}, // the first start with this release
+		{"none", "restored by v0.9.0", listOn, now},
+		{"none", "restored", listOn, now},
+		// Can't be told from an untouched volume, whose accounts must stay.
+		{"none", "snapshot", listOn, former},
+		{"own", "untouched", allStands, former},
+		{"own", "restored by v0.9.0", listOn, former},
+		{"own", "restored", listOn, former},
+		{"own", "snapshot", allStands, former},
+		{"foreign", "untouched", reasserted, former}, // a new token
+		{"foreign", "restored by v0.9.0", reasserted, now},
+		{"foreign", "restored", reasserted, now},
+		{"foreign", "snapshot", reasserted, now},
+	} {
+		// fill returns this server's volume, after s ran on it, or on the one it is from.
+		fill := func(s movedServer, a *runtimev1.Access, inGame func(movedServer)) movedServer {
+			t := s.t
+			t.Helper()
+			s.dir, s.token, s.host = t.TempDir(), "b", "survival-0"
+			if tt.record == "foreign" {
+				s.token = "a"
+				if tt.volume == "snapshot" {
+					s.host = "other-0" // names are unique where a snapshot can be used
+				}
+			}
+			s.start(a)
+			writeData(t, s.dir, "cache/qumine-runtime", "") // the test's own runtime isn't installed
+			inGame(s)
+			if tt.record == "none" {
+				s.olderRuntime()
+			}
+			switch tt.volume {
+			case "restored", "restored by v0.9.0":
+				s = s.restored("b", false)
+			case "snapshot":
+				dir := t.TempDir()
+				if err := os.CopyFS(dir, os.DirFS(s.dir)); err != nil {
+					t.Fatal(err)
+				}
+				s.dir = dir
+			}
+			if tt.volume == "restored by v0.9.0" {
+				if err := os.Remove(filepath.Join(s.dir, datadir.Host)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			s.token, s.host = "b", "survival-0"
+			return s
+		}
+		for _, software := range []runtimev1.SoftwareType{runtimev1.SoftwarePaper, runtimev1.SoftwarePumpkin} {
+			t.Run(fmt.Sprint(tt.record, "/", tt.volume, "/", software), func(t *testing.T) {
+				t.Parallel()
+				from := movedServer{t: t, software: software, players: accounts{"jeb_": former}}
+				s := fill(from, settings, func(s movedServer) {
+					s.switchList(false)
+					dir := s.dir
+					if software == runtimev1.SoftwarePumpkin {
+						dir = filepath.Join(dir, "data")
+					}
+					writeData(t, dir, "ops.json", "[]")
+					writeData(t, dir, "whitelist.json", `[{"uuid":"`+uuidDinn+`","name":"Dinnerbone"}]`)
+				})
+				for _, start := range []string{"first", "second"} {
+					s.start(settings)
+					if got := s.lists(); got != tt.want {
+						t.Errorf("%s start: %s, want %s", start, got, tt.want)
+					}
+				}
+				s = fill(from, byName, func(movedServer) {})
+				s.players = accounts{"jeb_": now}
+				s.start(otherByName)
+				if got, want := s.lists(), "listed, operators: Dinnerbone, players: jeb_"; got != want {
+					t.Errorf("other settings: %s, want %s", got, want)
+				}
+				s.account(tt.account)
+				if got := s.differences(); got != "" {
+					t.Errorf("differences %q", got)
+				}
+			})
+		}
+		t.Run(tt.record+"/"+tt.volume+"/Bedrock", func(t *testing.T) {
+			t.Parallel()
+			from := movedServer{t: t, software: runtimev1.SoftwareBedrock}
+			ann, bob := runtimev1.BedrockPlayer{Name: "Ann", XUID: "2"}, runtimev1.BedrockPlayer{Name: "Bob"}
+			s := fill(from, bedrock("3", ann), func(s movedServer) {
+				writeData(t, s.dir, "permissions.json", "[]")
+				writeData(t, s.dir, "allowlist.json", `[{"name":"Guest","xuid":"7"}]`)
+			})
+			s.start(bedrock("3", ann))
+			want := "listed, operators: , players: Guest/7" // every start sets the switch
+			if tt.want == reasserted {
+				want = "listed, operators: /3, players: Ann/2 Guest/7 Op3/3"
+			}
+			if got := s.lists(); got != want {
+				t.Errorf("%s, want %s", got, want)
+			}
+			s = fill(from, bedrock("3", bob), func(s movedServer) {
+				writeData(t, s.dir, "allowlist.json", `[{"name":"Bob","xuid":"5"},{"name":"Op3","xuid":"3"}]`)
+				if err := (&access.BedrockManager{Dir: openDir(t, s.dir)}).Learn(); err != nil {
+					t.Fatal(err)
+				}
+			})
+			s.start(bedrock("4", bob))
+			want = "listed, operators: /4, players: Bob/5 Op4/4"
+			if tt.account == now {
+				want = "listed, operators: /4, players: Bob Op4/4"
+			}
+			if got := s.lists(); got != want {
+				t.Errorf("other settings: %s, want %s", got, want)
+			}
+		})
+	}
+}
+
+// The archives were made by v0.9.0's own code. Their allowlist has jeb_, or
+// Bob on Bedrock, by name alone. The name has changed hands since.
+func TestAccessOfV090Archives(t *testing.T) {
+	java := &runtimev1.Access{Generation: 1, Allowlist: &runtimev1.Allowlist{Enabled: true, Enforce: true, Players: []runtimev1.Player{{Name: "jeb_"}}}}
+	bob := &runtimev1.Access{Generation: 1, Bedrock: &runtimev1.BedrockAccess{Allowlist: &runtimev1.BedrockAllowlist{Enabled: true, Players: []runtimev1.BedrockPlayer{{Name: "Bob"}}}}}
+	for _, software := range []runtimev1.SoftwareType{runtimev1.SoftwarePaper, runtimev1.SoftwarePumpkin, runtimev1.SoftwareBedrock} {
+		data, err := os.ReadFile("testdata/v0.9.0/" + string(software) + ".tar.zst")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, volume := range []string{"restored", "restored by v0.9.0", "restored by v0.9.0, first start killed", "restored after a killed restore", "untouched"} {
+			t.Run(string(software)+"/"+volume, func(t *testing.T) {
+				s := movedServer{t: t, software: software, dir: t.TempDir(), token: "b", players: accounts{"jeb_": uuidNotch}}
+				restoreArchive(t, data, s.dir)
+				a, known := java, volume == "untouched"
+				if software == runtimev1.SoftwareBedrock {
+					a = bob
+				}
+				if volume == "restored after a killed restore" {
+					writeData(t, s.dir, datadir.Host, "host-b")
+					writeData(t, s.dir, datadir.Restoring, "")
+					restoreArchive(t, data, s.dir)
+				} else if volume != "restored" {
+					if err := os.Remove(filepath.Join(s.dir, datadir.Host)); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if strings.Contains(volume, "killed") {
+					if err := noteHost(openDir(t, s.dir), "host-b"); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if known || strings.Contains(volume, "killed") {
+					writeData(t, s.dir, "cache/qumine-runtime", "")
+				}
+				s.start(a)
+				if software == runtimev1.SoftwareBedrock {
+					if got, want := s.lists(), map[bool]string{true: "Bob/5", false: "Bob"}[known]; got != "listed, operators: , players: "+want {
+						t.Errorf("%s, want %s", got, want)
+					}
+					return
+				}
+				s.account(map[bool]string{true: uuidJeb, false: uuidNotch}[known])
+				if got := s.differences(); got != "" {
+					t.Errorf("differences %q", got)
+				}
+			})
+		}
+	}
+}
+
 // On its own volume, a server keeps what was changed in game, but only over a
 // record of the lists it is given.
 func TestAccessOfTheSameServer(t *testing.T) {
@@ -339,13 +545,6 @@ func TestAccessOfTheSameServer(t *testing.T) {
 			t.Errorf("differences %q, want %q", got, diff)
 		}
 	}
-	account := func(t *testing.T, s movedServer, want string) {
-		t.Helper()
-		b, err := os.ReadFile(filepath.Join(s.dir, "whitelist.json"))
-		if err != nil || strings.Count(string(b), "uuid") != 1 || !strings.Contains(string(b), want) {
-			t.Errorf("allowlist %s, %v, want only %s", b, err, want)
-		}
-	}
 	const open, nobody = "open, operators: , players: ", "listed, operators: , players: "
 
 	t.Run("turned off in game", func(t *testing.T) {
@@ -366,7 +565,7 @@ func TestAccessOfTheSameServer(t *testing.T) {
 		s := server(t, named)
 		s.token, s.players = "b", accounts{"jeb_": uuidNotch} // the name changed hands
 		check(t, s, named, "listed, operators: , players: jeb_", "")
-		account(t, s, uuidJeb)
+		s.account(uuidJeb)
 	})
 	t.Run("another server looks names up itself", func(t *testing.T) {
 		s := server(t, named)
@@ -374,11 +573,11 @@ func TestAccessOfTheSameServer(t *testing.T) {
 		b := s.restored("b", false)
 		b.players = accounts{"jeb_": uuidNotch}
 		check(t, b, named, "listed, operators: , players: jeb_", "")
-		account(t, b, uuidNotch)
+		b.account(uuidNotch)
 		// From a snapshot, which has every file.
 		s.token, s.host, s.players = "c", "other-0", b.players
 		check(t, s, named, "listed, operators: , players: jeb_", "")
-		account(t, s, uuidNotch)
+		s.account(uuidNotch)
 	})
 	t.Run("interrupted start", func(t *testing.T) {
 		s := server(t, &runtimev1.Access{Generation: 1}).restored("b", false)
