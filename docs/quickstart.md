@@ -53,7 +53,7 @@ kubectl -n games port-forward service/survival-server 25565:25565
 
 Keep that terminal open. In Minecraft Java Edition **26.3** (or the version you set), select **Multiplayer → Direct Connection**, enter **localhost:25565** and join. Place a block, disconnect and rejoin to confirm that the world was kept.
 
-Ctrl+C closes the tunnel and leaves the server running. The Service is only reachable inside the cluster.
+Ctrl+C closes the tunnel and leaves the server running. By default, the Service is only reachable inside the cluster.
 
 ## Where to go next
 

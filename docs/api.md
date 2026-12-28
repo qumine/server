@@ -2,7 +2,7 @@
 
 The agent serves its API on the Pod's private port 8080. [Set up the token, tunnel and shell helper](operations.md#enable-the-management-api) to try the examples.
 
-**Authentication.** `/healthz` and `/readyz` are open. Send `Authorization: Bearer TOKEN` with every other request, or you get 401. The token is in `/etc/qumine/agent/token`, which the agent rereads every five seconds.
+**Authentication.** `/healthz` and `/readyz` are open. Send `Authorization: Bearer TOKEN` with every other request, or you get 401. By default, the token is in `/etc/qumine/agent/token`. The agent rereads it every five seconds.
 
 **Requests.** Except for file uploads, send one JSON document. Unknown fields are ignored. More than one document, trailing characters or a body over the limit, including whitespace, returns 400 before the agent does anything.
 
@@ -55,7 +55,7 @@ agent -X DELETE "$files/example-notes/b.txt"
 agent -X DELETE "$files/example-notes"
 ```
 
-To snapshot the volume of a running Java server, pause saving right before the snapshot. Always resume, even if the snapshot failed, and discard the snapshot if the pause failed or expired. To upload an archive instead, use a [live backup](backups.md#live-backup).
+To snapshot the volume of a running Java server other than Folia, pause saving right before the snapshot. Always resume, even if the snapshot failed, and discard the snapshot if the pause failed or expired. To upload an archive instead, use a [live backup](backups.md#live-backup).
 
 ```sh
 agent -H 'Content-Type: application/json' --data '{"id":"snapshot-1","maxSeconds":60}' "$base/v1/saves/pause"
@@ -67,7 +67,7 @@ agent -H 'Content-Type: application/json' --data '{"id":"snapshot-1"}' "$base/v1
 
 - **Commands** have 1–1024 characters, without a leading slash, control characters or line breaks. The agent does not log their text, but the game may.
 - **Logs** return 200 lines by default and up to 5000 with `tail`. `follow=true` keeps the stream open. Lines are cut at 8 KiB.
-- **Transfers** end if a read or write is blocked for two minutes. There is no other time limit, even for following a quiet log.
+- **Transfers** can run as long as they make progress. They end if a read or write is blocked for two minutes. Following a quiet log is fine.
 - Authenticated responses are sent with `Cache-Control: no-store`.
 
 ### Files and directories

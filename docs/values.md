@@ -35,7 +35,7 @@ You can [download values.yaml](../charts/server/values.yaml) or start with the [
 | `packImport.existingClaim` | string | `""` | Separate claim with a local ServerZip file, mounted read-only at `/imports` |
 | `bedrockPacks` | list | `[]` | Up to 16 ordered [Bedrock archives](bedrock.md#add-resource-and-behavior-packs), each with an HTTPS `url` and a `checksum` |
 
-This example is for a Paper server. Replace both entries with your players' real names and UUIDs, and omit `operators` if nobody needs them. UUIDs are lowercase with dashes, names have at most 16 characters and operator levels are 1–4. On Java, an allowlist entry can omit `uuid`, and the agent looks the name up. Bedrock players who join through a translator need their UUID.
+This example is for a Paper server. Replace both entries with names and UUIDs you have verified, and omit `operators` if nobody needs them. UUIDs are lowercase with dashes, names have at most 16 characters and operator levels are 1–4. On Java, an allowlist entry can omit `uuid`, and the agent looks the name up. Bedrock players who join through a translator need their UUID.
 
 ```yaml
 game:
@@ -99,7 +99,7 @@ On Java, `jvm.systemProperties` takes a list of string name/value pairs. Leave a
 | `geyser.authType` | string | `"auto"` | `auto` detects a Floodgate addon, `floodgate` requires one and `online` always uses Java sign-in. |
 | `geyser.url` | string | `""` | URL of an exact Geyser Standalone build. Leave it and the checksum empty for the bundled build. |
 | `geyser.checksum` | string | `""` | Required with the URL: `sha256:` and 64 lowercase hex digits |
-| `geyser.advertiseAddress` | string | `""` | Public IP when Bedrock players connect directly to a LoadBalancer. Leave it empty behind Gateway. |
+| `geyser.advertiseAddress` | string | `""` | Numeric public IP when Bedrock players connect directly to a LoadBalancer. Leave it empty behind Gateway. |
 | `agentTokenSecret` | string | `""` | Existing [management Secret](operations.md#enable-the-management-api) with the key `token` |
 | `liveBackupTimeoutSeconds` | integer | `1800` | Deadline of a [live backup](backups.md#live-backup) in seconds, from 1 to 2147483647, before the agent turns saving back on |
 | `backupOrigin` | string | `""` | [Upload origin](backups.md#live-backup), e.g. `https://bucket.example.org` without a trailing slash. Live backups are disabled while it is empty. |

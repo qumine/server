@@ -52,7 +52,7 @@ Never share the cache volume with a game Pod.
 
 ## Remove the mirror
 
-Clear `downloadProxy` and the per-software overrides on every client first, apply the changes and check that a server can download without the mirror. Note any custom configuration.
+Clear `downloadProxy` and the per-software overrides on every client first, apply the changes and check that a server can download without the mirror. Make sure no other release depends on the cache, and note any custom configuration.
 
 Unlike the Server chart, **uninstalling the mirror deletes its claim**. Depending on the volume's reclaim policy, this erases the cached files.
 

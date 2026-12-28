@@ -68,9 +68,9 @@ The input can be the agent's `config.json`, a JSON array of them, or an exported
 
 | Result | Meaning |
 |---|---|
-| `compatible` | The selection, the pack and its dependencies passed. Third-party code can still misbehave. |
+| `compatible` | The selection, pack and dependency checks passed, as far as metadata was available. Third-party code can still misbehave. |
 | `blocked` | Something is incompatible, unavailable, forbidden by policy or failed an integrity check. Change it first. |
-| `unverified` | A timeout or provider failure prevented an answer. Try again. |
+| `unverified` | A timeout or provider failure prevented an answer. Leave the server as it is and try again. |
 
 The command exits nonzero for `blocked` and `unverified`. It never starts a game, runs an installer, writes to a world or calls Kubernetes. For a version whose world format is unknown, it may download a verified server JAR from Mojang to read it.
 
@@ -80,9 +80,9 @@ The preview only estimates the world's format from the saved configuration. To c
 
 What a restart needs from the network depends on how the version was chosen.
 
-- **Bundled version.** The release contains a digest of the complete installation. If the cache on the volume matches, no request is needed.
+- **Bundled version.** The release contains a digest of the complete installation. If the cache on the volume matches, the game needs no download or version lookup.
 - **Unlisted version on a standalone server.** The agent remembers the build or loader in `.qumine/software.json` and keeps verified downloads in `cache/qumine-inputs/`. At each start it asks the distributor for metadata again, fetches missing or damaged files and prepares the installation anew. Third-party installers can make requests of their own.
-- **Locked version.** The lock records the exact version, build, world format and the installation's SHA-256. A matching cache starts without version services or an installer. After a cache miss, the new installation must match the lock. Operator creates this lock itself in a check Job.
+- **Locked version.** The lock records the exact version, build, world format and the installation's SHA-256. A matching cache starts without version services or an installer. After a cache miss, the new installation must match the lock. For an unlisted version, Operator creates this lock itself in a check Job.
 
 To lock a standalone server, run its image once on the same architecture and add the result to your values. This example locks the Fabric server from above with Docker and jq. It does not mount the world. Run each step only after the previous one succeeded.
 
@@ -100,4 +100,4 @@ helm upgrade modded oci://ghcr.io/qumine/charts/qumine-server --version "$CHART_
 
 The check needs a configuration with an accepted EULA. Create a new lock whenever you change the image or the software. The lock covers the game installation only, so keep the pack's checksum and a matching world backup as well.
 
-The [download proxy](helm.md#download-proxy) carries verified game files. Version lookups go to the upstream services, and mod and pack URLs never use it. Operator may prepare an unlisted version twice, in the check Job and again in the game Pod at the first boot. A shared mirror avoids the second download.
+The [download proxy](helm.md#download-proxy) carries verified game files. Version lookups go to the upstream services, and mod and pack URLs never use it. Operator may prepare an unlisted version twice, in the check Job and again in the game Pod at the first boot. A shared cache can avoid the second download.

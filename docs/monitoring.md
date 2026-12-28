@@ -20,7 +20,7 @@ Read the metrics in another terminal.
 curl -fsS http://127.0.0.1:19090/metrics | grep '^qumine_server_'
 ```
 
-- `up`, from the scraper, tells you that the agent is reachable, which it is even during a long installation.
+- `up`, from the scraper, tells you that the agent is reachable, which it can be throughout a long installation.
 - `qumine_server_ready` tells you that the game accepts players.
 - `qumine_server_last_successful_ping_timestamp_seconds` appears after the first good ping and stays during an outage.
 - `qumine_server_consecutive_ping_failures` counts failed pings, including during startup, and returns to zero on success.
@@ -149,7 +149,7 @@ To get an alert, add this rule to a Prometheus rule group. Set the absolute limi
     summary: "Low space on {{ $labels.instance }} (10% or less, or under 1 GiB free)"
 ```
 
-When space runs low, hold back backups and upgrades. Expand the volume through your storage provider, or [stop the server](worlds.md#stop-and-restart) before you move data. Changing `storage.size` does not expand an existing claim.
+When space runs low, hold back backups and upgrades. Expand the volume through your storage provider, or [stop the server](worlds.md#stop-and-restart) before you move data. Check the free space before you resume. Changing `storage.size` does not expand an existing claim.
 
 Don't calculate free space as the claim size minus `data_bytes`. The volume can have reserved blocks, a quota or other writers. The scan counts hard links once, skips the targets of symbolic links and folders it cannot read, and keeps its last good result if it fails.
 

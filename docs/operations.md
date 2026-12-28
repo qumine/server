@@ -26,7 +26,7 @@ Add the Secret's name to your values and [apply the change](customize.md#apply-y
 agentTokenSecret: survival-agent
 ```
 
-Treat the token like an administrator password: it gives access to files and the console. Let only administrators read the Secret, and keep port 8080 private. The game and its plugins share the container with the agent, so run only code you trust.
+Treat the token like an administrator password: it gives access to files and the console. Let only administrators read the Secret, keep port 8080 private and restrict access to the Pod. The game and its plugins share the container with the agent, so run only code you trust.
 
 ## Read status
 
@@ -54,7 +54,7 @@ Look for `state`, `players.online` and `players.max`. The list of names can be p
 
 ## Send a command
 
-Send one command without the leading slash. HTTP 204 means the server received it, so read the reply in the logs.
+Send one command without the leading slash. HTTP 204 only confirms that the command was sent. Read the game's reply in the logs.
 
 ```sh
 agent -H 'Content-Type: application/json' \

@@ -2,7 +2,7 @@
 
 The simplest backup is offline: [stop the server](worlds.md#stop-and-restart) and snapshot the claim with your storage provider. This page covers the agent's portable tar.zst archives.
 
-Keep the release version, values, runtime locks and content checksums with every backup. Keep the original claim until you have joined the restored copy.
+Keep a private copy of the release version, values, runtime locks and content checksums with every backup. Keep the original claim until you have joined the restored copy.
 
 ## Prepare an upload
 
@@ -34,9 +34,9 @@ Anyone with a signed URL can use it, so keep these files and Secrets private and
 
 Use this for **Folia, native Bedrock and Pumpkin**, and whenever a plugin needs a clean shutdown. It needs no management token.
 
-[Note the claim's name](worlds.md) while the Pod is running, warn players and [stop the server](worlds.md#stop-and-restart). Wait for the save to finish and the Pod to disappear, and make sure nothing starts another one on the volume. The wrong or an empty claim gives you a useless archive.
+[Note the claim's name](worlds.md) while the Pod is running, warn players and [stop the server](worlds.md#stop-and-restart). Wait for the save to finish and the Pod to disappear, and make sure nothing starts another one on the volume. The wrong or an empty claim can give you a useless archive.
 
-Save this as `archive-job.yaml` with your claim name. Use the image of your release, preferably by digest. The example uses the Java 25 image. The claim must be writable for temporary files.
+Save this as `archive-job.yaml` with your claim name. Use the [verified](releases.md#verify-delivery) image of your release, preferably by digest. The example uses the Java 25 image. The claim must be writable for temporary files.
 
 ```yaml
 apiVersion: batch/v1
@@ -96,11 +96,11 @@ Otherwise, [finish the upload](#finish-the-upload).
 
 ## Live backup
 
-This works on a running Java server that supports `save-off`, `save-all flush` and `save-on`. The agent pauses saving, writes the world to disk, uploads the archive and turns saving back on. It covers Minecraft's own files. Plugins and external databases may need their own backups.
+This works on a running Java server that supports `save-off`, `save-all flush` and `save-on`. The agent pauses saving, writes the world to disk, uploads the archive and then tries to turn saving back on. It covers Minecraft's own files. Plugins and external databases may need their own backups.
 
 On Paper and Forge before 1.10, and on every server before 1.5, the flush hangs or does nothing. The agent sends `save-all` there and waits until no region file has changed for three seconds.
 
-**Deadline.** The whole backup may take **30 minutes**, including all uploads. To change that, set `liveBackupTimeoutSeconds: 2700` in the chart or start the agent with `qumine-agent run --live-backup-timeout=45m`. Allow enough time for your largest world on a slow connection, and pick a quiet period: a crash during the backup loses everything since saving was paused.
+**Deadline.** By default, the whole backup may take **30 minutes**, including all uploads. To change that, set `liveBackupTimeoutSeconds: 2700` in the chart or start the agent with `qumine-agent run --live-backup-timeout=45m`. Allow enough time for your largest world on a slow connection, and pick a quiet period: a crash during the backup can lose the changes made since saving was paused.
 
 At the deadline the backup fails. The agent waits for reads and uploads to stop, then tries `save-on` for up to one minute. A blocked file system can delay this.
 
@@ -116,7 +116,7 @@ jq '{phase,parts,sizeBytes,message}' operation.json
 
 HTTP 202 means the backup has started. Repeat the last two commands with your ID until the phase is `Succeeded` or `Failed`.
 
-**Check that saving is back on**, even after a failure. The agent logs a warning if it could not confirm `save-on`. In that case, turn saving on in the console or stop the server cleanly. If saving was already off before the backup, it stays off. See [save control](api.md#live-uploads-and-save-control).
+**Check in the console that saving is back on** before you let players in, whether the backup succeeded or not. If the agent logs a warning that it could not confirm `save-on`, act right away: turn saving on in the console or stop the server cleanly. If saving was already off before the backup, it stays off. See [save control](api.md#live-uploads-and-save-control).
 
 ## Finish the upload
 
@@ -207,7 +207,7 @@ Start the copy as a **new release** with the original version, loader and conten
 
 ## Cleanup and recovery
 
-Once you have the result and the Job's Pod has exited, delete what you created for that attempt. A live backup has no Job. After an offline backup:
+Once you have the result and the Job's Pod has exited, delete only what you created for that attempt. A live backup has no Job. After an offline backup:
 
 ```sh
 kubectl -n games delete job survival-archive --wait
@@ -221,6 +221,6 @@ kubectl -n games delete job survival-restore --wait
 kubectl -n games delete secret survival-restore-request
 ```
 
-Delete the private request files and let the signed URLs expire. If an upload failed, check its ID and abort it in your storage client. A retry needs new URLs.
+Delete the private request files. Expire the signed URLs, or keep them private until they have expired. If an upload failed, check its ID and abort it in your storage client. A retry needs new URLs.
 
 If a restore fails, leave the source alone, find the cause and retry on a new empty volume. Never remove an unfinished restore marker by hand. If you find a problem after moving players to the copy, stop the copy before you send them back to the original, and remember that the original lacks everything they did since.

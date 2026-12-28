@@ -41,7 +41,7 @@ storage:
 - **Snapshot or copy:** stop the server and use your storage provider's tools. This is the simplest way.
 - **Archive:** let the agent upload a tar.zst file to S3-compatible storage, [with the server stopped](backups.md#offline-backup) or, on most Java servers, [while it runs](backups.md#live-backup).
 
-Keep a copy outside the source volume, and open it once before you rely on it. The chart does not schedule backups. `helm rollback` does not undo changes to game files.
+Keep a copy outside the source volume, and prove that it opens before you rely on it. The chart does not schedule backups. `helm rollback` does not undo changes to game files.
 
 To get a world back from an archive, [restore it to a separate claim](backups.md#restore-a-separate-copy).
 

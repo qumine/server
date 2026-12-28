@@ -6,7 +6,7 @@
 
 Fabric, Quilt, Forge and NeoForge each have a default loader version per game. A pack or `loaderVersion` can [select another one](compatibility.md#choose-a-version). With Operator, `status.runtime.loaderVersion` shows the loader in use. Run [`catalog preview`](compatibility.md#preview-an-upgrade) before you change images.
 
-- **Changing loaders.** A Vanilla world can move to any supported Java loader. A world saved by Fabric, Quilt, Forge or NeoForge keeps its loader, because a change can lose data.
+- **Changing loaders.** A Vanilla world can move to a supported Java loader. A world saved by Fabric, Quilt, Forge or NeoForge keeps its loader, because a change can lose data.
 - **Missing mods on Forge before 1.14.** If a world has blocks or items of a mod that is gone, Forge asks at startup and waits. Send `fml confirm` [as a console command](operations.md#send-a-command) to remove them for good, or `fml cancel` to stop and put the mod back. Forge zips the world into the data directory before it removes anything. Delete that file once you no longer need it.
 - **Java.** Forge through 1.16 runs on Java 8.
 
@@ -14,7 +14,7 @@ Fabric, Quilt, Forge and NeoForge each have a default loader version per game. A
 
 Install single mods as `addons` of kind `Mod`, or in `spec.addons` on a MinecraftServer. They become `mods/<name>.jar`, and names must differ by more than case. A server takes up to 128 addons. Use a modpack for more.
 
-The agent rejects JARs that clearly don't fit, such as a Quilt-only mod on Fabric, a NeoForge-only mod on Forge or a Forge-only mod on Quilt. Quilt also accepts Fabric mods. Libraries and mods for several loaders pass. The loader itself checks game versions and dependencies at startup.
+The agent rejects JARs that clearly don't fit, such as a Quilt-only mod on Fabric, a NeoForge-only mod on Forge or a Forge-only mod on Quilt. Quilt also accepts mods with Fabric metadata. Libraries and mods for several loaders can pass. The loader itself checks game versions and dependencies at startup.
 
 Forge 1.5.2 loads core mods, whose manifest has an `FMLCorePlugin`, only from `coremods/`. Upload those there yourself. CodeChickenCore is one.
 
@@ -64,7 +64,7 @@ The agent records every file in `.qumine/modpack.json`, so an interrupted instal
 
 To update a pack, change `url` and `checksum`. To remove it, delete `modpack`.
 
-Operator holds back content that does not fit. A `BeforeUpdate` backup protects changes to the software, build, loader, addons and pack. To go back to those versions together, use versioned recovery with a saved manifest. A world-only restore keeps the current selection.
+Operator holds back content that does not fit. If you configured a `BeforeUpdate` backup, it protects changes to the software, build, loader, addons and pack. To go back to those versions together, use versioned recovery with a saved manifest. A world-only restore keeps the current selection.
 
 ### Limits
 

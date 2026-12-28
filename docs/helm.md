@@ -211,7 +211,7 @@ Forge and NeoForge installers download some libraries themselves. See [downloads
 
 - **Settings.** The chart writes the configuration files, so change your values instead. Most changes restart the Pod. On Java, changes to `access.allowlist.players` and `access.allowlist.enabled` apply [without a restart](runtime.md#access-changes).
 - **Management.** To use the agent API, set `agentTokenSecret` to an existing Secret with the key `token`. Without one the agent refuses authenticated requests. No Service publishes the management port. See [Console and status](operations.md#enable-the-management-api).
-- **Storage.** The world lives on a 10 GiB ReadWriteOnce claim. Set `storage.existingClaim` to use an [existing world](worlds.md#bring-an-existing-world). The claim stays when you uninstall. Reinstall with the same release name and namespace to use it again. Never mount one world in two running workloads.
+- **Storage.** By default, the world lives on a 10 GiB ReadWriteOnce claim. Set `storage.existingClaim` to use an [existing world](worlds.md#bring-an-existing-world). The claim stays when you uninstall. Reinstall with the same release name and namespace to use it again. Never mount one world in two running workloads.
 - **Memory.** The default 4 GiB limit gives Java a maximum heap of about 3.12 GiB and an initial target of 1 GiB. The rest is for memory outside the heap and the agent. With `jvm.heapPercentage: auto`, the heap [follows the limit](runtime.md#jvm-sizing) at each start. Set an integer from 25 to 90 for a fixed share. If an upgrade carries over an old number, set `auto` to switch.
 - **CPU.** The default 500m request only affects scheduling. Set `resources.limits.cpu` for a hard limit. With `1500m`, for example, Java sizes its threads for two processors if two are available, while the kernel still enforces 1.5 CPUs.
 
@@ -263,7 +263,7 @@ service:
 
 At every Java start the agent creates missing files, sets the listed keys and leaves other settings and comments alone. If you remove an entry, its last value stays in the file. Quote all values and keep secrets out: they are stored in a ConfigMap. See [formats and restrictions](runtime.md#managed-configuration).
 
-Extra ports have the same number on the Pod and the Service. The plugin must listen on that port itself. A NodePort or LoadBalancer exposes **every listed port**, so check your firewall rules and that the load balancer accepts mixed TCP and UDP. Use a separate Service if a port needs other access rules.
+Extra ports have the same number on the Pod and the Service. The plugin must listen on that port itself. The default ClusterIP keeps the ports inside the cluster. A NodePort or LoadBalancer can expose **every listed port**, so check your firewall rules and that the load balancer accepts mixed TCP and UDP. Use a separate Service if a port needs other access rules.
 
 ## Startup and shutdown
 
@@ -278,7 +278,7 @@ terminationGracePeriodSeconds: 300
 
 **Shutdown.** The agent takes up to one minute to end a running backup or save pause before it sends `stop`. Leave enough time after that for the final save, or Kubernetes may kill the game mid-write. The minimum is 120 seconds. A longer grace period does not extend the agent's one minute.
 
-**Live backups** are cancelled [after 30 minutes](backups.md#live-backup). Set `liveBackupTimeoutSeconds` to a positive integer to change that.
+**Live backups** are cancelled after [30 minutes by default](backups.md#live-backup). Set `liveBackupTimeoutSeconds` to a positive integer to change that.
 
 **Hung servers.** Set `unresponsiveTimeoutSeconds: 300` to ask the game to stop after five minutes of failed pings. The default `0` disables this. The timer starts only after the server was ready once. A successful ping, a live backup or a save pause resets it. Choose more than your server's normal stalls. A hung game may never process `stop`, but if it exits, Kubernetes can restart the container. See [supervision](runtime.md#supervision).
 
@@ -286,7 +286,7 @@ The last two settings need an agent from 0.3.0 or later. Changing any of them re
 
 ## Choosing a release
 
-Without `--version`, Helm installs the newest stable chart. The chart names the image of its own release, so a Pod restart never changes the version. To repeat an installation, set `CHART_VERSION=0.9.0` (or the release you verified) and add `--version "$CHART_VERSION"`.
+Without `--version`, Helm installs the newest stable chart. The chart names the image of its own release, so a Pod restart keeps the same version. To repeat an installation, set `CHART_VERSION=0.9.0` (or the release you verified) and add `--version "$CHART_VERSION"`.
 
 Read the [changelog](../CHANGELOG.md) and back up the world before an upgrade, then upgrade with your complete values file. `helm upgrade --reuse-values` also works from any earlier release but keeps the old chart's defaults, such as the fixed heap percentage of v0.1.0. With Helm 3.14 or later, `--reset-then-reuse-values` takes the new defaults and keeps your changes.
 

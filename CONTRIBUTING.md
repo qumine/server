@@ -13,7 +13,7 @@ For help with an installation or the game, [join the QuMine Discord](https://dis
 
 Remove tokens, private URLs and player details from everything you post.
 
-Small corrections can go straight into a pull request. For changes to the API, a storage format or the deployment, open an issue first to discuss compatibility.
+Small corrections can go straight into a pull request. For changes to the API, a storage format or the deployment, an issue is a good place to discuss compatibility before you start.
 
 ## Set up a checkout
 

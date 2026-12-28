@@ -154,14 +154,14 @@ The agent is PID 1 and reaps orphaned processes. It sends console commands to th
 
 - Counting starts after the first successful ping. Any success, live backup or save pause starts it over. An unconfirmed `save-on` blocks the stop.
 - The agent does not kill the process or start it again, so a hung game may still need you.
-- After a clean stop the exit code is 0, so an on-failure restart policy leaves the server down. Set the policy in your container supervisor or Operator.
+- After a clean stop the exit code is 0, so an on-failure restart policy can leave the server down. Set the policy in your container supervisor or Operator.
 
 **Stopping.**
 
-- On SIGTERM the agent cancels a running backup or save pause, which turns saving back on, then sends `stop` and exits with the server's exit code. The server saves the world when it stops, even with saving off.
+- On SIGTERM the agent cancels a running backup or save pause and tries to turn saving back on, then sends `stop` and exits with the server's exit code. The server saves the world when it stops, even with saving off.
 - A second signal sends SIGTERM to the game and a third SIGKILL, even while the first still waits for a backup.
 - New backups and save pauses get 409 from then on.
-- `/stop` in game and a stop after SIGTERM both exit 0.
+- A clean `/stop` in game and a stop after SIGTERM both exit 0.
 - After a crash, the agent exits with the server's code and writes `ServerExited` with the last log lines.
 - If the API fails, the agent stops the server as on SIGTERM, exits 1 and writes `AgentAPIFailed`. `serve --no-server` also exits 1, without a termination message.
 - A running backup is always cancelled, and its temporary file removed, before the agent exits.
@@ -232,7 +232,7 @@ Read the report before you upgrade.
 - **Downloads and space:** `modpack.downloadBytes` is the size of the indexed files selected for the server. `modpackChanges.downloadBytes` estimates which of them still have to be downloaded, and `stagingBytes` adds bundled files that are not cached and temporary overrides. The estimates leave out the pack archive, the game, addons, world growth and file system overhead.
 - **Fabric:** `fabric.inspected` counts the mods whose metadata it could read. `fabric.incomplete` and `fabric.unchecked` name the gaps, such as files that are not downloaded yet. It warns about client-only mods, duplicate IDs and missing required mods, but these warnings do not fail the check. It does not look at nested JARs, mods you manage yourself or version ranges between mods.
 
-**What it downloads.** The check reads server ZIPs and Bedrock packs completely, and each addon one at a time. Of a Modrinth pack it reads the index and requests one byte of each required file. Startup verifies the full checksums. With `--data`, an addon fails with `AddonConflict` if the file at its destination is not the agent's own or was edited.
+**What it downloads.** The check reads the selected files of a server ZIP, the archives of Bedrock packs, and each addon, one at a time. Of a Modrinth pack it reads the index and requests one byte of each required file. Startup verifies the full checksums. With `--data`, an addon fails with `AddonConflict` if a different file at its destination is not the agent's own or was edited.
 
 **What it cannot tell** is how mods behave or whether a player can log in. For a Fabric addon it reads which `fabricloader` and `minecraft` versions it [requires or excludes](https://wiki.fabricmc.net/documentation:fabric_mod_json_spec#versionrange). The loader decides the rest.
 

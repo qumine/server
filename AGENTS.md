@@ -25,7 +25,7 @@ For content changes, start with [modpacks](modpack/), [Bedrock packs](bedrock/) 
 - Keep the game behind the agent. Readiness requires a Java status ping or a valid Bedrock server card. Shutdown must preserve saves and finish or unwind in-flight backup work.
 - Respect explicit EULA acceptance. A fixture or template check does not authorize starting a real Minecraft server.
 - This repository owns the runtime and agent contracts. Agents and Operator are upgraded separately, so keep JSON readers compatible. Update fixtures deliberately and flag Operator's copy of the types for review.
-- Use the catalog's digest for operator images. The [release targets](catalog/release.txt), the [pinned installations](charts/server/versions.json) and the chart must agree, which `make chart` checks. Test a changed pin with a fresh and a cached start, and a change to verification with a damaged cache.
+- Use the catalog's digest for operator images. Check the [release targets](catalog/release.txt) against the [pinned installations](charts/server/versions.json) and the chart. `make chart` checks every target against the image tags. Test a changed pin with a fresh and a cached start, and a change to verification with a damaged cache.
 - `dist/` is Go source. Keep it out of cleanup commands.
 
 ## Local work and data
