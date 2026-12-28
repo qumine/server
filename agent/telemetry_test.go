@@ -57,3 +57,17 @@ func TestNativeMeasurements(t *testing.T) {
 		t.Fatal("only the requested Pumpkin reply should be consumed")
 	}
 }
+
+func TestInsertProbeFlagKeepsGuardFirst(t *testing.T) {
+	guard := "-javaagent:/opt/qumine/jndiguard/agent.jar"
+	// With the guard present, the probe goes right after it.
+	got := insertProbeFlag([]string{guard, "-Xmx1g", "-jar", "s.jar"}, "-javaagent:/opt/qumine/probe/agent.jar")
+	if got[0] != guard || got[1] != "-javaagent:/opt/qumine/probe/agent.jar" {
+		t.Fatalf("guard must stay first with the probe after it: %v", got)
+	}
+	// Without a leading guard, the probe just goes first.
+	got = insertProbeFlag([]string{"-Xmx1g"}, "-javaagent:/opt/qumine/probe/agent.jar")
+	if got[0] != "-javaagent:/opt/qumine/probe/agent.jar" {
+		t.Fatalf("probe should be first when there is no guard: %v", got)
+	}
+}

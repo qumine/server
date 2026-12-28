@@ -172,3 +172,25 @@ func TestLegacyForgeLaunch(t *testing.T) {
 		t.Error("Java 8 rejects unified logging")
 	}
 }
+
+func TestArgsJndiGuard(t *testing.T) {
+	old := JndiGuardAgent
+	defer func() { JndiGuardAgent = old }()
+
+	in := Input{JVM: runtimev1.JVM{GarbageCollector: runtimev1.GarbageCollectorG1, HeapPercentage: 75},
+		Runtime: &config.RuntimeInfo{JavaMajor: 8, Version: "1.7.10", ServerJar: "/opt/qumine/server.jar"}}
+
+	// The guard is always passed on a Java server and is the first argument, so
+	// a self-built image without the jar makes the JVM refuse to start rather
+	// than run unprotected. We never omit it.
+	JndiGuardAgent = "/opt/qumine/jndiguard/agent.jar"
+	args, _ := Args(in)
+	if len(args) == 0 || args[0] != "-javaagent:/opt/qumine/jndiguard/agent.jar" {
+		t.Fatalf("guard flag missing or not first: %v", args)
+	}
+	for _, a := range args[1:] {
+		if strings.HasPrefix(a, "-javaagent:") {
+			t.Fatalf("a second -javaagent appeared: %v", a)
+		}
+	}
+}

@@ -6,7 +6,7 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 # Keep each command, the release manifest and the Java probe independent.
-COPY --exclude=cmd --exclude=charts --exclude=jvm/probe . .
+COPY --exclude=cmd --exclude=charts --exclude=jvm/probe --exclude=jvm/jndiguard . .
 ENV CGO_ENABLED=0 GOOS=linux
 ARG TARGETARCH
 ENV GOARCH=$TARGETARCH
@@ -41,6 +41,15 @@ FROM --platform=$BUILDPLATFORM eclipse-temurin:25-jdk@sha256:eb239215d8ac266fa3b
 WORKDIR /probe
 ADD --checksum=sha256:6f3828a215c920059a5efa2fb55c233d6c54ec5cadca99ce1b1bdd10077c7ddd https://repo.maven.apache.org/maven2/org/ow2/asm/asm/9.9.1/asm-9.9.1.jar asm.jar
 COPY jvm/probe/*.java jvm/probe/build.sh ./
+RUN --network=none sh build.sh && chmod 644 *.jar
+
+# The Log4Shell guard agent. ASM and the guard stay in their own jars so the
+# agent loads them in a private class loader, off the game's class path.
+FROM --platform=$BUILDPLATFORM eclipse-temurin:25-jdk@sha256:eb239215d8ac266fa3bee3a79b24274dcfb53ce7e762d24d2147685435b1aaec AS jndiguard
+WORKDIR /jndiguard
+ADD --checksum=sha256:6f3828a215c920059a5efa2fb55c233d6c54ec5cadca99ce1b1bdd10077c7ddd https://repo.maven.apache.org/maven2/org/ow2/asm/asm/9.9.1/asm-9.9.1.jar asm.jar
+ADD --checksum=sha256:0f3555096b720b820bbacab0b515589bee0200bee099bda14c561738ae837ba1 https://repo.maven.apache.org/maven2/org/ow2/asm/asm-tree/9.9.1/asm-tree-9.9.1.jar asm-tree.jar
+COPY jvm/jndiguard/*.java jvm/jndiguard/build.sh ./
 RUN --network=none sh build.sh && chmod 644 *.jar
 
 # Use Chainguard's package keys and repository to assemble the target filesystem.
@@ -95,6 +104,8 @@ COPY --from=jre-root /rootfs/ /
 ENV JAVA_HOME=/opt/java/openjdk PATH=/opt/java/openjdk/bin:$PATH
 COPY --link --from=probe /probe/*.jar /opt/qumine/probe/
 COPY --link jvm/probe/ASM-LICENSE /opt/qumine/probe/ASM-LICENSE
+COPY --link --from=jndiguard /jndiguard/agent.jar /jndiguard/guard.jar /jndiguard/asm.jar /jndiguard/asm-tree.jar /opt/qumine/jndiguard/
+COPY --link jvm/jndiguard/ASM-LICENSE /opt/qumine/jndiguard/ASM-LICENSE
 
 # Keep all JRE modules and the default class-data archives. Large heaps
 # without compressed pointers can start without the alternate archives.

@@ -16,3 +16,6 @@ bin
 !jvm/probe/*.java
 !jvm/probe/build.sh
 !jvm/probe/ASM-LICENSE
+!jvm/jndiguard/*.java
+!jvm/jndiguard/build.sh
+!jvm/jndiguard/ASM-LICENSE
