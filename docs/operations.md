@@ -1,8 +1,8 @@
 # Console and status
 
-The agent supervises the game inside the Pod. The default Service exposes the game port only. Use kubectl to read startup logs, or enable the authenticated agent API when you need player counts and console commands.
+Startup logs are available through kubectl. For player counts and console commands, enable the agent's private API.
 
-For daily tasks see [storage and restarts](worlds.md), [backups](backups.md), [logs and metrics](monitoring.md) or [troubleshooting](troubleshooting.md).
+See also [storage and restarts](worlds.md), [backups](backups.md), [logs and metrics](monitoring.md) and [troubleshooting](troubleshooting.md).
 
 ## Watch startup
 
@@ -10,33 +10,33 @@ For daily tasks see [storage and restarts](worlds.md), [backups](backups.md), [l
 kubectl -n games logs -f survival-server-0 -c server
 ```
 
-If the container has restarted, add `--previous` instead of `-f` to read the previous attempt. The [installation diagnostics](status.md#installation-diagnostics) explain the difference between a cached installation, a download and an integrity failure.
+If the container restarted, use `--previous` instead of `-f` to read the last attempt. [Installation diagnostics](status.md#installation-diagnostics) tell a cached start from a download or a failed check.
 
 ## Enable the management API
 
-Create a Secret in the game's namespace with a key called `token`. Use an existing namespace and OpenSSL. Grant access to this Secret only to administrators. Generate a token without putting it in shell history.
+Create a Secret with the key `token` in the server's namespace. This generates a token with OpenSSL and keeps it out of your shell history.
 
 ```sh
 openssl rand -hex 32 | kubectl -n games create secret generic survival-agent --from-file=token=/dev/stdin
 ```
 
-Add the Secret name to your existing values and [apply the change](customize.md#apply-your-changes).
+Add the Secret's name to your values and [apply the change](customize.md#apply-your-changes).
 
 ```yaml
 agentTokenSecret: survival-agent
 ```
 
-Treat the token like an administrator password. It allows file access and console commands. Keep port 8080 private and restrict access to the Pod. The game process and its plugins share the container, so only run trusted code.
+Treat the token like an administrator password: it gives access to files and the console. Let only administrators read the Secret, keep port 8080 private and restrict access to the Pod. The game and its plugins share the container with the agent, so run only code you trust.
 
 ## Read status
 
-Forward the management port to your computer. Leave this terminal open.
+Forward the management port and leave this terminal open.
 
 ```sh
 kubectl -n games port-forward pod/survival-server-0 18080:8080
 ```
 
-In a second terminal with curl 7.76+ and OpenSSL, define a helper that passes the authorization header on standard input.
+In a second terminal with curl 7.76+ and OpenSSL, define a helper that passes the token to curl through standard input.
 
 ```sh
 agent() {
@@ -50,11 +50,11 @@ agent() {
 agent http://127.0.0.1:18080/v1/status
 ```
 
-Look for `state`, `players.online` and `players.max`. A roster can be partial. Available tick and memory readings vary by runtime. See [game measurements](status.md#game-measurements).
+Look for `state`, `players.online` and `players.max`. The list of names can be partial, and [tick readings](status.md#game-measurements) depend on the server software.
 
 ## Send a command
 
-For a running Paper server, send a single command without the leading slash. A successful request returns HTTP 204. Check the logs for the game's reply.
+Send one command without the leading slash. HTTP 204 only confirms that the command was sent. Read the game's reply in the logs.
 
 ```sh
 agent -H 'Content-Type: application/json' \
@@ -62,6 +62,6 @@ agent -H 'Content-Type: application/json' \
 agent 'http://127.0.0.1:18080/v1/logs?tail=20'
 ```
 
-Stop port-forwarding with Ctrl+C. If a token is disclosed, rotate the Secret. The agent re-reads the mounted file every five seconds, after Kubernetes has updated the mount.
+Stop port-forwarding with Ctrl+C. If the token leaks, change the Secret. The agent rereads the mounted file every five seconds, once Kubernetes has updated it.
 
-See the [HTTP API](api.md#http-api) for file operations, preconditions and backups.
+The [HTTP API](api.md#http-api) also covers files and backups.

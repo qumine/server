@@ -1,14 +1,18 @@
 # Back up and restore a world
 
-For a simple offline copy, [stop the server](worlds.md#stop-and-restart) and snapshot the claim with your storage provider. For a portable tar.zst archive use the agent. Keep a private copy of the release version, values, locks and content pins alongside the backup. Preserve the original claim until you have joined the restored copy.
+The simplest backup is offline: [stop the server](worlds.md#stop-and-restart) and snapshot the claim with your storage provider. This page covers the agent's portable tar.zst archives.
+
+Keep a private copy of the release version, values, runtime locks and content checksums with every backup. Keep the original claim until you have joined the restored copy.
 
 ## Prepare an upload
 
-Use the [quickstart](quickstart.md) namespace and adapt all example names. You need kubectl, jq, permission to create Jobs, Secrets and claims, and an S3-compatible store with a trusted signing client. The completion example uses the AWS CLI with an authorized profile. Keep credentials on the administrator's machine. Use a new private working directory outside Git and run `umask 077` before creating files.
+You need kubectl, jq, permission to create Jobs, Secrets and claims, and S3-compatible storage with a client that can sign URLs. The examples use the names from the [quickstart](quickstart.md) and the AWS CLI. Keep the storage credentials on your computer. Work in a new private directory outside Git and run `umask 077` before you create files.
 
-1. Initiate a new multipart upload for a unique object key. Keep the upload ID. Have your signing client issue an HTTPS **UploadPart PUT** URL for each part, numbered from 1 in order, for that same key and upload ID. Allow time for scheduling and transfer. A single presigned PutObject URL is unsuitable.
-2. Save the following as `backup.json`. Replace both placeholder URLs with the full signed URLs and choose a unique operation ID. This small example allows two 64 MiB parts, up to 128 MiB compressed. Increase both the URL count and byte cap for larger worlds. Allow space on /data for a spool file. See [limits and exclusions](jobs.md#upload-and-archive-limits).
-3. Choose **one** upload path below. Never reuse a multipart upload for another attempt. Restrict access to request files and Secrets and keep signed URLs out of logs, tickets and command arguments.
+1. Start a multipart upload for a new object key and keep its upload ID. Sign one HTTPS **UploadPart PUT** URL per part for that key and upload ID, numbered from 1 in order. Make them last long enough for scheduling and the transfer. A presigned PutObject URL does not work.
+2. Save this as `backup.json` with your URLs and an ID you have not used before. It allows two parts of 64 MiB, so 128 MiB compressed. For a larger world, add URLs and raise `maxBytes`. Parts over 16 MiB need free space on `/data`. See [limits and exclusions](jobs.md#upload-and-archive-limits).
+3. Follow **either** the offline or the live path below. Every attempt needs a new multipart upload.
+
+Anyone with a signed URL can use it, so keep these files and Secrets private and the URLs out of logs, tickets and command arguments.
 
 ```json
 {
@@ -28,9 +32,11 @@ Use the [quickstart](quickstart.md) namespace and adapt all example names. You n
 
 ## Offline backup
 
-Use this path for **Folia, native Bedrock and Pumpkin**, or whenever a plugin needs a clean shutdown. No management token or game process is needed. Confirm the source PVC name [while the Pod is running](worlds.md), warn players and [scale down](worlds.md#stop-and-restart). Wait for a clean save and Pod deletion. Keep any reconciler from starting another writer. An empty source or the wrong mount can produce a useless archive.
+Use this for **Folia, native Bedrock and Pumpkin**, and whenever a plugin needs a clean shutdown. It needs no management token.
 
-Save this as `archive-job.yaml`. Replace the claim with the recorded source. Use the verified server image for your release, preferably by digest. The example uses the Paper Java 25 image. The Job runs only the agent. The source must be writable for temporary files. Keep the request Secret under the Kubernetes 1 MiB limit.
+[Note the claim's name](worlds.md) while the Pod is running, warn players and [stop the server](worlds.md#stop-and-restart). Wait for the save to finish and the Pod to disappear, and make sure nothing starts another one on the volume. The wrong or an empty claim can give you a useless archive.
+
+Save this as `archive-job.yaml` with your claim name. Use the [verified](releases.md#verify-delivery) image of your release, preferably by digest. The example uses the Java 25 image. The claim must be writable for temporary files.
 
 ```yaml
 apiVersion: batch/v1
@@ -71,9 +77,9 @@ spec:
           emptyDir: {}
 ```
 
-Public HTTPS on port 443 works by default. For private upload storage or a nonstandard port, set `env: [{name: QUMINE_BACKUP_ORIGIN, value: "https://bucket.example.org:9000"}]` on this container using the exact trusted origin. Limit egress to the intended destination. The chart's settings do not propagate to a separately created Job.
+By default the Job can upload only to public HTTPS addresses on port 443. For private storage or another port, add `env: [{name: QUMINE_BACKUP_ORIGIN, value: "https://bucket.example.org:9000"}]` to the container with the exact origin you trust. The chart's settings do not apply to this Job. Limit its egress to the storage.
 
-Run each command only after the previous one succeeds. Stop on a name collision. Never use a stale Secret.
+Run each command only after the previous one succeeded. If a name is already taken, stop, and never reuse an old Secret. A Secret holds at most 1 MiB.
 
 ```sh
 kubectl -n games create secret generic survival-archive-request --from-file=request.json=backup.json
@@ -84,17 +90,21 @@ kubectl -n games get pods -l job-name=survival-archive -o json |
 jq -e 'select(.phase == "Succeeded") | .backup' result.json > operation.json
 ```
 
-Check the Job and its Pod events on timeout. These commands read the JSON termination message because Pod logs can mix diagnostics with the result. Inspect `kubectl -n games logs job/survival-archive` privately on failure. A timeout can leave a writer active. Confirm the Pod has exited before [cleanup](#cleanup-and-recovery) or restart. Continue to [finish the upload](#finish-the-upload).
+The result comes from the Pod's termination message, because the logs can mix it with diagnostics. If the Job fails or times out, check its Pod events and read `kubectl -n games logs job/survival-archive` in private. The Pod can still be running after a timeout. Wait for it to exit before you [clean up](#cleanup-and-recovery) or restart the server.
+
+Otherwise, [finish the upload](#finish-the-upload).
 
 ## Live backup
 
-Use this only on a running Java server that supports `save-off`, `save-all flush` and `save-on`. On Paper and Forge before 1.10, and on every server before 1.5, the agent sends `save-all` and waits until the chunks are written, because the flush hangs or does nothing there. Schedule a quiet period. These commands control Minecraft saves. Plugins and external databases may need separate backups.
+This works on a running Java server that supports `save-off`, `save-all flush` and `save-on`. The agent pauses saving, writes the world to disk, uploads the archive and then tries to turn saving back on. It covers Minecraft's own files. Plugins and external databases may need their own backups.
 
-The agent allows **30 minutes** from accepting a live backup through `save-off`, flush, archiving and all upload attempts. Set a positive duration with `qumine-agent run --live-backup-timeout=45m` or use `liveBackupTimeoutSeconds: 2700` in standalone Helm. Choose a window that covers your largest world at the slowest expected upload speed. Longer windows leave more unsaved changes at risk if the server crashes.
+On Paper and Forge before 1.10, and on every server before 1.5, the flush hangs or does nothing. The agent sends `save-all` there and waits until no region file has changed for three seconds.
 
-At the deadline the agent cancels the work and fails the backup. It waits for archive reads and uploads to stop before attempting `save-on` with a separate one-minute retry window. Blocked filesystem calls can delay cleanup. If the agent warns that `save-on` was unconfirmed, check the console immediately. Abort failed multipart uploads at the store. Offline Jobs and explicit save pauses keep their own limits.
+**Deadline.** By default, the whole backup may take **30 minutes**, including all uploads. To change that, set `liveBackupTimeoutSeconds: 2700` in the chart or start the agent with `qumine-agent run --live-backup-timeout=45m`. Allow enough time for your largest world on a slow connection, and pick a quiet period: a crash during the backup can lose the changes made since saving was paused.
 
-[Enable authentication](operations.md#enable-the-management-api) and merge `backupOrigin: "https://bucket.example.org"` into the same values file using the exact scheme, host and optional port of the signed URLs. Omit the trailing slash, path and query. [Apply the change](customize.md#apply-your-changes) before opening the tunnel. Use the [agent shell helper](operations.md#read-status) in this directory.
+At the deadline the backup fails. The agent waits for reads and uploads to stop, then tries `save-on` for up to one minute. A blocked file system can delay this.
+
+**Prepare the server.** [Enable the management API](operations.md#enable-the-management-api) and add `backupOrigin: "https://bucket.example.org"` to the same values file. It is the exact scheme, host and optional port of the signed URLs, without a path, query or trailing slash. [Apply the change](customize.md#apply-your-changes), open the tunnel and define the [agent helper](operations.md#read-status) in this directory.
 
 ```sh
 base=http://127.0.0.1:18080/v1
@@ -104,11 +114,13 @@ agent "$base/backups/survival-001" > operation.json
 jq '{phase,parts,sizeBytes,message}' operation.json
 ```
 
-HTTP 202 accepts the operation. Repeat the last two commands with your ID until `Succeeded` or `Failed`. The agent pauses saves, flushes, streams the archive and attempts to resume saving even on failure. Saving that was already off stays off. Confirm save state in the console before allowing play. If resumption fails, restore saving manually or stop cleanly. See [save behavior](api.md#live-uploads-and-save-control).
+HTTP 202 means the backup has started. Repeat the last two commands with your ID until the phase is `Succeeded` or `Failed`.
+
+**Check in the console that saving is back on** before you let players in, whether the backup succeeded or not. If the agent logs a warning that it could not confirm `save-on`, act right away: turn saving on in the console or stop the server cleanly. If saving was already off before the backup, it stays off. See [save control](api.md#live-uploads-and-save-control).
 
 ## Finish the upload
 
-A successful agent operation means the parts transferred. **Complete the multipart upload** using the store's part numbers and ETags. These AWS CLI commands assume the example fits one page of results. Replace the bucket, key and upload ID. Run in Bash and stop on any error.
+The agent transfers the parts. **You complete the multipart upload** with the part numbers and ETags from the store. These commands assume that the parts fit on one page of results. Replace the bucket, key and upload ID, run them in Bash and stop on any error.
 
 ```sh
 bucket=example-bucket
@@ -126,26 +138,30 @@ wc -c < verified.tar.zst
 jq '{sha256,sizeBytes}' operation.json
 ```
 
-Compare both size and SHA-256 with the agent's receipt. A multipart ETag is not an archive checksum. Investigate any mismatch. Keep the independently verified digest and object version securely. After an offline backup, [remove the Job and Secret](#cleanup-and-recovery) and restart the original only when the volume is free.
+The size and SHA-256 must match the agent's result. A multipart ETag is not a checksum of the archive. Investigate any difference, and store the verified digest and object version somewhere safe.
+
+After an offline backup, [remove the Job and Secret](#cleanup-and-recovery), then restart the server once the volume is free.
 
 ## Verify a local backup
 
-From the Server source checkout, use Go to rehearse extraction before provisioning a claim. Keep the archive and trusted receipt outside the live data directory. Use the digest saved at backup time. Computing a new digest from the file under test would miss later damage.
+You can test an archive without a cluster. Run this from a Server source checkout with Go, with the archive and the agent's result stored away from the live data.
 
 ```sh
 go run ./cmd/verify-backup -checksum "sha256:$(jq -er '.sha256' operation.json)" \
   -max-bytes 8589934592 verified.tar.zst
 ```
 
-The positive byte limit applies separately to the archive and its expanded files. Choose a local `TMPDIR` away from live data with space for both. The command checks a private copy against the supplied SHA-256 or SHA-512 digest, extracts it, normalizes the world name and requires a nonempty regular `level.dat`. It removes its temporary directory on return and leaves the input in place.
+Use the digest saved at backup time. A new digest of the same file would not reveal later damage. `-max-bytes` limits the archive and its extracted files separately, and `TMPDIR` needs space for both, away from the live data.
 
-Success prints JSON with detected `world.softwareType` and Java `world.dataVersion` (zero when unknown or native). Optional `recordedPins` come from the writable software marker. Compare the recorded distribution, game version, loader and build with your saved deployment settings before reuse. These hints may be stale. A nonzero exit means verification failed.
+The command checks the SHA-256 or SHA-512 digest, extracts a temporary copy and requires a nonempty `level.dat`. It exits nonzero on failure and never changes the archive.
 
-This local tool runs outside the server image. It never launches Minecraft or checks every chunk. Test playability on a separate restore. [QuMine Operator](https://operator.qumine.io/docs/backups/) handles managed storage, schedules and backup history.
+On success it prints the detected `world.softwareType` and, for Java, `world.dataVersion` (zero if unknown or native). `recordedPins` may list the software, game version, loader and build. That record can be out of date, so compare it with your saved settings.
+
+This does not start Minecraft or check every chunk. Restore a separate copy to test that. [QuMine Operator](https://operator.qumine.io/docs/backups/) can manage storage, schedules and history for you.
 
 ## Restore a separate copy
 
-Choose an unused claim name. Save this as `restore-pvc.yaml` and run `kubectl -n games create -f restore-pvc.yaml`. Allow space for the download **and** expanded files at the same time. The example assumes a default StorageClass and a small world.
+Save this as `restore-pvc.yaml` with an unused claim name and run `kubectl -n games create -f restore-pvc.yaml`. The volume needs space for the download **and** the extracted files at the same time. The example uses the default StorageClass and suits a small world.
 
 ```yaml
 apiVersion: v1
@@ -157,7 +173,7 @@ spec:
     requests: {storage: 20Gi}
 ```
 
-Create a new `restore.json` with a presigned HTTPS GET URL for the verified object and its actual digest. The example limits both download and extraction to 8 GiB each. Keep dimensions intact by omitting [resetDimension](jobs.md#regenerating-terrain-during-a-restore).
+Save this as `restore.json` with a presigned HTTPS GET URL and the digest you verified. `maxBytes` limits the download and the extracted files to 8 GiB each. To regenerate the Nether or End, see [resetDimension](jobs.md#regenerating-terrain-during-a-restore).
 
 ```json
 {
@@ -169,7 +185,7 @@ Create a new `restore.json` with a presigned HTTPS GET URL for the verified obje
 }
 ```
 
-Copy the Job YAML to `restore-job.yaml`. Change metadata.name to `survival-restore`, secretName to `survival-restore-request` and claimName to **survival-copy**. Double-check all three before creating anything. Never point a restore at the source claim.
+Copy the Job from the [offline backup](#offline-backup) to `restore-job.yaml`. Set `metadata.name` to `survival-restore`, `secretName` to `survival-restore-request` and `claimName` to **`survival-copy`**. Check all three before you continue, and never point a restore at the source claim.
 
 ```sh
 kubectl -n games create secret generic survival-restore-request --from-file=request.json=restore.json
@@ -180,20 +196,31 @@ kubectl -n games get pods -l job-name=survival-restore -o json |
 jq -e 'select(.phase == "Succeeded") | .restore.world' restored.json
 ```
 
-Check the reported Java software and data version against the saved configuration. Detection can be incomplete, especially for native worlds. Inspect the [archive layout](jobs.md#job). Remove the restore Job and Secret after it exits. Use a **new release** and [mount the restored claim](worlds.md#bring-an-existing-world) with the original version, loader and content. Keep it private and isolate any plugins that write to external services. For example, with an original private Paper install and its matching values, merge `storage: {existingClaim: survival-copy}` into a copy of the values. Keep the Service internal and use a new release name such as `recovery` in the [install command](quickstart.md#from-a-published-release), pinning the [original chart version](helm.md#choosing-a-release). Forward `service/recovery-server` to test it. The first start downloads the runtime again. Join, inspect builds and player inventories, restart and rejoin before switching traffic.
+Compare the reported software and data version with your saved configuration. Detection can be incomplete, especially for native worlds. If the layout looks wrong, see [how archives are restored](jobs.md#world-layout). Then [remove the Job and Secret](#cleanup-and-recovery).
+
+Start the copy as a **new release** with the original version, loader and content:
+
+1. Copy your values file and add `storage: {existingClaim: survival-copy}`. Keep the copy private, and isolate plugins that write to external services. On Bedrock, remove the original `server-public-ip` or replace it with the copy's own address.
+2. Use the [install command](quickstart.md#from-a-published-release) with a new release name, such as `recovery`, and the [original chart version](helm.md#choosing-a-release). The first start downloads the game again.
+3. Join the copy. For Java, keep the Service internal and forward `service/recovery-server`. For Bedrock, use a separate address with TCP and UDP 19132, restrict who can reach it and follow the [connection checks](bedrock.md#check-a-player-connection).
+4. Check builds and inventories, restart, and join again before you move players over.
 
 ## Cleanup and recovery
 
-After collecting the results and confirming the corresponding Job has terminated, delete only resources created for that attempt. For a live upload there is no Job. Run each pair only for the operation you performed.
+Once you have the result and the Job's Pod has exited, delete only what you created for that attempt. A live backup has no Job. After an offline backup:
 
 ```sh
 kubectl -n games delete job survival-archive --wait
 kubectl -n games delete secret survival-archive-request
 ```
 
+After a restore:
+
 ```sh
 kubectl -n games delete job survival-restore --wait
 kubectl -n games delete secret survival-restore-request
 ```
 
-Remove private request files and expire signed URLs. Abort any failed, incomplete upload through your storage client after confirming its ID. Use fresh URLs for a retry. On a failed restore, keep the source untouched, inspect the failure and retry on a new empty volume. Never remove an unfinished restore marker by hand. If validation fails after cutover, stop the copy before returning traffic to the original and account for any newer player changes. [Claim deletion](worlds.md#permanently-delete-a-world) is a separate decision.
+Delete the private request files. Expire the signed URLs, or keep them private until they have expired. If an upload failed, check its ID and abort it in your storage client. A retry needs new URLs.
+
+If a restore fails, leave the source alone, find the cause and retry on a new empty volume. Never remove an unfinished restore marker by hand. If you find a problem after moving players to the copy, stop the copy before you send them back to the original, and remember that the original lacks everything they did since.

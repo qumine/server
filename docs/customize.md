@@ -1,6 +1,6 @@
 # Settings and addons
 
-Keep a single values file for each release. Start with the [quickstart](quickstart.md) and save a backup before changing game software or the content that loads with a world.
+Keep one values file per release, starting with the one from the [quickstart](quickstart.md). [Back up the world](worlds.md#choose-a-backup-method) before you change the game software or its mods.
 
 ## Choose a server
 
@@ -13,11 +13,11 @@ Keep a single values file for each release. Start with the [quickstart](quicksta
 | A native Bedrock world | [Bedrock Dedicated Server](bedrock.md) |
 | A Rust server for Java clients | Pumpkin on a new volume |
 
-Use an exact game version in quotes. The [version guide](compatibility.md) explains how the agent resolves builds and pins. The [chart table](helm.md#software-and-versions) lists the bundled selections.
+Write the exact game version in quotes. The [chart table](helm.md#software-and-versions) lists the bundled versions, and [Versions and upgrades](compatibility.md) covers the others.
 
 ## Change a Paper setting
 
-Replace the quickstart `world.yaml` with this example. For a customized file, merge the fields into the existing maps and update the matching property by name. Keep each YAML key only once. This example changes the player limit, the message shown in the multiplayer list and the view distance.
+This `world.yaml` changes the player limit, the message in the multiplayer list and the view distance. If you already customized yours, merge these fields into it. Each YAML key may appear only once, and a property is identified by its name.
 
 ```yaml
 software: Paper
@@ -32,7 +32,7 @@ properties:
 
 ## Add a plugin
 
-Get the HTTPS download URL for the exact build and its publisher’s checksum. Replace the placeholders and append this block only if the file has no `addons` key. Otherwise append just the list item under the existing key. A version page is not a JAR download.
+Get the HTTPS link to the JAR itself, not to its version page, and the publisher's checksum. If your file already has an `addons` key, add only the list item to it.
 
 ```yaml
 addons:
@@ -42,13 +42,13 @@ addons:
     checksum: "sha256:<64 lowercase hex digits>"
 ```
 
-The agent verifies the download before installing it as `plugins/ExamplePlugin.jar`. Choose a name distinct from any files you manage manually. Only install code from sources you trust. Helm values and rendered chart configuration are not secret storage.
+The agent verifies the download and installs it as `plugins/ExamplePlugin.jar`. Pick a name that no file you manage by hand already uses. Only install code you trust, and keep secrets out of Helm values.
 
-For a loader-based server, use `kind: Mod` and a compatible JAR. For a collection of mods, see [Modrinth modpacks](helm.md#modrinth-modpacks) or [bring your own server ZIP](helm.md#bring-your-own-server-zip). Bedrock uses [resource and behavior packs](bedrock.md#add-resource-and-behavior-packs).
+For a mod, use `kind: Mod` and a JAR for your loader. For a collection of mods, use a [Modrinth modpack](helm.md#modrinth-modpacks) or [your own server ZIP](helm.md#bring-your-own-server-zip). Bedrock uses [resource and behavior packs](bedrock.md#add-resource-and-behavior-packs).
 
 ## Pin a content file
 
-From a source checkout with Go installed, run one command per file. Replace the example names and URLs with your own. Each command writes a Helm fragment to standard output. Review it before merging it into your values file.
+`catalog pin` checks a pack, plugin or mod and prints the Helm values for it. Run it from a source checkout with Go installed, one file at a time, and review the output before you merge it. The server is not touched.
 
 ```sh
 go run ./cmd/catalog pin --url https://example.org/trial.mrpack trial.mrpack
@@ -58,17 +58,20 @@ go run ./cmd/catalog pin --target fabric:1.21.1@0.20.1 --name ExampleMod --url h
 go run ./cmd/catalog pin https://modrinth.com/modpack/PROJECT/version/VERSION
 ```
 
-For local files, the helper checks the file and hashes its complete contents with SHA-512. Supply the public HTTPS download that serves those same bytes. The helper neither uploads the file nor contacts that URL. For a [server ZIP](helm.md#bring-your-own-server-zip), you can instead place the file under its original name on a separate claim and pass `--claim`. URLs appear in the ConfigMap. Keep private links and tokens out of the command, including URL paths. Credentials, queries and fragments are rejected.
+- **Local files** are hashed with SHA-512. Pass the public HTTPS `--url` that serves the same bytes: the command neither uploads the file nor contacts that address. For a [server ZIP](helm.md#bring-your-own-server-zip) you can pass `--claim` instead and place the file under its original name on that claim.
+- **Modrinth** links must name one exact version: a mod, plugin or modpack version page, `https://api.modrinth.com/v2/version/ID` or the versioned CDN file. Prefer the version ID. The command downloads the primary or only file and verifies its published SHA-512. If it cannot tell which file you mean, use the CDN link.
+- **`--target`** is the exact game and loader version from the author. Plugins take the server and game version without a loader. Omit it for a `.mrpack`, which names its own versions. Modrinth JARs and ZIPs need it too.
+- **`--name`** is the addon name for a JAR, without the `.jar` extension.
 
-A `.mrpack` supplies its own Minecraft and loader versions. For ZIPs and mods, get the exact `--target` from the author. For a plugin, supply the server and game version without a loader. Use `--name` without the JAR extension. The helper checks pack structure, plugin descriptors and the agent’s mod compatibility rules. It cannot prove that plugins work together or that all dependencies are present.
+URLs end up in a ConfigMap, so never use a private link or a token in the path. The command rejects credentials, queries and fragments.
 
-For Modrinth, supply an exact mod, plugin or modpack version page, a `https://api.modrinth.com/v2/version/ID` URL or the exact versioned CDN file. Prefer the version ID. The helper downloads the primary or sole file and verifies its published SHA-512. If selection is ambiguous, use the CDN file URL. The same target and name flags apply to remote JARs and ZIPs.
-
-Generating values leaves the server untouched. Before applying them, back up your world, check the game and loader selection and merge addon lists. Keep your existing EULA choice. On the next start the agent checks the configured content against the world and installs changes under the [usual ownership rules](runtime.md#run).
+It checks the pack structure, plugin descriptors and the agent's mod compatibility rules. It cannot tell whether plugins work together or whether a dependency is missing.
 
 ## Apply your changes
 
-Game settings and addon changes restart the Pod. Use your existing chart version and include all previous values you intend to keep. This example assumes you already accepted the [Minecraft EULA](https://aka.ms/MinecraftEULA) at installation. Install jq to read the installed chart version. Helm replaces lists, so keep all desired entries.
+Changes to game settings or addons restart the Pod. At the next start the agent checks the configured content against the world and follows its [file ownership rules](runtime.md#run).
+
+Upgrade with your chart version and your complete values file, because Helm replaces lists instead of merging them. This example needs jq and repeats your acceptance of the [Minecraft EULA](https://aka.ms/MinecraftEULA).
 
 ```sh
 CHART_VERSION=$(helm list -n games --filter '^survival$' -o json | jq -er '.[0].chart | sub("^qumine-server-"; "")') || exit 1
@@ -77,6 +80,6 @@ helm upgrade survival oci://ghcr.io/qumine/charts/qumine-server \
   --set eulaAccepted=true --wait --timeout 12m
 ```
 
-For a source install, pass `./charts/server` instead of the registry URL and version, and keep the local image overrides from the [quickstart](quickstart.md#from-source).
+For a source install, pass `./charts/server` instead of the registry URL and version, and keep the image overrides from the [quickstart](quickstart.md#from-source).
 
-If an update stops at an addon conflict, inspect the destination and back it up before making changes. See the [agent’s file ownership rules](runtime.md#run).
+If the start fails with an addon conflict, back up the named file before you change or remove it.

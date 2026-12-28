@@ -2,9 +2,15 @@
 
 ## Public acceptance test
 
-Review and accept the [Minecraft EULA](https://aka.ms/MinecraftEULA) before running a real server. Use a disposable world on the provider under test, two signed-in Bedrock clients on external networks and a distinctive `game.motd` such as `QuMine acceptance`. Use a visible texture and an in-world behavior you can recognize. Confirm that both test accounts are permitted to join. Keep all agent and console endpoints private.
+Use this test before you claim that Bedrock works on a hosting provider. Accept the [Minecraft EULA](https://aka.ms/MinecraftEULA) first. You need:
 
-1. Inspect the **actual** Service. Use its assigned address and confirm both protocols are published. Inspect the Pod's effective `server.properties` for the advertised IP and shared port. Substitute the actual namespace and name for an operator-managed server.
+- a disposable world on that provider, with a distinctive `game.motd` such as `QuMine acceptance`
+- a resource pack with a visible texture and a behavior pack whose effect you can recognize in the game
+- two signed-in Bedrock clients on networks outside the cluster, with accounts that may join
+
+Keep the agent API and console private throughout.
+
+1. Look at the **actual** Service. Note its address and confirm that it publishes TCP and UDP. Check the announced IP and shared port in the Pod's `server.properties`. For an Operator-managed server, use its own namespace and names.
 
    ```sh
    kubectl -n games get service bedrock-world-server -o wide
@@ -13,25 +19,29 @@ Review and accept the [Minecraft EULA](https://aka.ms/MinecraftEULA) before runn
      grep -E '^server-(public-ip|port|udp-ports)=' /data/server.properties
    ```
 
-2. From outside the cluster, run the command below from the Server repository. Replace the address with the Service's reachable IP. A successful response verifies the name, version, protocol and player count reported by the HTTP card.
+2. From outside the cluster, run this in the Server repository with the Service's reachable IP. It checks the name, version, protocol and player count on the server card.
 
    ```sh
    address='192.0.2.18:19132'
    go run ./cmd/qumine-agent bedrock-check --address "$address" --name 'QuMine acceptance'
    ```
 
-3. Connect **two real clients at once** to that address. Each player should receive the resource pack, see the other move and see a change the other makes. Exercise the behavior pack and leave a distinctive marker at recorded coordinates. Confirm the server card reports both players while these checks run.
+3. Connect **two real clients at once**. Each player should receive the resource pack, see the other move and see a change the other makes. Use the behavior pack and leave a marker at coordinates you write down. While both are online, confirm that the card counts two players.
 
    ```sh
    go run ./cmd/qumine-agent bedrock-check --address "$address" \
      --name 'QuMine acceptance' --players 2 --timeout 3m
    ```
 
-4. Have the players disconnect. Replace the Pod through your normal deployment procedure, keeping the claim. Record the new Pod UID and advertised address. Repeat steps 1–3. Verify both players rejoin the same world and see the marker.
-5. Stop the server cleanly and back up the volume. Restore into a separate empty claim using the same game and pack selection. Start it with the restored server's address. Repeat steps 1–3 including both clients, the marker and both pack effects.
+4. Have both players disconnect. Replace the Pod the way you normally deploy, keeping the claim. Note the new Pod UID and announced address, then repeat steps 1–3. Both players must rejoin the same world and see the marker.
+5. Stop the server cleanly and back up the volume. Restore into a separate empty claim with the same game and packs, and start it with its own address. Repeat steps 1–3 with both clients, and check the marker and both pack effects.
 
-A passing result requires the in-game observations in **all three rounds**. Player counts alone cannot prove delivery of a specific packet or that both clients used the public route. Record the provider, load balancer type, Service address, Pod UIDs, game and client versions, pack IDs, backup identifier and outcomes. Omit account names and credentials. A card with failed joins calls for checking UDP forwarding and the advertised IP first. A missing card calls for checking TCP, BDS startup and discovery.
+The test passes only if the players saw all of this in the game in **all three rounds**. A player count does not prove that packets arrived or that both clients used the public route.
+
+Record the provider, load balancer type, Service address, Pod UIDs, game and client versions, pack IDs, backup identifier and results. Leave out account names and credentials.
+
+If the card appears but joining fails, check UDP forwarding and the announced IP first. If there is no card, check TCP, the server's startup and discovery.
 
 ### Local evidence
 
-The disposable image test in [test/smoke](../test/smoke/smoke_test.go) reads the server card from the Docker host and checks a linked resource and behavior pair with a script on initial startup, cached restart and a fresh-volume restore. It checks BDS's behavior stack, both manifests and activation files, a saved world marker and the number of archive downloads. It also changes the operators and the allowlist while the server runs. These checks do not certify public gameplay or a cloud provider.
+The [smoke test](../test/smoke/smoke_test.go) for the image runs a disposable server three times: on first start, from the cache and restored to a new volume. It reads the server card from the Docker host, checks a linked resource and behavior pack with a script, a saved marker in the world and the number of pack downloads, and changes the operators and the allowlist while the server runs. None of this proves that players can join over a public network or a particular provider.

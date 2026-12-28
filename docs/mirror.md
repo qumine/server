@@ -1,12 +1,12 @@
 # QuMine runtime mirror
 
-Use one private cache across independent worlds. A local installation cache still takes priority. The first request for a missing file downloads and verifies the pinned bytes. Simultaneous callers share the transfer. Later requests reuse the file, and the server agent checks the hash again.
-
-See [Logs and metrics](monitoring.md) for cache hits, transferred bytes and upstream failures.
+The mirror is a private cache of game downloads for several servers. It downloads and verifies a file the first time a server asks for it, then serves it from disk. You don't need it for a single server, which already keeps its own installation.
 
 ## Install
 
-This optional chart is built from source. Use Docker, a writable private registry, Kubernetes 1.35+, Helm 3.8+, kubectl, a storage provisioner and a network plugin enforcing NetworkPolicy. Check the target context and existing namespace labels. Run from the Server repository. Set `IMAGE` to a tag in your private registry and use the same Server revision as your runtime catalog. For repeatable deployments, install the image by its pushed digest.
+You build this optional chart from source. You need Docker, a private registry you can push to, Kubernetes 1.35+, Helm 3.8+, kubectl, a storage provisioner and a network plugin that enforces NetworkPolicy.
+
+Run this in the Server repository, at the same revision as your servers' release. Check your current cluster first. For repeatable deployments, install the image by its pushed digest.
 
 ```sh
 IMAGE=registry.example.org/qumine/mirror:v0.9.0  # Replace with your registry and tag
@@ -17,28 +17,47 @@ helm upgrade --install game ./charts/mirror -n qumine-cache --create-namespace \
 kubectl label namespace games qumine.io/download-mirror=enabled
 ```
 
-The chart installs a single writer, a 16 GiB PVC, a ClusterIP Service and a NetworkPolicy. Change `storage.size`, `storage.storageClassName` or `imagePullSecrets` for your cluster. Choose the client namespaces carefully. The example grants access to the `games` namespace. Use your own namespace labels in `clientNamespaceLabels` to change the selector.
+The chart creates one Pod, a 16 GiB claim, a ClusterIP Service and a NetworkPolicy. Change `storage.size`, `storage.storageClassName` or `imagePullSecrets` for your cluster.
+
+The label in the last command lets Pods in `games` use the mirror. Label only the namespaces that need it, or set `clientNamespaceLabels` to use labels of your own.
 
 ## Connect clients
 
-For the [QuMine Operator chart](https://operator.qumine.io/docs/helm/#runtime-mirrors) use `catalogMirrorService: game-mirror.qumine-cache`. The operator grants game Pods and check Jobs TCP 8090 to the selected mirror Pods. It keeps custom builds and exact upstream resolutions on the existing download path. Each client namespace must also match the mirror's ingress selector. The release name determines the Service name.
+- **Standalone chart:** set `downloadProxy: http://game-mirror.qumine-cache.svc:8090` on a server with a bundled version. The release name `game` determines the Service name. If you restrict egress, allow DNS and TCP 8090 to the mirror Pods.
+- **[Operator](https://operator.qumine.io/docs/helm/#runtime-mirrors):** set `catalogMirrorService: game-mirror.qumine-cache`. Operator opens TCP 8090 from game Pods and check Jobs to the mirror. Custom builds and unlisted versions keep their own download path.
 
-Standalone Server chart deployments can use `downloadProxy: http://game-mirror.qumine-cache.svc:8090` on a bundled release. If you restrict egress, allow DNS and TCP 8090 to the mirror Pods. Use a network plugin that enforces NetworkPolicy. Use a trusted network or a TLS reverse proxy. The service has no user authentication. Do not expose it on the internet.
+The mirror has no user authentication and speaks plain HTTP. Keep it on a trusted network or behind a TLS reverse proxy, and never expose it to the Internet.
 
-## Scope and maintenance
+## What it serves
 
-The mirror index uses the image's [release pins](../charts/server/versions.json) and trusted native, logging, Geyser Standalone and BlueMap pins. Upgrade the mirror before routing Geyser through it. Only the bundled Standalone build is indexed. For another build or an older mirror, set `downloadMirrors.Geyser: ""` for direct downloads or specify a cache serving that build. The sidecar verifies SHA-256 independently and retries through the mirror when a download fails, never directly. The mirror accepts GET and HEAD only at exact `/<host>/<escaped-path>` URLs, with no query, authorization or cookies. An unknown path returns 404. An upstream or integrity failure returns 502. Servers asking for the same file share one download, which continues when one of them disconnects. The service never takes an upstream address from a client. `/healthz` confirms that the index loaded.
+The mirror knows the files of its own release: the [bundled game versions](../charts/server/versions.json), the native servers, logging files, Geyser Standalone and BlueMap. It does not serve:
 
-Unbundled versions, API metadata, Forge and NeoForge installer-managed libraries, addons, modpacks, backups and player authentication are outside the index. Keep the needed upstream connections available. Enable caching only for content you may store and serve privately.
+- unlisted versions and version metadata
+- libraries that Forge and NeoForge installers download themselves
+- addons, modpacks, backups and player authentication
 
-Look for `mirrorHits` and `mirrorMisses` on the agent's installation report. A world using its own installation cache may have zero of both. The mirror rechecks disk entries on first use after restart or a file change. Storage is bounded by the volume. Old pins persist across upgrades. Monitor free space, then resize the claim or rotate the dedicated cache with the writer stopped. Cache loss affects future downloads only. Do not share a cache volume with game Pods. Removing the chart removes its claim.
+Servers still need their own connections for those. Cache only content you are allowed to store and serve privately.
+
+**Geyser.** Upgrade the mirror before you route Geyser through it. For another build or an older mirror, set `downloadMirrors.Geyser: ""` for direct downloads, or name a cache that has the build. The sidecar checks the SHA-256 itself and retries a failed download through the mirror, never directly.
+
+**Requests.** The mirror accepts GET and HEAD for exact `/<host>/<escaped-path>` URLs without a query, authorization or cookies. An unknown path returns 404, and a failed download or check returns 502. Clients cannot make it contact any other address. Servers that ask for the same file share one download, which continues if one of them disconnects. `/healthz` confirms that the file index loaded.
+
+## Maintenance
+
+- **Is it used?** Look for `mirrorHits` and `mirrorMisses` in a server's [installation report](status.md#installation-diagnostics). Both are zero if the server started from its own cache. [Metrics](monitoring.md#reading-the-metrics) show hits, bytes and upstream failures.
+- **Space.** Files of old versions stay until you remove them. Watch the free space, then resize the claim, or stop the mirror and empty the cache. Losing the cache only means that files are downloaded again.
+- **Integrity.** The mirror checks a file again when it is first used after a restart or a change on disk, and each server checks it too.
+
+Never share the cache volume with a game Pod.
 
 ## Remove the mirror
 
-Clear all clients’ `downloadProxy` and per-software overrides first. Apply the changes, check cold downloads and confirm no other release depends on the cache. Record any custom configuration. Unlike the Server chart, **uninstalling the mirror deletes its PVC** and may erase the cached files.
+Clear `downloadProxy` and the per-software overrides on every client first, apply the changes and check that a server can download without the mirror. Make sure no other release depends on the cache, and note any custom configuration.
+
+Unlike the Server chart, **uninstalling the mirror deletes its claim**. Depending on the volume's reclaim policy, this erases the cached files.
 
 ```sh
 helm uninstall game -n qumine-cache --wait
 ```
 
-Keep shared namespaces and labels. Remove the client label only if you added it exclusively for this mirror and no other policy uses it.
+Keep shared namespaces. Remove the client label only if you added it for this mirror and no other policy uses it.

@@ -1,10 +1,10 @@
 # Verify a QuMine Server release
 
-Use the [stable release assets](https://github.com/qumine/server/releases) to verify the chart, catalog and runtime images before deployment. The catalog uses digest references for Operator. The [standalone chart](helm.md#choosing-a-release) selects the matching runtime by default.
+Check the chart, catalog and runtime images of a [stable release](https://github.com/qumine/server/releases) before you deploy them. The [standalone chart](helm.md#choosing-a-release) uses the matching images by itself. QuMine Operator uses the image digests in the catalog.
 
 ## Verify delivery
 
-Use Bash, shasum, a current authenticated GitHub CLI and a fresh directory. Replace the example version with the release you intend to use. Check [release immutability](https://docs.github.com/en/code-security/how-tos/secure-your-supply-chain/secure-your-dependencies/verify-release-integrity) first.
+You need Bash, shasum and a current GitHub CLI that is signed in. Start in an empty directory and set the release you want. This checks that the [release is immutable](https://docs.github.com/en/code-security/how-tos/secure-your-supply-chain/secure-your-dependencies/verify-release-integrity) and that the files match their checksums.
 
 ```sh
 set -eu
@@ -17,7 +17,7 @@ gh release verify-asset "$tag" checksums.txt -R "$repo"
 shasum -a 256 -c checksums.txt
 ```
 
-Then check [build provenance](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations) for the files, the six runtime indexes and the Helm OCI manifest. Sign in to GHCR for OCI verification. The chart archive checksum and OCI manifest digest are different. For a known commit, also pass `--source-digest` with its full SHA.
+Then check the [build provenance](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations) of the files, the six runtime images and the chart in the registry. Sign in to GHCR first. If you know the release's commit, also pass its full SHA with `--source-digest`.
 
 ```sh
 verify_server() {
@@ -33,22 +33,24 @@ while IFS=@ read -r image digest; do
   verify_server "oci://${image%:*}@$digest"
 done < images.txt
 chart=oci://ghcr.io/qumine/charts/qumine-server
-if [ "$tag" = v0.2.0 ]; then
-  digest=sha256:a1d04b8ce48c93b014ea0977c7bbcac09d719a6fe33eda3527b60d3d0fd27ebb
-  gh attestation verify "$chart@$digest" -R "$repo" \
-    --signer-workflow "$repo/.github/workflows/recover-v0.2.0.yml" \
-    --source-ref refs/heads/main
-  mkdir pulled
-  helm pull "$chart" --version "$version" --destination pulled >pull.log 2>&1
-  grep -Fx "Digest: $digest" pull.log
-  cmp "qumine-server-$version.tgz" "pulled/qumine-server-$version.tgz"
-else
-  verify_server "$chart:$version"
-fi
+verify_server "$chart:$version" # v0.2.0 needs the commands below instead
 ```
 
-For v0.2.0, the [original run](https://github.com/qumine/server/actions/runs/50880428609) uploaded the Helm manifest but failed to tag it. Only the OCI manifest uses recovery provenance from `main`. To pin that check, pass the reviewed recovery run’s commit to `--source-digest`. The archive, catalog, checksums and runtime indexes retain the signed tag’s provenance at `da9b749fa7f817ec64624f143107859baef9ab40`.
+Stop if a check fails. Keep the verified chart and image digests with your deployment records. The chart archive's checksum and its digest in the registry are different values.
 
-Stop on a failed check. Keep the verified chart and image digests with your deployment record.
+### The v0.2.0 chart
 
-Maintainers can find the [release procedure](maintenance.md) in the repository.
+The [release run](https://github.com/qumine/server/actions/runs/50880428609) for v0.2.0 uploaded the chart but failed to tag it, so a recovery run on `main` did. For that release, you also need Helm. Replace the last command above with these. They check the recovery run and compare the chart in the registry with the release's archive.
+
+```sh
+digest=sha256:a1d04b8ce48c93b014ea0977c7bbcac09d719a6fe33eda3527b60d3d0fd27ebb
+gh attestation verify "$chart@$digest" -R "$repo" \
+  --signer-workflow "$repo/.github/workflows/recover-v0.2.0.yml" \
+  --source-ref refs/heads/main
+mkdir pulled
+helm pull "$chart" --version "$version" --destination pulled >pull.log 2>&1
+grep -Fx "Digest: $digest" pull.log
+cmp "qumine-server-$version.tgz" "pulled/qumine-server-$version.tgz"
+```
+
+To pin this check to a commit, pass the recovery run's commit to `--source-digest`. Everything else in v0.2.0 comes from the signed tag at `da9b749fa7f817ec64624f143107859baef9ab40`.

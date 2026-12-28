@@ -1,10 +1,10 @@
 # Runtime compatibility
 
-The [release manifest](../charts/server/versions.json) supplies tested defaults. Java servers can also run versions the release did not include. The agent resolves the actual distributor's metadata, checks the Java requirement and verifies the files. Selecting another game or loader version does not require building another image.
+Each release has [tested defaults](helm.md#software-and-versions). Java servers can also run other versions: the agent looks them up with the distributor, checks which Java they need and verifies the files. You don't have to build an image for them.
 
 ## Choose a version
 
-In the [standalone chart](helm.md) use an exact `software` and a quoted `version`. For example, these values select an unlisted Fabric version.
+In the [standalone chart](helm.md), set `software` and an exact, quoted `version`. This example is an unlisted Fabric version.
 
 ```yaml
 software: Fabric
@@ -12,28 +12,28 @@ version: "1.21.4"
 loaderVersion: "0.16.10"
 ```
 
-For the same server under [QuMine Operator](https://operator.qumine.io/docs/software/) put these fields in `spec.software` with `type: Fabric` instead of `software: Fabric`. An administrator must enable upstream resolution in the catalog. Existing catalogs with only `spec.images` retain their exact choices.
+With [QuMine Operator](https://operator.qumine.io/docs/software/), put these fields in `spec.software` and write `type: Fabric` instead of `software: Fabric`. An administrator must enable upstream resolution in the catalog. A catalog with only `spec.images` offers exactly those versions.
 
-| Selection | Without a bundled default | Optional selector |
+| Software | What the agent picks for an unlisted version | You can set |
 |---|---|---|
-| Vanilla | The version must have a server download in Mojang's manifest. | Game version only |
-| Fabric and Quilt | Use the server profile for the exact game. A pack supplies its required loader. Without a pack or explicit loader, select a stable loader. | `loaderVersion` |
-| Forge | Use the requested game's installer. Without a pin use the recommended promotion, falling back to the latest one. | `loaderVersion` |
-| NeoForge | Select a non-prerelease installer for that game. A specific prerelease can be requested explicitly. For 1.20.1 the loader is a `47.1.x`, as in Modrinth packs. | `loaderVersion` |
-| Paper, Folia and Leaf | Select the newest stable build from the distributor. A release with only experimental builds requires an explicit selection. | `build` |
-| Purpur | Supply an exact build and its trusted SHA-256. The project API's MD5 alone is insufficient. | `build` and `buildSHA256` |
-| Pumpkin | Use the bundled pin, or the newest stable GitHub release for another game version, pinned by its `checksums.sha256`. | Game version only |
-| Bedrock | Keep the platform-specific native pin. A Java runtime never substitutes for this executable. | A supported native version |
+| Vanilla | The server download in Mojang's manifest. | Game version only |
+| Fabric and Quilt | The loader the pack requires, otherwise a stable one. | `loaderVersion` |
+| Forge | The recommended installer for that game, otherwise the latest. | `loaderVersion` |
+| NeoForge | An installer for that game that is not a prerelease. You can request a prerelease explicitly. For 1.20.1 the loader is a `47.1.x`, as in Modrinth packs. | `loaderVersion` |
+| Paper, Folia and Leaf | The newest stable build. If there are only experimental builds, you must select one. | `build` |
+| Purpur | Nothing. Supply an exact build and its SHA-256 from a source you trust, because Purpur's API only offers MD5. | `build` and `buildSHA256` |
+| Pumpkin | The newest stable GitHub release for that game, pinned by its `checksums.sha256`. | Game version only |
+| Bedrock | Nothing. Only the bundled version runs, on Linux amd64. | The bundled version only |
 
-The target game needs a supported server layout and one of the shared Java images. A game without a server download, incompatible Java, unsupported installer packaging or missing checksum can still fail. QuMine supports the legacy Java release layouts starting at 1.3.1, Paper starting at 1.7.10, and Forge for 1.5.2, 1.6 and from 1.7.10. The chart chooses the JVM for numbered releases and the agent checks the actual requirement. Use the [release table](helm.md#software-and-versions) to see the tested defaults.
+QuMine supports Vanilla from 1.3.1, Paper from 1.7.10, and Forge 1.5.2, 1.6 and from 1.7.10. A version can still fail if it has no server download, needs a Java version no image has, uses an unsupported installer or lacks a checksum.
 
 Minecraft 1.7.10 and older need Server v0.9.0 or later, and Operator v0.12.0 or later on a managed server. Players on 1.6 and earlier can join through [QuMine Gateway](https://gateway.qumine.io/docs/connections/#minecraft-13-to-16) from v0.6.0.
 
 ### Modrinth packs
 
-The agent reads `minecraft` and the loader dependency in the [Modrinth manifest](https://support.modrinth.com/en/articles/8802351-modrinth-modpack-format-mrpack). Keep `loaderVersion` unset to follow the pack. The game version and loader family must match. If you explicitly requested a different loader version, fix that conflict before proceeding.
+The agent reads the game and loader version from the [pack's manifest](https://support.modrinth.com/en/articles/8802351-modrinth-modpack-format-mrpack). Your game version and loader family must match it. Leave `loaderVersion` unset to follow the pack. If you set another version, the start fails until you fix the conflict.
 
-For example, [Essentially Optimized (Server) 1.0.0](https://modrinth.com/modpack/essentially-optimized-server/version/hCVCQKca) requests Fabric 0.18.2 for Minecraft 1.21.1. The release default is 0.20.1. Both selections use the shared Java 21 image. This pack will select 0.18.2 on a flexible installation. The following example uses the precise archive tested.
+We tested [Essentially Optimized (Server) 1.0.0](https://modrinth.com/modpack/essentially-optimized-server/version/hCVCQKca) for Minecraft 1.21.1. It asks for Fabric 0.18.2, so the agent installs that instead of the release default 0.20.1.
 
 ```yaml
 software: Fabric
@@ -43,7 +43,7 @@ modpack:
   checksum: sha512:43ba819d8caac026c1aa3bfc955d4fdac6b2074a728ec906eee41b7753e9b1b44e98d3d2d409b6d4df59eb122c17d4932f5b79b7748490aaa44998e87a8c18da
 ```
 
-Run this only after reviewing the pack and accepting the [Minecraft EULA](https://aka.ms/MinecraftEULA). Save the example as `world.yaml`.
+Save it as `world.yaml`. Run this only after you reviewed the pack and accepted the [Minecraft EULA](https://aka.ms/MinecraftEULA).
 
 ```sh
 helm upgrade --install modded oci://ghcr.io/qumine/charts/qumine-server \
@@ -53,7 +53,7 @@ helm upgrade --install modded oci://ghcr.io/qumine/charts/qumine-server \
 
 ## Preview an upgrade
 
-Install Go 1.27.5+ and run `catalog preview` in the Server checkout for the candidate release. Supply trusted runtime JSON, a JSON array, or an exported server ConfigMap or ConfigMapList in JSON or YAML. A runtime config is the `config.json` read by the agent. Helm values and MinecraftServer resources are higher-level inputs and must be rendered first.
+`catalog preview` checks a configuration against another QuMine release without touching the server. Install Go 1.27.5+ and check out the Server release you want to upgrade to. Export the active ConfigMap of each server you want to check. Older ConfigMaps may describe worlds that no longer exist.
 
 ```sh
 kubectl -n games get configmap modded-server -o json > candidate.json
@@ -61,23 +61,30 @@ go run ./cmd/catalog preview candidate.json
 go run ./cmd/catalog preview --catalog catalog.yaml --json candidate.json
 ```
 
-The last command additionally requires a downloaded release catalog named `catalog.yaml`. Use `--versions` to point to another release manifest. Use `--catalog` to enforce the candidate administrator's image and Java runtime policy. As in the operator, a server whose software selection does not change may stay on an entry that the catalog deprecates or no longer lists. Without a catalog the command models flexible standalone selection. Export the active ConfigMap for each server you intend to check. Historical ConfigMaps may refer to superseded worlds. Keep exports private and use only trusted inputs because a preview makes network requests to the configured content sources.
+The input can be the agent's `config.json`, a JSON array of them, or an exported ConfigMap or ConfigMapList in JSON or YAML. Render Helm values and MinecraftServer resources first. Only use exports you trust, because the preview contacts the content sources they name, and keep them private.
+
+- `--catalog` applies an administrator's image and Java policy from a release catalog you downloaded, here `catalog.yaml`. As in Operator, a server whose software does not change may stay on an entry the catalog deprecated or dropped. Without this flag, the preview assumes a standalone server.
+- `--versions` points to another release manifest.
 
 | Result | Meaning |
 |---|---|
-| `compatible` | Selection, available metadata, pack and dependency checks passed. A compatible result cannot predict third-party code behavior. |
-| `blocked` | An explicit incompatibility, unavailable release, policy restriction or failed integrity check requires a change. |
-| `unverified` | A timeout or provider failure prevented a decision. Try again without changing the live selection. |
+| `compatible` | The selection, pack and dependency checks passed, as far as metadata was available. Third-party code can still misbehave. |
+| `blocked` | Something is incompatible, unavailable, forbidden by policy or failed an integrity check. Change it first. |
+| `unverified` | A timeout or provider failure prevented an answer. Leave the server as it is and try again. |
 
-The command shares the network check for matching content and runtime selections while checking each world separately within one invocation. It exits nonzero when a selection is blocked or remains unverified. It never starts a game, invokes an installer, writes to a world or calls Kubernetes. When a new version's world format is unknown, it may need to download a verified Mojang server JAR to read `version.json`. A saved runtime's data version is only an estimate of the current world's format. Use [`qumine-agent check --data`](runtime.md#check-an-upgrade) against a read-only snapshot for the actual files.
+The command exits nonzero for `blocked` and `unverified`. It never starts a game, runs an installer, writes to a world or calls Kubernetes. For a version whose world format is unknown, it may download a verified server JAR from Mojang to read it.
+
+The preview only estimates the world's format from the saved configuration. To check the actual files, use [`qumine-agent check --data`](runtime.md#check-an-upgrade) with a read-only snapshot.
 
 ## Keep restarts reproducible
 
-- **Bundled default.** The agent verifies the complete installation against the release digest. A matching cache needs no game metadata requests.
-- **Standalone upstream selection.** The agent remembers the selected build or loader in `.qumine/software.json`. It rechecks distributor metadata, verifies cached input files under `cache/qumine-inputs/` and prepares a private installation. Missing or corrupt inputs are fetched again. Metadata access is required and a third-party installer can make additional requests.
-- **Checked installation.** The operator's candidate Job prepares an unbundled selection in a disposable container and records the exact version, build, world format and installation SHA-256. A matching private copy of `cache/qumine-runtime` works without repeating the installer or contacting version services. Recovery after a cache miss checks the newly prepared installation against that digest.
+What a restart needs from the network depends on how the version was chosen.
 
-A standalone owner can also supply a trusted lock. Use the same runtime image and architecture as the target, with a rendered config that records actual EULA acceptance. For the Fabric example above, use Docker and jq to check the running release’s Java 21 image on the same architecture. This check does not mount the game volume. Keep your original values and run each step only after the preceding command succeeds.
+- **Bundled version.** The release contains a digest of the complete installation. If the cache on the volume matches, the game needs no download or version lookup.
+- **Unlisted version on a standalone server.** The agent remembers the build or loader in `.qumine/software.json` and keeps verified downloads in `cache/qumine-inputs/`. At each start it asks the distributor for metadata again, fetches missing or damaged files and prepares the installation anew. Third-party installers can make requests of their own.
+- **Locked version.** The lock records the exact version, build, world format and the installation's SHA-256. A matching cache starts without version services or an installer. After a cache miss, the new installation must match the lock. For an unlisted version, Operator creates this lock itself in a check Job.
+
+To lock a standalone server, run its image once on the same architecture and add the result to your values. This example locks the Fabric server from above with Docker and jq. It does not mount the world. Run each step only after the previous one succeeded.
 
 ```sh
 CHART_VERSION=$(helm list -n games --filter '^modded$' -o json | jq -er '.[0].chart | sub("^qumine-server-"; "")')
@@ -91,6 +98,6 @@ helm upgrade modded oci://ghcr.io/qumine/charts/qumine-server --version "$CHART_
   --set eulaAccepted=true --wait --timeout 15m
 ```
 
-Regenerate the lock deliberately when changing the image or selected software. A lock protects the installation. Keep the pack checksum and a matching world backup separately.
+The check needs a configuration with an accepted EULA. Create a new lock whenever you change the image or the software. The lock covers the game installation only, so keep the pack's checksum and a matching world backup as well.
 
-The optional [game download mirror](helm.md#download-proxy) handles verified game file transfers. Discovery uses the upstream metadata services. User-controlled mod and pack URLs never go through that mirror. The operator may prepare an unlisted game once in a check Job and again in the actual game Pod on the first boot. A shared mirror can absorb duplicate file transfers.
+The [download proxy](helm.md#download-proxy) carries verified game files. Version lookups go to the upstream services, and mod and pack URLs never use it. Operator may prepare an unlisted version twice, in the check Job and again in the game Pod at the first boot. A shared cache can avoid the second download.

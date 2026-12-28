@@ -1,52 +1,58 @@
 # Backup and restore jobs
 
-Follow the [backup walkthrough](backups.md) for complete requests and Kubernetes mounts.
+For complete requests and Job manifests, follow the [backup guide](backups.md).
 
 ## Upload and archive limits
 
-- Provide 1–10,000 part URLs in order, with a positive byte cap. The agent never uploads more than `maxBytes` or `len(partURLs) × partSize`.
-- Set `partSize` between 5 and 512 MiB. The last part can be smaller. Parts up to 16 MiB are buffered in memory. Larger parts use a spool file in `/data/.qumine/tmp`. Reserve up to one part of free space. The file is unlinked as soon as it is created, so it never shows up in a listing and its space is freed even if the agent is killed.
-- Each part gets four attempts. The timeout per attempt is two minutes plus four seconds per MiB. Redirects fail the upload.
+- Provide 1–10,000 part URLs in order and a positive `maxBytes`. The agent uploads at most `maxBytes` or `partSize` times the number of URLs, whichever is smaller.
+- `partSize` is 5 to 512 MiB. The last part can be smaller. Parts over 16 MiB are written to `/data/.qumine/tmp` first, so keep one part's worth of space free. That file never shows up in a listing, and its space is freed even if the agent is killed.
+- Each part gets four attempts of two minutes plus four seconds per MiB. A redirect fails the upload.
 
 ### What the archive contains
 
-The tar.zst root corresponds to `/data`. It includes the agent’s `.qumine/` state, with addon and modpack ownership and saved originals. Symlinks are stored as links. A symlink that the [restore would reject](#archive-boundaries), such as one with an absolute target or a target outside `/data`, is left out so the rest stays restorable. The agent logs a warning with the path of each one. The following entries are excluded.
+The root of the tar.zst archive is `/data`. The agent's `.qumine/` folder is included, with its records of installed addons and modpacks and the saved originals. Symbolic links are stored as links, but the agent leaves out one that [a restore would reject](#archive-boundaries), such as a link to an absolute path or out of `/data`, and logs its path.
+
+The archive leaves out:
 
 - Logs, downloads and transient files under `logs/`, `cache/`, `libraries/`, `versions/`, `crash-reports/`, `lost+found/` and `.qumine/tmp/`
 - Lock files matching `*.lock`, FIFOs and devices
-- Unfinished file API uploads, named `.<name>.upload-` and 12 hexadecimal digits. An agent killed during an upload leaves one behind. You can delete it.
+- Unfinished file API uploads, named `.<name>.upload-` and 12 hexadecimal digits. If the agent was killed during an upload, you can delete the one it left.
 - Paper’s `plugins/.paper-remapped/`, Fabric’s `.fabric/remappedJars/` and `.fabric/processedMods/`, Quilt’s `.cache/quilt_loader/remappedJars/` and `.cache/quilt_loader/transform-cache-server/`, and NeoForge’s `.cache/jij/`
 
 ## `job`
 
-Run `qumine-agent job` with exactly one of `backup` or `restore` in `/etc/qumine/job/request.json`. Check the JSON result on stdout or in `/dev/termination-log` (4096 bytes maximum). Require exit code 0 and phase `Succeeded`. Failure to write the result is an error even if the data transfer finished.
+Run `qumine-agent job` with either `backup` or `restore` in `/etc/qumine/job/request.json`. The JSON result is on stdout and in `/dev/termination-log` (at most 4096 bytes). Trust it only with exit code 0 and the phase `Succeeded`. If the result cannot be written, the job fails even though the data was transferred.
 
-The backup source must be stopped. Both live and offline backups reject unfinished restores. When present, `.qumine` and `.qumine/tmp` must be real directories and the restore marker must be a regular file.
+Stop the server before a `backup` job. Any backup refuses a volume with an unfinished restore, or one where `.qumine` or `.qumine/tmp` is a link.
 
 ### Restore checks
 
-1. Use a new volume. Only `lost+found` and `.qumine` may already exist. The agent checks before download and again before extraction.
-2. The agent downloads over HTTPS into `/data/.qumine/tmp` and verifies the supplied SHA-256 or SHA-512 checksum before extraction.
-3. It detects ZIP, tar.gz, tar.zst or tar by content. The positive `maxBytes` limit applies independently to the download and expanded data. The maximum zstd window is 32 MiB. Avoid `--long` and ultra levels 21 and 22.
-4. During extraction, `.qumine/restoring` marks partial data. The agent clears partial files after a failure or on the next attempt following an interruption. It inspects and flushes the world before removing the marker.
+1. The volume must be new. Only `lost+found` and `.qumine` may exist. The agent checks before the download and again before it extracts.
+2. It downloads over HTTPS to `/data/.qumine/tmp` and verifies the SHA-256 or SHA-512 checksum.
+3. It recognizes ZIP, tar.gz, tar.zst and tar by their content. `maxBytes` applies to the download and to the extracted data separately. The zstd window can be up to 32 MiB, so don't compress with `--long` or the ultra levels 21 and 22.
+4. While it extracts, `.qumine/restoring` marks the data as partial. After a failure or an interruption the agent clears the partial files, at once or at the next attempt. It removes the marker only after it has checked the world and written it to disk.
 
 ### Archive boundaries
 
-- Backups, restores and bootstrap archives allow up to 1,048,576 entries and 64 MiB of combined names and link targets. ZIP central directories have a separate 64 MiB limit. Tar payloads count toward the restore size limit even when an entry is skipped. Loader detection checks JAR directories up to 150,000 entries and 32 MiB. An oversized mod JAR fails the addon check and is ignored when inferring the loader from a restored world.
-- **Rejected entries:** absolute paths, drive letters, `..`, NUL, entries written through a symlink, symlinks pointing out of the data directory (also through other links), hard links to anything but a regular file of the archive, devices and FIFOs.
-- **Skipped entries:** `__MACOSX/`, a top-level `lost+found/`, and `.qumine/tmp/` and `.qumine/restoring`, the restore's own download and sentinel. The rest of `.qumine/` is restored: it records what the runtime installed and granted.
+- **Size:** up to 1,048,576 entries and 64 MiB of names and link targets, for backups, restores and bootstrap archives. The directory of a ZIP can have another 64 MiB. Skipped tar entries still count toward `maxBytes`.
+- **Mod JARs** with more than 150,000 entries or a directory over 32 MiB are ignored when the agent detects the loader. As an addon, such a JAR fails the check.
+- **Rejected entries:** absolute paths, drive letters, `..`, NUL, entries written through a symbolic link, symbolic links that lead out of the data directory (also through other links), hard links to anything but a regular file of the archive, devices and FIFOs.
+- **Skipped entries:** `__MACOSX/`, a top-level `lost+found/`, `.qumine/tmp/` and `.qumine/restoring`. The rest of `.qumine/` is restored, because it records what the agent installed and which access it granted.
 
 ### World layout
 
-- An archive with `level.dat` at the root and no `server.properties` becomes `world/`. With a Bedrock `db/` beside it, as in a `.mcworld` file, it becomes `worlds/world/`.
-- A single enclosing directory containing `server.properties` or a child world is stripped. So is one around a Bedrock `worlds/` folder, which itself stays in place. A single folder containing `level.dat` directly becomes `world/`, or `worlds/world/` for Bedrock.
-- Custom `level-name` folders become `world`, including matching Bukkit dimension folders. Conflicting destinations or nested level names such as `worlds/survival` fail the restore. A Bedrock world moves to `worlds/world`: the only one, or the one `level-name` selects.
-- Without a level name or `world/`, only one top-level folder may contain `level.dat`, excluding Bukkit dimension folders.
+The world always ends up in `world/`, or in `worlds/world/` for Bedrock. The agent accepts these archives:
 
-The result’s `restore.world` reports the data version from `world/level.dat` and a software hint. Detection looks for loader files, the agent’s software marker, then matching metadata in up to 32 mod JARs. A JAR for several loaders is ignored. NeoForge 1.20.2 to 1.20.4 used Forge’s `META-INF/mods.toml`, so a world with only such mods reports Vanilla. The agent then lets only Forge or NeoForge open it. Paper also covers Purpur, Folia, Spigot and Bukkit. A Java world without stronger evidence falls back to Vanilla. Confirm the original loader and version independently.
+- **A world folder's content**, with `level.dat` at the root and no `server.properties`. A `db/` beside it, as in a `.mcworld` file, makes it a Bedrock world.
+- **A folder that contains `level.dat`.**
+- **A server folder**, with `server.properties` or a world in it. One enclosing folder is removed, also around a Bedrock `worlds/` folder.
+
+If the world has another name, `level-name` selects it, and Bukkit's matching dimension folders are renamed with it. Without a `level-name` or a `world/` folder, only one top-level folder may contain `level.dat`, not counting Bukkit dimension folders. On Bedrock, the only world is used, or the one `level-name` selects. A Java restore fails if two folders would end up in the same place or `level-name` is nested, such as `worlds/survival`.
+
+The result's `restore.world` has the data version from `level.dat` and the software the agent detected. It looks for loader files, then its own record, then the metadata of up to 32 mod JARs, ignoring JARs for several loaders. Paper stands for Purpur, Folia, Spigot and Bukkit too, and a Java world without other evidence is reported as Vanilla. NeoForge 1.20.2 to 1.20.4 used Forge's metadata file, so a world with only such mods is reported as Vanilla as well, but opens only with Forge or NeoForge. Confirm the original loader and version yourself.
 
 ### Regenerating terrain during a restore
 
-Set `restore.resetDimension` to `nether` or `end` in a job request. The agent verifies and extracts the archive into an empty directory, normalizes the level name, then removes only that dimension’s `region`, `entities` and `poi` directories. The saved archive and other dimensions remain intact. Metadata and mod-specific data remain. Minecraft generates terrain on the next visit.
+Set `restore.resetDimension` to `nether` or `end` in the job request. After the restore, the agent removes that dimension's `region`, `entities` and `poi` folders, and Minecraft generates new terrain on the next visit. Other dimensions, metadata, data of mods and the archive itself stay as they are.
 
-The job expects a single recognized Java layout under `world/DIM-1`, `world/DIM1`, the matching split Bukkit level, or `world/dimensions/minecraft/the_nether` or `the_end`. Missing terrain, linked path components, ambiguous layouts and native worlds fail the job. Require a successful result with a matching `restore.resetDimension` before using the extracted data. Omitting the option preserves the original behavior.
+This works only for Java worlds, with the dimension in one place: `world/DIM-1` or `world/DIM1`, the separate Bukkit world, or `world/dimensions/minecraft/the_nether` or `the_end`. The job fails if there is no terrain, the layout is ambiguous or a folder on the path is a link. Before you use the data, check that the result succeeded and names the same `restore.resetDimension`.
