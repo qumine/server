@@ -1,56 +1,56 @@
 # Reading agent status
 
-[Query the agent](operations.md#read-status) with `GET /v1/status`. Treat these readings as display data. A missing measurement means it was unavailable. Use `state` for the current lifecycle stage and `startedAt` for the start time.
+[Ask the agent](operations.md#read-status) with `GET /v1/status`. `state` is the current stage and `startedAt` the start time. If a reading is missing, it was not available. The values are meant for display.
 
 ## Resources
 
 | Field | Meaning |
 | --- | --- |
-| `dataUsedBytes` | Allocated bytes under the data directory, counting hard links once. Leaves out directories the agent has no permission to read, such as `lost+found`, and logs the first one. Cached for five minutes. A failed refresh retains the last successful result. Zero until available. See [filesystem space](monitoring.md#low-space-alerts). |
-| `resources.session` | Changes with the agent process. Reset counter comparisons when it changes. |
-| `resources.cpuUsageMicros`, `cpuMillis` | Cumulative CPU time and average millicores between samples. The average starts at zero. |
-| `resources.memoryBytes` | Working set, calculated as memory.current minus inactive_file |
+| `dataUsedBytes` | Bytes used under the data directory, refreshed every five minutes and zero until the first scan. Hard links count once, and folders the agent cannot read, such as `lost+found`, are left out. See [free space](monitoring.md#low-space-alerts). |
+| `resources.session` | Changes when the agent restarts. Counters start over then. |
+| `resources.cpuUsageMicros`, `cpuMillis` | Total CPU time, and average millicores since the last sample, starting at zero |
+| `resources.memoryBytes` | Working set: `memory.current` minus `inactive_file` |
 | `resources.cpuLimitMillis`, `memoryLimitBytes` | Container limits, omitted when unlimited |
-| `resources.heap` | Java heap used after the last collection and maximum heap. Absent on Java 8, native runtimes, before the first collection or with an unknown log format. |
+| `resources.heap` | Java heap in use after the last garbage collection, and the maximum. Missing on Java 8, on native servers, before the first collection and if the log format is unknown. |
 
-The agent samples cgroup v2 every ten seconds while the game runs. A failed read or a cgroup v1 host leaves `resources` absent.
+The agent reads `resources` every ten seconds while the game runs. It is missing if that fails or the host uses cgroup v1.
 
 ## Access differences
 
-Once the access files are prepared, `access` compares operators, allowlist entries and whitelist status with the [last applied generation](runtime.md#access-changes). It compares by UUID and includes changes in permission level or player-limit bypass. Unresolved player names never count as removed.
+`access` shows how the server's operators, allowlist and whitelist switch differ from the lists the agent [last applied](runtime.md#access-changes), for example after a change in game. Players are compared by UUID. A different permission level or player-limit bypass counts too. A name the agent could not look up never counts as removed.
 
-Additions are capped at 32 per list with any remainder in `moreAdded`. Removals have no cap. Invalid entries count toward `invalid`. A missing, malformed or oversized list (over 1 MiB) gives `error` and no lists. Inspect the file before taking action.
+It lists every removed entry but at most 32 added ones per list, with the rest counted in `moreAdded`. `invalid` counts entries it could not read. If a list is missing, broken or over 1 MiB, you get `error` instead of lists, so look at the file first.
 
-On Bedrock Dedicated Server, `bedrockAccess` replaces `access`. It lists the operators and the allowlist the server has, by XUID and name. Entries left out are counted in `more`. See [how the lists are managed](runtime.md#bedrock).
+Bedrock Dedicated Server has `bedrockAccess` instead: the operators and allowlist the server has, by XUID and name, with entries left out counted in `more`. See [how these lists are managed](runtime.md#bedrock).
 
-With Operator, request `GET /v1/namespaces/{ns}/servers/{name}/stats` with permission to get `minecraftservers/stats`. It exposes state, players, ticks, roster, data usage, start time, installation and resources. Access differences appear separately in `status.access`, and Bedrock lists in `status.bedrockAccess`.
+With Operator, get most of this page from `GET /v1/namespaces/{ns}/servers/{name}/stats`, which needs permission to get `minecraftservers/stats`: state, players, ticks, roster, data usage, start time, installation and resources. Access differences are in the resource's `status.access` and `status.bedrockAccess`.
 
 ## Installation diagnostics
 
-Read `GET /v1/status` on the authenticated agent, or the operator's stats endpoint. The optional `installation` object covers this boot. File-only sessions omit it. The agent also logs a summary at first readiness.
+`installation` describes this start of the server. It is missing if the agent runs without a game. The agent also logs a summary once the server is first ready.
 
-| Field | Interpretation |
+| Field | Meaning |
 |---|---|
-| `phase`, `phaseStartedAt` | `CheckingContent`, `Resolving`, `CheckingCache`, `Downloading`, `Installing`, `ApplyingContent`, `Starting` or `Ready`. A cache hit skips downloading. These describe startup and stay at `Ready` after first readiness. Use `state` for current health. |
-| `cache` | `empty` means no cached installation, `partial` means only some upstream inputs were reusable, `mismatch` means a different pin or damaged cache, and `verified` means the private copy matched the release digest. Absent until examined. |
-| `source`, `artifact` | `cache`, `direct` or `mirror`. During a transfer the artifact is its expected digest. A failure reports the source, pin and cause. |
-| `downloads`, `downloadBytes` | Completed, verified game artifacts fetched by QuMine. A warm launch should show zero for both. These counters omit image pulls, player authentication, packs, addons and separate requests made by third-party installers. |
-| `mirrorHits`, `mirrorMisses` | Only transfers where the configured proxy explicitly returned `X-Cache: HIT` or `X-Cache: MISS`. A missing indication is unknown. The volume cache is separate. |
-| `checkCacheMillis`, `downloadMillis`, `installMillis`, `contentMillis`, `startupMillis` | Elapsed time in completed phases. Content includes validation, bootstrap, configuration and addon work. Startup runs from launching the game to its first successful readiness ping. |
+| `phase`, `phaseStartedAt` | `CheckingContent`, `Resolving`, `CheckingCache`, `Downloading`, `Installing`, `ApplyingContent`, `Starting` or `Ready`. A cached start skips `Downloading`. The phase stays `Ready` from then on, so use `state` for the current health. |
+| `cache` | `empty`: nothing cached. `partial`: only some downloads could be reused. `mismatch`: another version or a damaged cache. `verified`: the cached installation matched its digest. Missing until checked. |
+| `source`, `artifact` | Where the files come from (`cache`, `direct` or `mirror`), and the expected digest of the current download. A failure names the source, the digest and the cause. |
+| `downloads`, `downloadBytes` | Verified game files the agent downloaded. Both are zero for a cached start. They leave out image pulls, player authentication, packs, addons and what installers download themselves. |
+| `mirrorHits`, `mirrorMisses` | Downloads where the proxy answered `X-Cache: HIT` or `X-Cache: MISS`. Without that header, a download counts as neither. |
+| `checkCacheMillis`, `downloadMillis`, `installMillis`, `contentMillis`, `startupMillis` | Time spent in finished phases. `contentMillis` covers validation, bootstrap, configuration and addons, and `startupMillis` the time from launching the game to its first successful ping. |
 
-A slow `Starting` after a fast cache hit points to the game, world or mods. A failed mirror download calls for checking the reported pinned artifact, response status and proxy logs. The agent does not silently switch to a different source.
+If `Starting` is slow after a cached start, the time goes to the game, the world or its mods. If a mirror download fails, look up the reported digest and response status in the proxy's logs. The agent does not switch to another source.
 
 ## Game measurements
 
-When a game is running, the authenticated status endpoint can include `ticks` and `roster` independently of CPU and memory. Missing data means unavailable. A reading expires after 15 seconds. Display it only while the server is running.
+`ticks` and `roster` are there while the game runs, if it can be measured. A reading expires after 15 seconds.
 
 | Runtime | Tick source | Player source |
 |---|---|---|
-| Vanilla, Paper, Purpur, Leaf, Fabric, Quilt, Forge, NeoForge | The bundled Java agent times the outer server tick | Player-name accessor, with a status sample as fallback |
-| Folia | The global region scheduler's tick, which cannot describe individual player regions | Server player-name accessor or status sample |
-| Pumpkin | The executable's `tps` reply | Java status ping and any available sample |
-| Bedrock Dedicated Server | Difference between successive `time query gametime` replies divided by elapsed seconds | NetherNet card and recognized connection events |
+| Vanilla, Paper, Purpur, Leaf, Fabric, Quilt, Forge, NeoForge | A probe in the game times each server tick | The server's player list, or the sample in its status ping |
+| Folia | The tick of the global region, which says nothing about the regions players are in | The server's player list, or the sample in its status ping |
+| Pumpkin | The reply to its `tps` command | The sample in its status ping |
+| Bedrock Dedicated Server | Game time between two `time query gametime` replies | The server card and logged connections |
 
-The Java probe counts completed ticks over windows of about five seconds using the JVM's monotonic clock. TPS is completed ticks divided by elapsed seconds. MSPT is mean elapsed time inside those ticks, excluding the wait for the next tick. Catch-up work can briefly exceed 20 TPS. A deliberately changed tick rate affects the numbers. Bedrock omits MSPT. The agent never substitutes the interval between ticks for the time spent processing one.
+TPS is the number of finished ticks per second and MSPT the mean time a tick took, without the wait for the next one. On Java, both cover about five seconds. TPS can exceed 20 for a moment while the server catches up. Bedrock has no MSPT.
 
-`players.online` and `players.max` remain the status counts. `roster.complete` distinguishes a complete list from a partial status sample. On Bedrock Dedicated Server, `roster.xuids` maps names to Xbox IDs. Names are bounded to 256 command-safe entries. Treat them as untrusted display data.
+`players.online` and `players.max` are the counts from the ping. `roster` has the names, up to 256, and `roster.complete` tells you whether that is everyone or only a sample. On Bedrock Dedicated Server, `roster.xuids` maps names to Xbox IDs. Treat player names as untrusted text.

@@ -1,34 +1,34 @@
 # Agent commands and startup
 
-QuMine runs one persistent Minecraft server per container. `qumine-agent` installs the chosen game, supervises the process, serves the management API and runs one-shot backup and restore jobs. The same image can run under Docker, the standalone chart or [QuMine Operator](https://operator.qumine.io/docs/).
+`qumine-agent` is the entrypoint of every runtime image. It installs the game, supervises it, serves the management API and runs backup and restore jobs. The same image works with Docker, the standalone chart and [QuMine Operator](https://operator.qumine.io/docs/).
 
-> **EULA.** The runtime writes `eula=true` only when its configuration says the [Minecraft EULA](https://aka.ms/MinecraftEULA) was accepted (`eulaAccepted`, from Helm values or the MinecraftServer's `spec.eula.accepted`). Otherwise it refuses to start with `InvalidConfig`.
+> **EULA.** The agent writes `eula=true` only if its configuration has `eulaAccepted`, which comes from your Helm values or the MinecraftServer's `spec.eula.accepted`. Otherwise it refuses to start with `InvalidConfig`. Read the [Minecraft EULA](https://aka.ms/MinecraftEULA) first.
 
 ## Commands
 
 | Command | Used for |
 |---|---|
-| `qumine-agent check` | Inspect a target configuration and optionally a read-only world before an upgrade |
-| `qumine-agent geyser` | Run Geyser Standalone for Bedrock cross-play |
+| `qumine-agent run` (image default) | Prepare `/data`, run the server and serve the API on `:8080` |
+| `qumine-agent check` | [Check an upgrade](#check-an-upgrade), optionally with a read-only copy of the world |
+| `qumine-agent job` | [Back up a stopped server or restore into an empty volume](jobs.md#job), as described in `/etc/qumine/job/request.json` |
+| `qumine-agent serve --no-server` | Serve the API without the game, to manage the files of a stopped server |
+| `qumine-agent geyser` | Run Geyser Standalone for [Bedrock cross-play](helm.md#bedrock-players-on-java) |
 | `qumine-agent bluemap` | Draw a web map of a mounted Vanilla world for Operator, on Java 25 |
-| `qumine-agent bedrock-check` | Read a NetherNet server card and optionally wait for a player count |
-| `qumine-agent run` (image default) | Prepare `/data`, run and supervise the server, serve the API on `:8080`. |
-| `qumine-agent serve --no-server` | The API only, for file management on a stopped server's volume. |
-| `qumine-agent job` | [Back up a stopped directory or restore into an empty one](jobs.md#job) using `/etc/qumine/job/request.json`. |
-| `qumine-agent version` | The version. |
+| `qumine-agent bedrock-check` | Read a Bedrock server card and optionally wait for a player count |
+| `qumine-agent version` | Print the version |
 
 ## Mounted configuration
 
-The [Helm values](values.md) become two JSON documents in the release ConfigMap. The agent also works without Kubernetes. Mount these paths in the [runtime image](images.md) with UID 10001 and a writable, executable /tmp.
+The chart turns your [Helm values](values.md) into two JSON files in a ConfigMap. Without Kubernetes, mount them yourself. The image runs as UID 10001 and needs a writable, executable `/tmp`.
 
 | Path | Override | Contents |
 | --- | --- | --- |
-| /etc/qumine/config/config.json | QUMINE_CONFIG | Fixed for this start. The runtime object identifies the resolved software. The server object contains eulaAccepted, software, game, JVM and content settings. |
-| /etc/qumine/access/access.json | QUMINE_ACCESS | Operators and allowlist for Java, [Pumpkin](#pumpkin) or [Bedrock](#bedrock), or an empty object |
-| /etc/qumine/agent/token | QUMINE_AGENT_TOKEN_FILE | Private bearer token. Without one, management requests fail. |
-| /data | QUMINE_DATA | Writable world and agent state, retained between starts |
+| `/etc/qumine/config/config.json` | `QUMINE_CONFIG` | `server` holds the EULA acceptance, software, game, JVM and content settings. `runtime` names the installation that belongs to it. Read once per start. |
+| `/etc/qumine/access/access.json` | `QUMINE_ACCESS` | Operators and allowlist for Java, [Pumpkin](#pumpkin) or [Bedrock](#bedrock), or an empty object |
+| `/etc/qumine/agent/token` | `QUMINE_AGENT_TOKEN_FILE` | Bearer token for the API. Without one, management requests fail. |
+| `/data` | `QUMINE_DATA` | The world and the agent's state. Writable, kept between starts. |
 
-The requested `server.software` contains `type` and `version`, plus any exact build or loader selectors. The top-level `runtime` describes the matching installation. For example, the default selection without an image override produces the following shape. This example leaves EULA acceptance off, so the agent will refuse to start. Only change it after reviewing and accepting the EULA.
+This is the default configuration. The EULA is not accepted in it, so the agent refuses to start until you review the EULA and change that.
 
 ```json
 {
@@ -46,9 +46,9 @@ The requested `server.software` contains `type` and `version`, plus any exact bu
 }
 ```
 
-Use the [access example](values.md#content-and-access) as the shape of `access.json`, without the outer `access` key. For unlisted Java releases Helm sets `runtime.resolve` for upstream lookup. A [trusted lock](compatibility.md#keep-restarts-reproducible) supplies concrete pins and `runtime.installSHA256` instead. Do not edit the release ConfigMap directly.
+`server.software` can also name an exact build or loader. For an unlisted Java version, the chart sets `runtime.resolve` so the agent looks it up. A [lock](compatibility.md#keep-restarts-reproducible) provides exact versions and `runtime.installSHA256` instead. `access.json` looks like the [access example](values.md#content-and-access) without the outer `access` key. The Go types are the full [format reference](../api/runtime/v1/runtime.go).
 
-To inspect the [wire format](../api/runtime/v1/runtime.go) for your own release, run the following in a private terminal.
+To see the files of your release, run this in a private terminal. Change your Helm values, not the ConfigMap.
 
 ```sh
 kubectl -n games get configmap survival-server -o jsonpath='{.data.config\.json}' | jq .
@@ -57,73 +57,68 @@ kubectl -n games get configmap survival-server -o jsonpath='{.data.access\.json}
 
 ## `run`
 
-Keep the rendered Java and Bedrock `server.properties`, Pumpkin TOML, Paper, Spigot, Leaf and managed configuration files at or below 4 MiB each. Startup and live access merges allow up to 16 MiB per operator or allowlist file. The status report reads up to 1 MiB of each game file and up to 16 MiB of the agent's own `.qumine/access.json`. Volume reads must resolve to regular files inside the data directory.
+**World policy.** With `server.worldPolicy` set to `RequireExisting` or `RequireNew`, the agent checks the volume before it does anything else. The world must be a nonempty `world/level.dat` for Java and Pumpkin or `worlds/world/level.dat` for Bedrock. Both policies reject an unfinished restore and a world in the wrong folder: at the root of the volume, or one level below the root or `worlds/`. `RequireNew` cannot be combined with an archive bootstrap. The check does not tell whether it is the *right* world. See [when to use each policy](helm.md#world-policy).
 
-Optional `server.worldPolicy` defaults to `Auto`. Before starting the API or preparing the volume, `RequireExisting` requires a nonempty regular `world/level.dat` for Java or Pumpkin, or `worlds/world/level.dat` for Bedrock. Complete a restore before using this mode. `RequireNew` refuses an existing save and cannot be combined with an archive bootstrap. [Change the policy after first boot](helm.md#world-policy). Both strict modes reject unfinished restores and check for misplaced saves at the volume root and in immediate subdirectories of the root and `worlds/`. These checks do not verify world identity or replace compatibility checks.
+**Failures.** The API then starts (`/healthz` 200, `/readyz` 503, status `Starting`) and the agent prepares the volume. If that fails, it exits 1 and writes `<Reason>: <message>` to the termination log. Operator can show the reason in the `Ready` condition. The reasons are `InvalidConfig`, `BootstrapFailed`, `PrepareFailed`, `ConfigFailed` ([managed configuration](#managed-configuration)), `ServerExited`, `AgentAPIFailed`, and those of [addons and packs](content.md#reasons).
 
-After these checks the API starts (`/healthz` 200, `/readyz` 503, status `Starting`), then the agent prepares the data directory. A failure exits 1 and writes `<Reason>: <message>` to the termination log. Reasons include `InvalidConfig`, `BootstrapFailed`, `AddonDownloadFailed`, `AddonChecksumMismatch`, `AddonConflict`, `AddonIncompatible`, the `Modpack…` reasons ([pack errors](content.md#reasons)), `ConfigFailed` ([managed configuration](#managed-configuration)), `PrepareFailed`, `ServerExited` and `AgentAPIFailed`. The operator can map them onto the `Ready` condition. Use relative links inside `/data`. Absolute symlinks or links that escape the data directory can prevent startup.
+**Files.** Links on the volume must be relative and stay inside `/data`, or the start can fail. Each game or plugin configuration file the agent edits can have up to 4 MiB, and each operator or allowlist file 16 MiB. The status report reads only 1 MiB of those lists.
 
-The sequence below describes Java. See [Pumpkin](#pumpkin) and [native settings](helm.md#bedrock-and-pumpkin) for the others.
+These are the steps for Java. [Pumpkin](#pumpkin) and [Bedrock](bedrock.md) differ.
 
-1. **Config and game selection.** The agent checks EULA acceptance and reads the [bundled defaults](../charts/server/versions.json). For Java, [upstream resolution](compatibility.md) can supply other versions and exact pack loaders. An invalid pin, incompatible JVM or conflicting operator metadata prevents startup. A custom image can still supply a fixed `runtime.json` through `QUMINE_RUNTIME_INFO`, but only while `QUMINE_RUNTIME` is empty. Clear it in an image built from a QuMine image.
-2. **Bootstrap** runs on an empty volume or resumes after interrupted extraction.
-   - `archive`: downloaded into the data volume, verified, then extracted with the restore code. Applied once: a marker in `.qumine/bootstrap.json` stops a re-import when the archive had no world or the world is deleted later.
-   - `newWorld`: applied through `server.properties` during property setup.
-3. **Install.** The agent checks world compatibility and [prepares the game](images.md#downloads-and-caching). It stages and applies the [Java modpack](content.md#the-modpack) before writing game settings. Bedrock validates and activates [its own packs](bedrock.md). The software marker in `.qumine/software.json` is updated only after preparation succeeds.
-4. **`server.properties`** is rewritten with `java.util.Properties` escaping. Everything outside printable ASCII becomes `\uXXXX`, so the file reads the same whether Minecraft loads it as UTF-8 or ISO-8859-1.
-   - **Always enforced:**
-     - `server-ip=`, `server-port=25565`, `online-mode=true`
-     - `enable-rcon=false`, `enable-query=false`, `enable-jmx-monitoring=false`, `level-name=world`
-     - `management-server-enabled=false` on 1.21.9 and later
-     - `white-list` and `enforce-whitelist` from the access file
-     - `prevent-proxy-connections=false`: without PROXY v2 the server sees the gateway's address and would reject every login, and even with it, players whose session check and game connection use different addresses (IPv6 and IPv4) would be locked out. `online-mode` already authenticates every player.
-     - `accepts-transfers=true` on 1.20.5 and later: the gateway holds players who join while the server starts and then transfers them back to it. A transferred login is authenticated like any other.
-   - **From the spec:** `motd`, `max-players`, `difficulty`, `gamemode`, `hardcore` and `spec.properties`. Reserved keys in `spec.properties` are skipped with a warning.
-   - A key set from the spec last time and no longer set is removed, so the game's default applies again. The agent tracks these keys in `.qumine/properties.json`.
-   - Keys set through the file manager are kept unless the spec or the runtime manages them.
-   - `level-seed`, `level-type`, `generator-settings` and `generate-structures` are written only while no world exists.
-5. **Paper, Purpur, Leaf and Folia configuration.** `proxies.proxy-protocol` in `config/paper-global.yml` follows `server.proxyProtocol`. The file is merged, so its other keys and comments survive. With only a legacy `paper.yml` (pre-1.19 imports), the setting goes there, so Paper's migration carries it over.
-   - Velocity forwarding (`proxies.velocity.enabled`) and BungeeCord forwarding (`spigot.yml` `settings.bungeecord`) are forced off. Both trust identities forwarded by a proxy, which would defeat `online-mode`, and the gateway is not such a proxy.
-   - Vanilla, Fabric, Quilt, Forge and NeoForge get none of this. The operator sends `None` for them.
-6. **Addons** are downloaded over https and verified with sha256 or sha512. They are cached by checksum under `cache/qumine/addons/`, which backups leave out and the runtime does not clean behind a symbolic link, and installed to `plugins/<name>.jar`, `mods/<name>.jar` or `world/datapacks/<name>.zip`.
-   - Mods are checked before any is installed, see [`Mod` addons](content.md#mod-addons).
-   - A path the modpack installed (recorded in `.qumine/modpack.json`) is not the addons' own: an addon there fails the start with `AddonConflict`.
-   - The runtime records what it installed in `.qumine/addons.json`.
-   - A dropped addon is uninstalled, unless someone changed the file since. A removal that fails (a read-only `plugins/`, or a file that cannot be read, which is not a changed one) fails the start with `AddonDownloadFailed` and the file stays recorded, so the next start retries it.
-   - A file uploaded under an addon's name, or an installed addon's file changed since, is never overwritten: the start fails with `AddonConflict`. A byte-identical file is adopted.
-7. **Managed plugin configuration** from Operator or a custom runtime config is merged after addons. See [managed configuration](#managed-configuration).
-8. **`ops.json` and `whitelist.json`** are merged, not overwritten. Every listed entry is present, entries added in game are kept, and entries the runtime added are removed once they are no longer listed (tracked in `.qumine/access.json`). A file that cannot be read, such as a hand edit with a syntax error, is moved to `<name>.bak` with a warning and replaced.
-   - Allowlist names without a UUID are resolved once with Mojang and the result is kept. A name whose lookup fails is left out, and once the server runs it is retried like a live access change.
-   - On a Java server with a Bedrock translator, players with a `.name` identity need a UUID.
-9. **JVM.** The agent chooses [heap, CPU and garbage collector settings](runtime.md#jvm-sizing) at startup.
-    - It passes `-XX:+PerfDisableSharedMem`, `-XX:+ExitOnOutOfMemoryError` and `-XX:+DisableExplicitGC`. On Java 11 and later it logs collections to `/tmp/qumine-gc.log` for the [HTTP API](api.md#http-api). The log rotates inside the container. Java 17 and later also log the maximum heap capacity. On Java 11 the agent estimates it from the container memory limit and the heap percentage. Without a limit it reports the current heap capacity instead.
-    - It adds the spec's `-D` properties and skips blocked prefixes.
-    - Agent-owned options set the time zone, plain console mode, logging configuration and the absolute path to any unpacked game bundle.
-    - The agent launches the prepared JAR or loader argument file from `/tmp/qumine-runtime` with `/data` as the working directory. The game gets `TZ` and `HOME=/tmp`. The agent strips `QUMINE_*` from the game environment and preserves `GEYSER_*` for a configured translator.
+1. **Select the game.** The agent checks the EULA and looks the version up in the [bundled defaults](../charts/server/versions.json) or [upstream](compatibility.md). A bad version, build or loader, an incompatible Java or contradictory data from Operator stops the start. A custom image can name a fixed `runtime.json` in `QUMINE_RUNTIME_INFO`, but only if `QUMINE_RUNTIME` is empty. Clear it if you build on a QuMine image.
+2. **Bootstrap** an empty volume, or resume an interrupted one.
+   - `archive`: downloaded to the volume, verified and extracted like a restore. This happens once. `.qumine/bootstrap.json` prevents a second import, even if the archive had no world or someone deletes the world later.
+   - `newWorld`: written to `server.properties` in step 4.
+3. **Install.** The agent checks that the version can open the world, [prepares the game](images.md#downloads-and-caching) and applies the [modpack](content.md#the-modpack). It then records the software in `.qumine/software.json`.
+4. **`server.properties`** is updated. Characters outside printable ASCII become `\uXXXX`, so every Minecraft version reads the file the same way.
+   - Always set:
+     - `server-ip=`, `server-port=25565`, `online-mode=true`, `level-name=world`
+     - `enable-rcon=false`, `enable-query=false`, `enable-jmx-monitoring=false`, and `management-server-enabled=false` from 1.21.9
+     - `white-list` and `enforce-whitelist`, from the access file
+     - `prevent-proxy-connections=false`. Behind Gateway the check would reject logins, because the server sees Gateway's address, or because a player used IPv6 for one connection and IPv4 for the other. `online-mode` already authenticates every player.
+     - `accepts-transfers=true` from 1.20.5. Gateway holds players while the server starts and then transfers them back to it. A transferred login is authenticated like any other.
+   - From your configuration: `motd`, `max-players`, `difficulty`, `gamemode`, `hardcore` and your properties. Properties that are always set are skipped with a warning.
+   - If you remove a setting from the configuration, the game's default applies again. The agent tracks what it set in `.qumine/properties.json`. It keeps everything else in the file.
+   - `level-seed`, `level-type`, `generator-settings` and `generate-structures` are written only while there is no world.
+5. **Paper, Purpur, Leaf and Folia:** `proxies.proxy-protocol` in `config/paper-global.yml` follows `server.proxyProtocol`. Before 1.19 the setting is in `paper.yml`, and Paper migrates it later. Velocity forwarding (`proxies.velocity.enabled`) and BungeeCord forwarding (`settings.bungeecord` in `spigot.yml`) are forced off, because they trust identities from a proxy and would defeat `online-mode`. Other keys and comments stay.
+6. **Addons** are downloaded over HTTPS, checked against their SHA-256 or SHA-512 and installed as `plugins/<name>.jar`, `mods/<name>.jar` or `world/datapacks/<name>.zip`. Downloads stay in `cache/qumine/addons/`, which backups leave out. If that path contains a symbolic link, the agent does not clean it.
+   - The agent [checks mods](content.md#mod-addons) before it installs any.
+   - It records what it installed in `.qumine/addons.json` and never overwrites another file. If the path holds a file you uploaded, a changed addon or a modpack's file, the start fails with `AddonConflict`. An identical file is adopted.
+   - An addon you drop is removed, unless its file changed since. If the removal fails, the start fails with `AddonDownloadFailed` and the next start tries again.
+7. **[Managed configuration](#managed-configuration)** of plugins and mods is written.
+8. **`ops.json` and `whitelist.json`** are merged. Every listed entry is added, entries added in game stay, and entries the agent added are removed once you no longer list them (`.qumine/access.json` tracks them). A file it cannot read, for example after a typo, is renamed to `<name>.bak` with a warning and replaced.
+   - An allowlist name without a UUID is looked up once with Mojang. If that fails, the name is left out and tried again while the server runs.
+   - Bedrock players who join a Java server through a translator have names that start with `.`, and need a UUID.
+9. **Java** starts from the prepared copy in `/tmp/qumine-runtime`, with `/data` as the working directory.
+   - The agent sets the [heap, CPU and garbage collector options](#jvm-sizing), the time zone, a plain console, logging and the paths of unpacked files. It adds your `-D` properties and skips blocked prefixes.
+   - It always passes `-XX:+PerfDisableSharedMem`, `-XX:+ExitOnOutOfMemoryError` and `-XX:+DisableExplicitGC`.
+   - The game gets `TZ` and `HOME=/tmp`. `QUMINE_*` variables are removed, and `GEYSER_*` variables stay for a translator.
+   - From Java 11, garbage collections are logged to `/tmp/qumine-gc.log` for the [status API](status.md#resources). Java 17 and later log the maximum heap too. On Java 11 the agent estimates it from the memory limit and heap percentage, or reports the current heap size if there is no limit.
 
 ### Before Minecraft 1.7.6
 
 The game keeps operators in `ops.txt` and the allowlist in `white-list.txt`, as names without UUIDs. The agent merges the access file into them on the same terms as the JSON files.
 
 - **An operator has every permission.** An operator listed below level 4 gets none, and the agent logs it. `bypassesPlayerLimit` has no effect.
-- **A name is all the server checks.** The agent writes an operator only once Mojang confirms that the name still belongs to the listed UUID. It does not repeat that check at later starts, and does not check allowlist names. If a player changes their name, whoever takes the old one also takes its place on both lists. Remove the entry then.
-- The status API counts a player added in game as invalid when it does not know their UUID.
-- An upgrade to 1.7.6 or later converts both files. The agent first removes the entries it added that are no longer listed.
+- **The server checks only the name.** The agent adds an operator once Mojang confirms that the name belongs to the listed UUID. It does not check again at later starts and does not check allowlist names. If a player changes their name, whoever takes the old name also takes their place on both lists, so remove the entry then.
+- If the agent does not know the UUID of a player added in game, the status API counts that entry as invalid.
+- An upgrade to 1.7.6 or later converts both files. The agent first removes the entries it added that you no longer list.
 
 ### Pumpkin
 
 The agent merges its settings into `pumpkin.toml` at every start. Pumpkin rewrites that file itself, so comments are lost.
 
-- **Properties** are dotted keys, such as `networking.java.view_distance` or `pvp.enabled`. `true`, `false` and plain numbers are typed, and anything else is text. Separate the entries of `initial_enabled_packs`, `initial_disabled_packs` and the plugin permission lists with commas. A property you remove returns to Pumpkin's default. The agent records them in `.qumine/pumpkin.json`. A value over a whole section fails the start with `ConfigFailed`. Pumpkin itself ignores a key it does not know, and replaces a value of the wrong type with its default and a line in the log. Version 0.3.0 also has settings without effect, such as `allow_flight`.
-- **Always enforced:** the world name, both listeners, sign-in, encryption, player limits and accepted transfers. Query, the management server, telemetry, the update check and every forwarding mode are off. Reserved properties are skipped with a warning. `world.chunk.type` is reserved because Pumpkin would generate an existing world anew in another format.
+- **Properties** are dotted keys, such as `networking.java.view_distance` or `pvp.enabled`. `true`, `false` and plain numbers keep their type, and anything else is text. Separate the entries of `initial_enabled_packs`, `initial_disabled_packs` and the plugin permission lists with commas. A property you remove returns to Pumpkin's default (`.qumine/pumpkin.json` tracks them).
+- **Wrong properties:** a value for a whole section fails the start with `ConfigFailed`. Pumpkin ignores a key it does not know, and replaces a value of the wrong type with its default and a line in the log. In version 0.3.0, some settings have no effect, such as `allow_flight`.
+- **Always set:** the world name, both listeners, sign-in, encryption, player limits and accepted transfers. Query, the management server, telemetry, the update check and every forwarding mode are off. These properties are skipped with a warning. So is `world.chunk.type`, because Pumpkin would generate an existing world anew in another format.
 - **Difficulty** is set with `/difficulty` once the server accepts players, except in a hardcore world, which is locked to Hard.
-- **Access** works as described under [access changes](#access-changes), with the lists in `data/ops.json` and `data/whitelist.json`. Pumpkin forgets `/whitelist on` and `/whitelist off` at the next start, so the agent writes its own changes to `white_list`, and a switch made in game lasts until the next start or access change. An allowlist turned on in the file stays on while `access` has none. The status leaves `access` out until operators or an allowlist were set once.
+- **Access** works as described under [access changes](#access-changes), with the lists in `data/ops.json` and `data/whitelist.json`. An allowlist turned on in `pumpkin.toml` stays on until you configure one. A `/whitelist on` or `/whitelist off` in game lasts until the next start or access change. The status shows `access` only once you have set operators or an allowlist.
 - **PROXY v2** needs 26.4 or later.
-- **Bedrock** (`server.bedrock`) opens Pumpkin's listener on TCP and UDP 19132. Names get a leading `.` and underscores for spaces. A Bedrock player's UUID comes from their Xbox account, so an allowlist entry needs it. A player who tried to join can be added by name in the console, and the agent reports the UUID. Keep `nethernet-key.der` with the world: returning clients check it.
+- **Bedrock** (`server.bedrock`) opens Pumpkin's listener on TCP and UDP 19132. Names get a leading `.` and underscores for spaces. A Bedrock player's UUID comes from their Xbox account, so an allowlist entry needs it. To find it, let the player try to join and add them by name in the console. The agent then reports the UUID. Keep `nethernet-key.der` with the world, because returning clients check it.
 
 ### Bedrock
 
-Bedrock Dedicated Server knows players by Xbox ID (XUID), so its lists have their own `bedrock` section in the access file. The other lists are refused there, and this section elsewhere.
+Bedrock Dedicated Server knows players by Xbox ID (XUID), so its lists have their own `bedrock` section in the access file. The other lists are refused there, and this section elsewhere. The standalone chart has no setting for it.
 
 ```json
 {
@@ -135,47 +130,61 @@ Bedrock Dedicated Server knows players by Xbox ID (XUID), so its lists have thei
 }
 ```
 
-- **Who wins.** As on Java, a new `generation` asserts the lists, and in-game changes stand until the next one. The agent removes only what it added. Without the `bedrock` section, a server that never had one keeps its files as they are.
-- **Operators** need an XUID and a name. An operator taken off the list gets the default role again. Member and visitor roles in `permissions.json` stay.
-- **Allowlist** entries can have a name only. The spelling must match exactly, capitals included. The server adds the XUID when that player first joins, and the entry then follows the account through a rename. Operators are always on the allowlist, because Bedrock has no exception for them. `enabled` replaces the `allow-list` property.
-- **Live changes** apply within seconds. The agent has the server read the files again, checks that the server didn't overwrite them, and kicks players online who are no longer on the allowlist. A change that fails is retried.
+- **Who wins.** As on Java, a new `generation` applies the lists, and changes made in game stand until the next one. The agent removes only what it added. A server that never had a `bedrock` section keeps its files as they are.
+- **Operators** need an XUID and a name. An operator you remove gets the default role again. Member and visitor roles in `permissions.json` stay.
+- **Allowlist** entries can have a name only, spelled exactly, capitals included. The server adds the XUID when that player first joins, and the entry then follows the account through a rename. Operators are always on the allowlist, because Bedrock has no exception for them. `enabled` replaces the `allow-list` property.
+- **Live changes** apply within seconds. The agent has the server read the files again, checks that the server did not overwrite them, and kicks players who are no longer on the allowlist. A change that fails is retried.
 - **Refused joins** are not logged by the server, so nothing can report them.
 
-The authenticated status reports the server's lists as `bedrockAccess`, in-game changes included, and the XUIDs of players online in `roster.xuids`.
+The status API reports the server's lists as `bedrockAccess`, including changes made in game, and the XUIDs of players online in `roster.xuids`.
 
 ## Supervision
 
-- The agent is PID 1 and reaps orphans. Console commands go to the server's stdin. stdout and stderr pass through to the container log and fill a 10 000-line ring buffer for `/v1/logs`.
-- **Readiness** requires a valid Java status ping on `127.0.0.1:25565` or a populated Bedrock server card from `GET /v1/join` on TCP 19132. An empty card during startup is not ready. The Java check sends a PROXY v2 `LOCAL` header when configured. Legacy Paper pins through 1.17.1 use plain TCP. Three consecutive ping failures clear readiness.
-- **Optional graceful stop.** Set `qumine-agent run --unresponsive-timeout=5m` to request a stop after five minutes of continuous ping failures. The default is zero (disabled). After the first success, timing starts at the first failed ping. A failed ping must reach both the timeout and the three-failure threshold. Any success clears the streak. The full timeout must also pass without a live backup or save pause, and an unconfirmed save-on blocks the request.
-  - The agent sends the usual `stop` command once. It sets no kill deadline and never relaunches the game. A hung process may need intervention. A clean stop exits 0, so an on-failure policy can leave the server down. Configure restart policy in the container supervisor or Operator.
-- **Stop.** On SIGTERM the agent first cancels a running backup or save pause, which turns saving back on in case the server does not stop (the stop itself saves the world even with saving off). It then sends `stop`, waits, and exits with the server's exit code.
-  - A clean in-game `/stop` and a stop after SIGTERM both exit 0.
-  - A second signal sends SIGTERM to the game process, a third SIGKILL, also while the first stop still waits for a backup.
-  - Once stopping, new backups and save pauses get 409.
-  - A crash exits with the server's code and writes `ServerExited` with the last log lines.
-  - If the agent API stops on its own, the server cannot be managed: it is stopped like at SIGTERM and the agent exits 1, writing `AgentAPIFailed` with the error. `serve --no-server` exits 1 too, without a termination message.
-  - However the server exits, a running backup is cancelled and its spool file removed before the agent exits.
+The agent is PID 1 and reaps orphaned processes. It sends console commands to the server's stdin. The server's output goes to the container log, and `/v1/logs` keeps the last 10,000 lines.
+
+**Readiness.** The server is ready once it answers a status ping on `127.0.0.1:25565`, or on Bedrock a filled-in server card on TCP 19132. Three failed pings in a row clear readiness. If PROXY v2 is configured, the ping starts with a `LOCAL` header, except on legacy Paper builds through 1.17.1.
+
+**Hung servers.** By default the agent never stops a server that no longer answers. With `qumine-agent run --unresponsive-timeout=5m` it sends `stop` once after five minutes of failed pings in a row, and at least three of them.
+
+- Counting starts after the first successful ping. Any success, live backup or save pause starts it over. An unconfirmed `save-on` blocks the stop.
+- The agent does not kill the process or start it again, so a hung game may still need you.
+- After a clean stop the exit code is 0, so an on-failure restart policy leaves the server down. Set the policy in your container supervisor or Operator.
+
+**Stopping.**
+
+- On SIGTERM the agent cancels a running backup or save pause, which turns saving back on, then sends `stop` and exits with the server's exit code. The server saves the world when it stops, even with saving off.
+- A second signal sends SIGTERM to the game and a third SIGKILL, even while the first still waits for a backup.
+- New backups and save pauses get 409 from then on.
+- `/stop` in game and a stop after SIGTERM both exit 0.
+- After a crash, the agent exits with the server's code and writes `ServerExited` with the last log lines.
+- If the API fails, the agent stops the server as on SIGTERM, exits 1 and writes `AgentAPIFailed`. `serve --no-server` also exits 1, without a termination message.
+- A running backup is always cancelled, and its temporary file removed, before the agent exits.
 
 ## Managed configuration
 
-Use [`configs` in standalone Helm](helm.md#plugin-configuration-and-ports). For a managed server use `spec.configs`. Files must be regular files under `plugins/` or `config/` with the matching extension. Exclude symlinks, agent-owned files and `config/paper-global.yml`. Invalid paths, parse errors and files over 4 MiB cause `ConfigFailed`.
+Set keys in plugin and mod configuration files with [`configs` in the chart](helm.md#plugin-configuration-and-ports) or `spec.configs` on a MinecraftServer. Files must be regular files under `plugins/` or `config/` with the extension of their format. Symbolic links, `config/paper-global.yml` and files the agent installed are not allowed. A forbidden path, a file that does not parse or one over 4 MiB fails the start with `ConfigFailed`.
 
-Properties use literal keys, YAML uses dotted paths and HOCON uses top-level keys. Changes preserve unrelated settings and comments. When a YAML or HOCON file repeats a key, the last entry is changed because that is the one that counts. In YAML and HOCON only plain integers, decimals and lowercase true or false become typed values. Values such as 007 and yes stay strings.
-
-Two kinds of YAML edit fail with `ConfigFailed` and leave the file as it is. One is a change to a file with more than one document. The other is a change that would alter other keys through an anchor or alias. Write the shared value out in the file, then restart. A file that already has the configured values is never rewritten or refused.
+- Properties files take literal keys, YAML dotted paths and HOCON top-level keys.
+- Other settings and comments stay. If a YAML or HOCON file repeats a key, the last one is changed, because that is the one that counts.
+- In YAML and HOCON, only plain integers, decimals and lowercase `true` or `false` become typed values. `007` and `yes` stay strings.
+- YAML files with several documents, and changes that would alter other keys through an anchor or alias, fail with `ConfigFailed` and leave the file alone. Write the shared value out in the file, then restart.
+- A file that already has the configured values is never rewritten or refused.
 
 ## Access changes
 
-The standalone Java chart updates allowlist players and `enabled` without restarting the Pod. Allow time for Kubernetes to project the ConfigMap. The agent checks the access file for changes every five seconds and retries failed updates. The standalone default generation of zero reasserts configured access on startup. With Operator, a new generation reasserts the lists. In-game changes otherwise persist between starts. Entries added in game remain unless explicitly managed.
+On a Java server from the chart, changes to `access.allowlist.players` and `access.allowlist.enabled` apply while the server runs. Kubernetes needs a moment to update the file. The agent checks it every five seconds and retries what failed.
 
-Live operator changes require a verified name and UUID. If a live grant would exceed the requested level, the agent withholds or revokes it until restart, when it can write exact levels by UUID. Changes to `enforce` and `bypassesPlayerLimit` also take effect on restart. Check [status](status.md) for differences.
+- **Who wins.** The chart applies your lists at every start and every change. With Operator, a new generation applies them, and changes made in game stand until the next one. Entries added in game stay unless you list them.
+- **Operators.** A live change needs a name and UUID that Mojang confirms. `op` always grants the server's `op-permission-level`. If an operator should have less, the agent grants nothing, or revokes what they have, until the next start writes the exact level.
+- **At the next start:** changes to `enforce` and `bypassesPlayerLimit`.
+
+The [status](status.md#access-differences) shows where the server's lists differ from yours.
 
 ## JVM sizing
 
-Java 8 and 11 images require G1. At each launch the agent reads the Java major version from the prepared `runtime.json` and the container's hard limits from cgroup v2 or v1. Changes take effect on the next start.
+At each start the agent reads the Java version and the container's memory and CPU limits (cgroup v2 or v1) and sets the JVM options from them.
 
-**Maximum heap.** With the chart default `jvm.heapPercentage: auto`, the agent sets `-XX:MaxRAMPercentage` from the hard memory limit at launch. Small servers leave a larger share for the agent and JVM memory outside the heap. Between the limits below, the percentage changes linearly.
+**Maximum heap.** With `jvm.heapPercentage: auto`, the chart's default, the share of the memory limit grows with the limit, because the agent and the JVM's memory outside the heap weigh more on a small server. Between these limits it changes linearly.
 
 | Container limit | Heap percentage | Maximum heap target |
 | --- | ---: | ---: |
@@ -187,38 +196,38 @@ Java 8 and 11 images require G1. At each launch the agent reads the Java major v
 | 12 GiB | 88% | 10.56 GiB |
 | 16–32 GiB | 90% | 14.40–28.80 GiB |
 
-Above 32 GiB the target is the larger of 28.8 GiB and 75% of the limit. The target stays at 28.8 GiB up to a 38.4 GiB limit, so G1 keeps compressed object references longer than it would at a constant 90%. For workloads with heavy native allocations, set a lower fixed percentage and check [container and heap metrics](monitoring.md#reading-the-metrics).
+Above 32 GiB the target is 28.8 GiB or 75% of the limit, whichever is larger. It stays at 28.8 GiB up to a limit of 38.4 GiB, which lets G1 keep compressed object references for longer. If your mods use a lot of memory outside the heap, set a lower fixed percentage and watch the [container and heap metrics](monitoring.md#reading-the-metrics).
 
-**Runtime JSON.** The chart translates `auto` to `server.jvm.adaptiveHeap: true` with a required numeric `heapPercentage` of 75. Older agents ignore the new field. They and agents without a readable limit use the numeric percentage. Without `adaptiveHeap`, the numeric percentage stays fixed, including an explicit 75. Direct JSON writers should always supply an integer from 25 to 90 for `heapPercentage`.
+**In the runtime JSON**, `auto` becomes `adaptiveHeap: true` with `heapPercentage: 75`. The number is used by older agents and if there is no readable memory limit. Without `adaptiveHeap`, the percentage is fixed. If you write the JSON yourself, always include an integer from 25 to 90.
 
-**Initial heap.** With a known memory limit, the initial heap targets the smallest of the maximum heap, half the container limit and 1 GiB. HotSpot can round to region boundaries. Skipping `AlwaysPreTouch` avoids touching every heap page at startup. Some allocation work can move to later ticks as the heap grows.
+**Initial heap.** The target is the smallest of the maximum heap, half the memory limit and 1 GiB. The agent does not use `AlwaysPreTouch`: a start is lighter, and some of the work moves to later ticks as the heap grows. Always set a memory limit in production. Without one, HotSpot chooses the initial heap, and the percentage refers to the memory of the node.
 
-**Processors.** The agent rounds a finite CPU quota up to whole processors and caps it at the CPUs available to the process. It passes this count as [`-XX:ActiveProcessorCount`](https://docs.oracle.com/en/java/javase/25/docs/specs/man/java.html) for thread pool sizing. CPU requests do not cap the JVM. Without a readable quota, HotSpot detects the processor count itself. Without a readable memory limit, HotSpot chooses the initial heap. Set a memory limit in production so the heap percentage applies to the intended budget.
+**Processors.** The agent rounds a CPU limit up to whole processors, caps it at the CPUs available and passes it as [`-XX:ActiveProcessorCount`](https://docs.oracle.com/en/java/javase/25/docs/specs/man/java.html). CPU requests do not count. Without a limit, HotSpot detects the processors itself.
 
-**Garbage collection.** The agent honors the configured collector. Both collectors use compact object headers on Java 25 and later.
+**Garbage collector.** `jvm.garbageCollector` selects G1 or ZGC. Java 8 and 11 support only G1. Both use compact object headers from Java 25.
 
-- **G1** is the default. QuMine selects it with `-XX:+UseG1GC` and leaves region size, generation sizing, pause targets and GC worker counts to [HotSpot](https://docs.oracle.com/en/java/javase/25/gctuning/garbage-first-garbage-collector-tuning.html).
-- **ZGC** sizes its own workers. Java 17 uses the original collector. Java 21 and 22 receive `-XX:+ZGenerational`, and Java 23 and later use generational ZGC by default.
+- **G1** (default) runs with [HotSpot's own settings](https://docs.oracle.com/en/java/javase/25/gctuning/garbage-first-garbage-collector-tuning.html) for regions, generations, pauses and workers.
+- **ZGC** is the original collector on Java 17 and generational from Java 21, where 21 and 22 get `-XX:+ZGenerational`.
 
 ## Check an upgrade
 
-Run this from a Server checkout with the candidate runtime JSON. The optional `--data` argument should point at a read-only snapshot of the old world. Inside a release image the agent uses the embedded manifest by default.
+`check` validates a new configuration without starting Minecraft, installing the game or writing to the world. Run it from a Server checkout with the new runtime JSON. Point `--data` at a read-only snapshot of the world. Inside a release image you can omit `--versions`.
 
 ```sh
 go run ./cmd/qumine-agent check --config config.json --versions charts/server/versions.json --data ./world-snapshot
 ```
 
-A successful check prints JSON with the selected runtime, pack information when applicable and `worldChecked`. A failure exits nonzero with the reason. The check does not start Minecraft, install the game or write into the world. Without `--data`, the agent validates the policy value and reports `worldChecked: false`. Supply a data directory to check the world policy, world format, known Java data version, the oldest version a Bedrock world allows, the version that last ran a Pumpkin world, modpack and individual addon destinations, available space and existing Bedrock pack activations. Legacy worlds without a recorded Java data version cannot establish a downgrade on their own.
+It prints JSON, or exits nonzero with the reason. With `--data` it also checks the world policy, the world's format and recorded version, the destinations of packs and addons, active Bedrock packs and free space. A Java world from before 1.9 has no data version, so the check compares the release that last ran it here. For an imported one, a downgrade can go unnoticed. Without `--data`, the report says `worldChecked: false`.
 
-Read the report before upgrading.
+Read the report before you upgrade.
 
-- Compare `savedDataVersion` with `runtime.dataVersion`. The saved value is absent without a known Java world version. A higher target can upgrade the save. Back up first. A known downgrade fails the check.
-- `modpackChanges` lists relative paths to add, replace, remove or preserve, including edits left behind when dropping a pack. `saveOriginal` marks replacements that first move the old file aside. Unchanged files are omitted. Without a snapshot the plan assumes an empty volume. On a cached restart a deleted override stays deleted.
-- `modpack.downloadBytes` is the full indexed file total. `modpackChanges.downloadBytes` estimates distinct remote files still needed after checking installed files and cache hashes. `stagingBytes` includes those files, uncached bundled files and temporary override extraction. These estimates exclude the archive itself, runtime, separate addons, world growth and filesystem overhead such as copies when hard links are unavailable.
-- For Fabric, `fabric.inspected` counts readable top-level mod manifests from bundled JARs, matching installed or cached files and separately downloaded addons. `fabric.incomplete` and `fabric.unchecked` identify gaps such as remote index entries and unreadable metadata. The check uses temporary space for one embedded JAR at a time. Warnings flag client-only mods, duplicate IDs and required IDs missing from the inspected server mods. They do not fail the check. Nested JARs, unmanaged mods and dependency version ranges between mods are outside this scan.
+- **World:** compare `savedDataVersion` with `runtime.dataVersion`. If the new one is higher, the game may convert the save, so back up first. A known downgrade fails the check. `savedDataVersion` is missing if the world does not record one.
+- **Modpack changes:** `modpackChanges` lists the paths the upgrade adds, replaces, removes or preserves, including your edits. `saveOriginal` means the old file is kept aside. Unchanged files are not listed. Without a snapshot, the plan assumes an empty volume. An override you deleted stays deleted when the server restarts with the same pack.
+- **Downloads and space:** `modpack.downloadBytes` is the size of all files in the pack. `modpackChanges.downloadBytes` estimates what is still missing, and `stagingBytes` adds bundled files and temporary space. The estimates leave out the pack archive, the game, addons, world growth and file system overhead.
+- **Fabric:** `fabric.inspected` counts the mods whose metadata it could read. `fabric.incomplete` and `fabric.unchecked` name the gaps, such as files that are not downloaded yet. It warns about client-only mods, duplicate IDs and missing required mods, but these warnings do not fail the check. It does not look at nested JARs, mods you manage yourself or version ranges between mods.
 
-A Helm or operator check verifies the candidate pack without mounting the world. A local server ZIP uses a separate read-only import mount. For a Modrinth pack it checks the index, loader, game, paths and addon conflicts. It requests the first byte from each distinct required server file, trying alternate sources if needed. Startup verifies the full file digests before replacing mods. For a server ZIP, the check reads the selected entries and checks for path and addon conflicts. The Bedrock check reads the selected manifests and archive contents. A check cannot predict mod code behavior or a successful player login.
+**What it downloads.** The check reads server ZIPs and Bedrock packs completely, and each addon one at a time. Of a Modrinth pack it reads the index and requests one byte of each required file. Startup verifies the full checksums. With `--data`, an addon that would replace a different file fails with `AddonConflict`.
 
-On a standalone installation the game Pod prepares the world. The operator can first check an additional selection with a volume-free Job. The Job has no world claim, server token or object-store request. `check --prepare-runtime` additionally prepares an upstream release with its installer and reports the installation digest. It requires EULA acceptance in the config and the corresponding shared image. See [candidate checks and locks](compatibility.md#keep-restarts-reproducible).
+**What it cannot tell** is how mods behave or whether a player can log in. For a Fabric addon it reads which `fabricloader` and `minecraft` versions it [requires or excludes](https://wiki.fabricmc.net/documentation:fabric_mod_json_spec#versionrange). The loader decides the rest.
 
-Upgrade checks also download each individually managed addon to temporary storage and validate its checksum and mod loader. Only one such file needs space at a time. With `--data`, a conflicting plugin, mod or datapack returns `AddonConflict`. Identical files and unchanged runtime-managed files pass without modifying the snapshot. For Fabric, the check reads direct `fabricloader` and `minecraft` requirements and exclusions from [fabric.mod.json](https://wiki.fabricmc.net/documentation:fabric_mod_json_spec#versionrange). It handles numeric releases, comparisons, wildcards and alternative ranges. The loader still decides prerelease syntax, overrides, nested dependencies and interactions among mods. A preflight cannot guarantee that third-party code starts successfully.
+The chart and Operator run this check in a Job without the world volume, the server's token or a backup request. A local server ZIP is mounted read-only. With `--prepare-runtime`, the check also installs an unlisted version and reports its digest for a [lock](compatibility.md#keep-restarts-reproducible). That needs an accepted EULA and the matching image.

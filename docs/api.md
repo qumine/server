@@ -1,35 +1,37 @@
 # Agent HTTP API
 
-Use the private Pod port 8080. [Set up the token, tunnel and agent shell helper](operations.md#enable-the-management-api) before trying these examples. Only health and readiness on this port allow unauthenticated requests. Send `Authorization: Bearer TOKEN` on every other request. Missing or invalid credentials return 401. The default token file is `/etc/qumine/agent/token`. The agent reloads it every five seconds.
+The agent serves its API on the Pod's private port 8080. [Set up the token, tunnel and shell helper](operations.md#enable-the-management-api) to try the examples.
 
-Except for file uploads, send one JSON document per request. The agent ignores unknown fields and accepts surrounding whitespace. Extra documents, trailing garbage and oversized bodies return 400 before the agent acts. Whitespace counts toward the size limit.
+**Authentication.** `/healthz` and `/readyz` are open. Send `Authorization: Bearer TOKEN` with every other request, or you get 401. The token is in `/etc/qumine/agent/token`, which the agent rereads every five seconds.
 
-Most handler errors return JSON such as `{"message":"unknown backup"}`. Expect 400 for invalid input, 409 for unavailable operations or conflicts and 500 for internal failures. A successful console write confirms submission only. Inspect the logs for the game's response.
+**Requests.** Except for file uploads, send one JSON document. Unknown fields are ignored. More than one document, trailing characters or a body over the limit, including whitespace, returns 400 before the agent does anything.
+
+**Errors.** Most have a JSON body such as `{"message":"unknown backup"}`: 400 for invalid input, 409 for a conflict or something that is not possible now, 500 for an internal failure.
 
 ## HTTP API
 
 | Method and path | Input | Result |
 | --- | --- | --- |
-| GET /healthz | None | 200 plain text ok when the agent responds |
-| GET /readyz | None | 200 ok after a valid game ping or card, otherwise 503 not ready, including file-only mode |
+| GET /healthz | None | 200 `ok` when the agent runs |
+| GET /readyz | None | 200 `ok` when the game answers, otherwise 503 `not ready`. Always 503 without a game (`serve --no-server`). |
 | GET /v1/status | None | 200 JSON with state, players and optional [diagnostics](status.md) |
-| POST /v1/console | `{"command":"list"}` | 204, or 409 without a running game |
-| GET /v1/logs | Optional tail and follow query parameters | 200 plain text lines, streamed when following |
+| POST /v1/console | `{"command":"list"}` | 204 once the command is sent, 409 without a running game. The game's reply is in the logs. |
+| GET /v1/logs | Optional `tail` and `follow` query | 200 plain text lines, streamed when following |
 | GET /v1/files/ | None | 200 JSON array of directory entries |
-| GET /v1/files/{path} | Optional Range header or archive=zip query | 200 with file bytes, directory JSON or ZIP, 206 for a valid partial read, 404 if missing |
-| PUT /v1/files/{path} | Raw bytes, optional ifMatch or ifNoneMatch query | 204, 412 on a stale precondition, 413 on full storage |
-| POST /v1/files/{path} | Query `op=mkdir` or `op=rename&to=relative/path` | 204, 409 if destination exists |
-| DELETE /v1/files/{path} | Optional recursive=true query | 204, 409 for a nonempty directory by default |
-| POST /v1/backups | [Live request](backups.md#live-backup) containing id and upload, without a backup wrapper | 202 JSON operation with id, phase, parts and sizeBytes |
-| GET /v1/backups/{id} | Operation ID | 200 JSON with Running, Succeeded or Failed phase, optional message and sha256, or 404 for unknown ID |
-| POST /v1/saves/pause | `{"id":"snapshot-1","maxSeconds":60}` | 200 JSON with alreadyOff after flush, 409 if busy or unavailable |
-| POST /v1/saves/resume | `{"id":"snapshot-1"}` | 200 JSON with expired, true for an unknown ID |
+| GET /v1/files/{path} | Optional `Range` header or `archive=zip` query | 200 with the file, a JSON directory listing or a ZIP, 206 for a range, 404 if missing |
+| PUT /v1/files/{path} | Raw bytes, optional `ifMatch` or `ifNoneMatch` query | 204, 412 if the file changed, 413 if the volume is full |
+| POST /v1/files/{path} | Query `op=mkdir` or `op=rename&to=relative/path` | 204, 409 if the destination exists |
+| DELETE /v1/files/{path} | Optional `recursive=true` query | 204, 409 for a nonempty directory without `recursive` |
+| POST /v1/backups | [`id` and `upload`](backups.md#live-backup), without the outer `backup` key | 202 JSON with `id`, `phase`, `parts` and `sizeBytes` |
+| GET /v1/backups/{id} | Operation ID | 200 JSON with the phase `Running`, `Succeeded` or `Failed`, optional `message` and `sha256`. 404 for an unknown ID. |
+| POST /v1/saves/pause | `{"id":"snapshot-1","maxSeconds":60}` | 200 JSON with `alreadyOff` once the world is on disk, 409 if busy or unavailable |
+| POST /v1/saves/resume | `{"id":"snapshot-1"}` | 200 JSON with `expired`, which is true for an unknown ID |
 
-Use unique IDs of 1–253 bytes without whitespace, controls or slashes. Limit console and save JSON to 8 KiB and live backup JSON to 16 MiB. Use the same ID to retry a pending operation.
+IDs have 1–253 bytes without whitespace, control characters or slashes. Use a new one per operation, and the same one to retry it. Console and save requests can have 8 KiB, backup requests 16 MiB.
 
 ## Examples
 
-Run these commands in the shell containing the helper. The final request follows the log until Ctrl+C.
+Run these in the shell with the helper. The last one follows the log until Ctrl+C.
 
 ```sh
 base=http://127.0.0.1:18080
@@ -41,7 +43,7 @@ agent "$base/v1/files/server.properties"
 agent --no-buffer "$base/v1/logs?tail=20&follow=true"
 ```
 
-Test writes in a disposable directory. Run each line only after the previous one succeeds, especially before deletion. Replace the sample directory name if already in use. Never use a live ZIP download as a world backup.
+Try writes in a new directory. If `example-notes` already exists, use another name. Run each line only after the previous one succeeded.
 
 ```sh
 files="$base/v1/files"
@@ -53,7 +55,7 @@ agent -X DELETE "$files/example-notes/b.txt"
 agent -X DELETE "$files/example-notes"
 ```
 
-See [live backup requests and polling](backups.md#live-backup) for multipart uploads. For a provider snapshot of a compatible Java world, pause only when ready to capture the volume. Always resume, including after a snapshot failure. Discard the snapshot if the pause failed or expired.
+To snapshot the volume of a running Java server, pause saving right before the snapshot. Always resume, even if the snapshot failed, and discard the snapshot if the pause failed or expired. To upload an archive instead, use a [live backup](backups.md#live-backup).
 
 ```sh
 agent -H 'Content-Type: application/json' --data '{"id":"snapshot-1","maxSeconds":60}' "$base/v1/saves/pause"
@@ -63,49 +65,61 @@ agent -H 'Content-Type: application/json' --data '{"id":"snapshot-1"}' "$base/v1
 
 ## Transfer limits and file safety
 
-Authenticated responses use `Cache-Control: no-store`. File and log streams allow up to two minutes per blocked network read or write. Transfers that keep making progress can run longer. A log follower can wait indefinitely between messages. The agent logs command submission without the command text and omits launch arguments. The game and installed plugins control their own output.
-
-Submit a single command of 1–1024 characters. Omit the leading slash, control characters and line breaks. Logs return 200 lines by default. Use a nonnegative `tail` (capped at 5000) and `follow=true` to keep reading. Long lines are truncated at a UTF-8 boundary within 8 KiB.
+- **Commands** have 1–1024 characters, without a leading slash, control characters or line breaks. The agent does not log their text, but the game may.
+- **Logs** return 200 lines by default and up to 5000 with `tail`. `follow=true` keeps the stream open. Lines are cut at 8 KiB.
+- **Transfers** end if a read or write is blocked for two minutes. There is no other time limit, even for following a quiet log.
+- Authenticated responses are sent with `Cache-Control: no-store`.
 
 ### Files and directories
 
-Use URL-encoded paths relative to `/data`. Absolute paths, empty segments, backslashes, `.` and `..` return 400, including in a rename destination. So do names longer than the file system allows, usually 255 bytes. Symlinks cannot escape the volume. Writes at or under `.qumine/` return 403 even through symlinks. Only the agent may change its own state.
+Paths are URL-encoded and relative to `/data`. Absolute paths, empty segments, backslashes, `.` and `..` return 400, also in a rename destination, and so do names longer than the file system allows (usually 255 bytes). Symbolic links cannot leave the volume. Writes to `.qumine/`, even through a link, return 403, because that is the agent's own state.
 
-Directory entries report `name`, `size` and `modTime`. Optional fields include `dir`, `symlink` and `managed`. Files owned by the runtime may be marked `addon` or `modpack`. Overwriting one may block the next start. Overrides are unmarked, and missing state can hide ownership. Special files such as FIFOs return 409.
+Directory entries have `name`, `size` and `modTime`, and optionally `dir`, `symlink` and `managed`. `managed` is `addon` or `modpack` for a file the agent installed, and overwriting one can block the next start. A pack's overrides are not marked. Special files such as FIFOs return 409.
 
-- **Create or move.** Use POST with the operation in the query and no body. Both operations create missing parents. Rename moves the link itself when the source is a symlink. A missing source returns 404. Moving a directory inside itself returns 409.
-- **Write.** PUT creates parents and replaces the file atomically. It answers once the file is on disk. Writes return 409 until the runtime, content and settings are in place, or while `.qumine/restoring` marks an interrupted restore. The next start can discard partial data. Writes wait for agent configuration and access updates.
-- **Remove.** DELETE removes one file or empty directory. Adding `recursive=true` permanently removes a directory tree. You cannot delete or rename the data root.
+- **Create or move.** POST with the operation in the query and no body. Missing parent folders are created. Renaming a symbolic link moves the link itself. A missing source returns 404, and moving a folder into itself 409.
+- **Write.** PUT creates missing parent folders, replaces the file in one step and answers once it is on disk. You get 409 while the server is being prepared, and after an interrupted restore (`.qumine/restoring`), because the next start can discard partial data. Writes also wait while the agent updates its own files.
+- **Remove.** DELETE removes one file or an empty folder. `recursive=true` removes a folder with everything in it, for good. The data root cannot be deleted or renamed.
 
 ### Conditional edits
 
-A GET or PUT of a regular file up to 32 MiB returns a quoted SHA-256 `ETag`. GET supports ranges, `If-None-Match` and `If-Range`. Larger files have no version.
+To avoid overwriting someone else's change, add one condition to a PUT:
 
-Use exactly one query condition for a guarded PUT. Supply `ifMatch` with the 64 lowercase hex digits **without** quotes to replace the version you read. Use `ifNoneMatch=*` to create only when no file, directory or link exists. Invalid or combined conditions return 400. A failed check returns 412 and leaves the destination unchanged. Reload before retrying.
+- `ifMatch=<sha256>` replaces only the version you read. It takes the 64 lowercase hex digits from the `ETag` **without** the quotes.
+- `ifNoneMatch=*` creates the file only if nothing exists at that path.
+
+If the condition fails, you get 412 and nothing changes. Read the file again before you retry. An invalid condition, or both at once, returns 400.
+
+GET and PUT return the `ETag`, the file's SHA-256 in quotes, for regular files up to 32 MiB. Larger files have none. GET also supports ranges, `If-None-Match` and `If-Range`.
 
 ### ZIP downloads
 
-Use `?archive=zip` to stream a file or directory as `application/zip` without Content-Length. Other formats return 400. Only one archive runs at a time (409 if busy). Paths are relative to the requested directory. The archive skips links, special files, incomplete uploads and, when downloading the root, `.qumine/`. Check the ZIP before use since a transfer error can leave it truncated. Saves continue throughout the download.
+`?archive=zip` streams a file or folder as a ZIP, without a Content-Length. One runs at a time, and another request gets 409. Links, special files, unfinished uploads and, at the root, `.qumine/` are left out. A transfer error can cut the ZIP short, so test it.
+
+**A ZIP of a running world is not a backup**, because the game keeps saving during the download.
 
 ## Live uploads and save control
 
-See [upload and archive limits](jobs.md#upload-and-archive-limits) before sizing a request. The agent forgets operations on restart, so keep a separate record.
+The [upload and archive limits](jobs.md#upload-and-archive-limits) apply. The agent forgets its operations when it restarts, so keep your own record.
 
 ### Uploads
 
-Standalone servers require [backupOrigin](backups.md#live-backup) or `QUMINE_BACKUP_ORIGIN`. Use the exact origin of every part URL, including a virtual-hosted bucket name and any port. Leave out the path, query, credentials and trailing slash. Upgrade Operator before enabling managed uploads so it can project the backup UID and origin into the read-only agent Secret. Without an origin, or until the matching UID arrives, a live backup returns 409 before pausing saves. An explicit environment setting takes precedence.
+The agent uploads only to an origin you allow: [`backupOrigin`](backups.md#live-backup) in the chart or `QUMINE_BACKUP_ORIGIN`. It must match every part URL exactly, including the bucket in the host name and any port, without a path, query, credentials or trailing slash.
 
-1. The agent issues `save-off`, then `save-all flush` (`save-all` on [some older versions](backups.md#live-backup)), and waits for the game to confirm the save.
-2. It archives the data directory as tar.zst and uploads parts to the signed URLs.
-3. It retries `save-on` for up to one minute, waiting up to ten seconds per attempt. This also happens after a failed upload or missing reply to `save-off`. Saving that was already off remains off. Failure to confirm resumption fails the backup.
-4. A standalone caller must [complete and verify the object](backups.md#finish-the-upload).
+With Operator, the origin and the backup's UID come from the read-only agent Secret, so upgrade Operator before you turn on managed uploads. `QUMINE_BACKUP_ORIGIN` takes precedence. Without a matching origin and UID, a live backup returns 409 and saving is not paused.
+
+1. The agent sends `save-off`, then `save-all flush` (`save-all` on [some older versions](backups.md#live-backup)), and waits until the game confirms the save.
+2. It uploads the data directory as a tar.zst archive to the signed URLs.
+3. It sends `save-on`, waiting up to ten seconds per attempt and one minute in total, even if the upload failed or `save-off` got no reply. If the game does not confirm, the backup fails. If saving was already off, it stays off.
+4. On a standalone server, you [complete and verify the upload](backups.md#finish-the-upload).
 
 ### Snapshot pauses
 
-Backups and pauses share one slot. Another operation returns 409. A pause performs the same save and flush sequence. A repeated ID waits for the original pause without extending its deadline. A failed flush returns 500 and the same error persists until resume.
+A pause turns saving off and writes the world to disk, like a backup. Only one backup or pause can run, and another one gets 409.
 
-Set `maxSeconds` from 1 to 600 (otherwise 400). Saving returns to its prior state on resume, timeout, shutdown or failed pause. The first resume returns `expired: false` only if the flushed pause was still active. Repeated resumes return the original result. An unknown ID returns `expired: true` without changing anything.
+- `maxSeconds` is 1 to 600. Saving returns to its earlier state when you resume, when the time is up, when the server stops or when the pause fails.
+- Repeating a pause with the same ID waits for the first one and does not extend it. If the flush failed, you get 500 until you resume.
+- `resume` returns `expired: false` only if the pause was still active, so your snapshot is good. Repeating it returns the same answer. An unknown ID returns `expired: true` and changes nothing.
 
 ### Servers requiring offline backups
 
-Use [stopped-volume backups](backups.md#offline-backup) for Bedrock, Pumpkin and Folia. Native servers disable the Java save operations. Folia lacks `save-all`, so a live flush fails and uploads nothing.
+Bedrock, Pumpkin and Folia cannot pause saving. [Back them up while stopped](backups.md#offline-backup). On Folia, which has no `save-all`, a live backup fails and uploads nothing.

@@ -4,32 +4,31 @@
 
 ### Loaders
 
-The catalog supplies a default `loaderVersion` for Fabric, Quilt, Forge and NeoForge. A flexible catalog lets the pack or an explicit request select a different exact version. The operator reports the actual loader in `status.runtime.loaderVersion`. Run [`catalog preview`](compatibility.md#preview-an-upgrade) before replacing images.
+Fabric, Quilt, Forge and NeoForge each have a default loader version per game. A pack or `loaderVersion` can [select another one](compatibility.md#choose-a-version). With Operator, `status.runtime.loaderVersion` shows the loader in use. Run [`catalog preview`](compatibility.md#preview-an-upgrade) before you change images.
 
-- Fabric and Quilt use their respective locked profiles, the verified Mojang JAR and pinned libraries.
-- Forge through 1.16 uses the classic installer and an executable JAR on Java 8. Newer Forge and NeoForge releases use an argument file. For the Forge bootstrap launcher, the agent verifies its library list and prepares absolute paths.
-- Forge before 1.14 asks at startup when a world has blocks or items of a mod that is gone, and waits. Send `fml confirm` [as a console command](operations.md) to remove them for good, or `fml cancel` to stop and put the mod back. Forge zips the world into the data directory before it removes anything, so delete that file once you no longer need it.
-- A Vanilla world can move to a supported Java loader. A world saved by Fabric, Quilt, Forge or NeoForge keeps its loader. Changing loaders can lose data. The operator checks the recorded world type and Java data version.
+- **Changing loaders.** A Vanilla world can move to any supported Java loader. A world saved by Fabric, Quilt, Forge or NeoForge keeps its loader, because a change can lose data.
+- **Missing mods on Forge before 1.14.** If a world has blocks or items of a mod that is gone, Forge asks at startup and waits. Send `fml confirm` [as a console command](operations.md#send-a-command) to remove them for good, or `fml cancel` to stop and put the mod back. Forge zips the world into the data directory before it removes anything. Delete that file once you no longer need it.
+- **Java.** Forge through 1.16 runs on Java 8.
 
 ### `Mod` addons
 
-Install individual mods as `addons` of kind `Mod`, or `spec.addons` on a MinecraftServer. Use distinct names, ignoring case. They map to `mods/<name>.jar`. The runtime rejects obviously incompatible JARs before adding them. For example, a Quilt-only mod cannot run on Fabric, a NeoForge-only mod cannot run on Forge, and a Forge-only mod cannot run on Quilt. Quilt also recognizes Fabric metadata. Library JARs and multi-loader mods can pass this screening. The loader still resolves the actual game and mod dependencies at startup.
+Install single mods as `addons` of kind `Mod`, or in `spec.addons` on a MinecraftServer. They become `mods/<name>.jar`, and names must differ by more than case. A server takes up to 128 addons. Use a modpack for more.
+
+The agent rejects JARs that clearly don't fit, such as a Quilt-only mod on Fabric, a NeoForge-only mod on Forge or a Forge-only mod on Quilt. Quilt also accepts Fabric mods. Libraries and mods for several loaders pass. The loader itself checks game versions and dependencies at startup.
 
 Forge 1.5.2 loads core mods, whose manifest has an `FMLCorePlugin`, only from `coremods/`. Upload those there yourself. CodeChickenCore is one.
 
-A server takes at most 128 individual addons. A larger set of mods belongs in a modpack.
-
 ### Pack destinations
 
-Both pack formats require real directories for managed files, overrides, their saved originals and the pack cache. A relative symlink in a parent directory could otherwise redirect a write or removal into a saved world. The agent checks new and previously managed paths before applying changes, including on restart and removal. A conflict stops startup with `ModpackConflict`. Back up the stopped volume and inspect the reported path before replacing a link with a real directory. A check without the world volume can validate only the archive and configuration.
+The folders a pack writes to, the folders of its saved originals and its cache must be real directories. A symbolic link could redirect a write or a removal into a saved world. The agent checks this at every start and before it removes a pack, and stops with `ModpackConflict`. If that happens, back up the stopped volume and look at the reported path before you replace the link with a directory. A check without the world volume cannot see this.
 
 ### Server ZIP files
 
-The standalone chart and agent accept a [self-contained server ZIP](helm.md#bring-your-own-server-zip) for Fabric, Quilt, Forge or NeoForge. Set `loaderVersion` in Helm values (`server.software.loaderVersion` in the runtime JSON) explicitly. When present, a ServerPackCreator manifest must agree with the selected game, loader family and exact version. Other server ZIPs may carry no version metadata. The check cannot confirm that every mod works with the selected versions.
+[Set up a server ZIP](helm.md#bring-your-own-server-zip) for Fabric, Quilt, Forge or NeoForge with an explicit `loaderVersion`. If the ZIP has a ServerPackCreator manifest, it must name the same game, loader family and loader version. Other ZIPs may not say which versions they need, and the agent cannot tell whether every mod fits.
 
-For a managed server, upgrade the Operator and its MinecraftServer and MinecraftServerClass CRDs to versions supporting `ServerZip`. Use `spec.software.loaderVersion` and `spec.modpack`. For a local file, the class administrator selects a dedicated PVC with `spec.packImportClaim`. The game Pod and content check both need read access to that claim in the server namespace. Keep world data and credentials off it. The standalone chart uses `packImport.existingClaim` instead.
-
-For a standalone container, mount the directory holding the pack read-only at `/imports` or set `QUMINE_PACK_IMPORTS` to its mount point. This example shows the `server.modpack` object in the runtime JSON.
+- **Chart:** `modpack`, and `packImport.existingClaim` for a local file.
+- **Operator:** `spec.modpack` and `spec.software.loaderVersion`. For a local file, the class administrator names a separate claim in `spec.packImportClaim`. Both the game Pod and the check need to read it in the server's namespace. Keep worlds and credentials off it. Operator and its MinecraftServer and MinecraftServerClass CRDs must support `ServerZip`.
+- **Container:** mount the folder with the pack read-only at `/imports`, or name another path in `QUMINE_PACK_IMPORTS`. This is the `server.modpack` object in the runtime JSON:
 
 ```json
 {
@@ -40,58 +39,67 @@ For a standalone container, mount the directory holding the pack read-only at `/
 }
 ```
 
-Supply exactly one filename without directory components or an HTTPS `url`. The agent verifies a private copy against the SHA-256 or SHA-512 checksum. It accepts one ZIP inside an outer archive containing only that ZIP and optional top-level `.txt` or `.md` files. It removes a single enclosing directory before applying exclusions. A server ZIP must supply at least one nonempty mod JAR after exclusions.
+Give either a `file` name without a path or an HTTPS `url`. The agent checks the SHA-256 or SHA-512 of a private copy. The outer archive may contain one server ZIP with optional `.txt` or `.md` files beside it, and one enclosing folder is removed before exclusions apply. At least one nonempty mod JAR must remain.
 
-- JARs under `mods/` become managed files. QuMine computes SHA-512 for each, refuses to overwrite conflicting mods and repairs missing files from the cache or the pinned ZIP.
-- Other files under `mods/`, `config/`, `defaultconfigs/`, `kubejs/`, `scripts/`, `global_packs/`, `openloader/`, `patchouli_books/`, `resources/`, `crafttweaker/`, `structures/`, `resourcepacks/`, `datapacks/`, `local/`, `world/datapacks/` and `world/serverconfig/` use the override rules below. Edits survive upgrades. Install only trusted packs because mods can execute bundled scripts.
-- Other paths are ignored, including root launchers, runtime libraries, agent state and saved terrain. The agent rejects unsafe paths, symlinks, duplicate destinations and client manifests. It checks the selected entries before installing files. Server ZIPs allow up to 8 GiB of selected uncompressed content and up to 255 bytes per installed filename or directory component. A wrapped pack can temporarily need 4 GiB in `/tmp` for both ZIPs.
+- **JARs under `mods/`** are managed. The agent refuses to overwrite a different mod, and restores missing files from the cache or the ZIP.
+- **Configuration and other content** follows the rules for overrides, so your edits survive upgrades. That is everything else under `mods/`, `config/`, `defaultconfigs/`, `kubejs/`, `scripts/`, `global_packs/`, `openloader/`, `patchouli_books/`, `resources/`, `crafttweaker/`, `structures/`, `resourcepacks/`, `datapacks/`, `local/`, `world/datapacks/` and `world/serverconfig/`. Mods can execute scripts in there, so install only packs you trust.
+- **Everything else** is ignored, including launchers, libraries, agent state and saved terrain.
+
+Unsafe paths, symbolic links, duplicate destinations and client manifests fail before any file is installed. A ZIP inside a ZIP can need 4 GiB in `/tmp`.
 
 ### The modpack
 
-For Modrinth, omit `format` or set it to `Modrinth`. Use [`modpack` in standalone Helm](helm.md#modrinth-modpacks) or `spec.modpack` on a MinecraftServer. Supply one HTTPS `.mrpack` URL, its `sha256:` or `sha512:` checksum and optional `exclude` patterns. Patterns use Go `path.Match` against paths relative to the data directory. A directory match also excludes its children. The checksum pins the index, which supplies a SHA-512 digest per file.
+[Set up a Modrinth pack](helm.md#modrinth-modpacks) in the chart, or use `spec.modpack` on a MinecraftServer. `format` is `Modrinth` by default. You supply one HTTPS URL to a `.mrpack` and its `sha256:` or `sha512:` checksum. Any host works, for example a packwiz export on your own server.
 
-1. **Verify the selection.** The agent checks a new archive in private temporary storage. The index must name the exact game and one exact loader pin, including any build suffix. Supported keys are `fabric-loader`, `quilt-loader`, `forge` and `neoforge`. A mismatch stops the start with `ModpackIncompatible`. The agent rechecks older installation records that omit the loader pin.
-2. **Reuse a matching install.** If the checksum, exclusions, software and loader pin match, the agent checks recorded file sizes and timestamps and hashes changed files. It repairs missing indexed files from the cache or their original URLs. It preserves edits to overrides. A changed mod blocks startup.
-3. **Choose server files.** The agent skips client-only, excluded and [reserved paths](../modpack/mrpack/mrpack.go), including agent state and world data outside `world/datapacks` and `world/serverconfig`. If an addon owns a selected path, remove the addon or exclude that path from the pack.
-4. **Prepare before replacing.** The agent checks available storage with a 5% reserve. It stages overrides, then fetches distinct missing file contents into `cache/qumine/modpack/`, up to four concurrently. It tries mirrors in order and verifies SHA-512 before replacing installed mods. A required download that fails leaves the previous pack marker intact.
-5. **Apply and record.** The runtime links or copies files from the cache. It adopts identical files and replaces its unchanged files. An unrelated mod at a conflicting path fails with `ModpackConflict`. `server-overrides/` wins over `overrides/`. Edited overrides survive an update. The runtime keeps replaced originals in `.qumine/modpack-replaced/`, in one folder per pack. If installing the same pack again replaces a file with different content, that copy goes to a numbered folder such as `<pack>-2/`.
-6. **Remove and finish.** Removing the selection or excluding a file removes managed content only while unchanged. The runtime journals applied files in `.qumine/modpack.json` and records the pack digest last. An interrupted installation resumes on the next start, which also removes the temporary files it left. The journal does not roll back a saved world.
+`exclude` takes Go `path.Match` patterns for paths relative to the data directory. A pattern that matches a directory also excludes what is in it.
 
-The Operator holds incompatible content back. A configured `BeforeUpdate` backup protects changes to the software, build, loader, addons and pack selection. Use versioned recovery with a saved manifest to recover those versions together. A world-only restore uses the current selection.
+1. **Check the versions.** The pack must name your exact game version and one exact loader: `fabric-loader`, `quilt-loader`, `forge` or `neoforge`. A mismatch stops the start with `ModpackIncompatible`.
+2. **Reuse what is installed.** If the checksum, exclusions, software and loader are unchanged, the agent only repairs missing files, from the cache or their original URLs. Your edits to overrides stay. A changed mod stops the start.
+3. **Select server files.** Client-only, excluded and [reserved paths](../modpack/mrpack/mrpack.go) are skipped, among them agent state and world data outside `world/datapacks` and `world/serverconfig`. If an addon already owns a path, remove the addon or exclude the path.
+4. **Download first.** The agent checks that enough space is free and keeps 5% in reserve. It downloads missing files into `cache/qumine/modpack/`, four at a time, trying the mirrors in order, and verifies each SHA-512. If a required download fails, the installed pack stays recorded.
+5. **Install.** The agent replaces only files it installed and that are unchanged, and adopts identical ones. Another mod at the same path fails with `ModpackConflict`. `server-overrides/` wins over `overrides/`, and overrides you edited stay. Originals of replaced files are kept in `.qumine/modpack-replaced/`, in one folder per pack. If installing the same pack again replaces a different file, that copy goes to a numbered folder such as `<pack>-2/`.
+6. **Remove.** If you remove the pack or exclude a file, the agent removes what it installed, unless it changed since.
 
-To update the pack, change `url` and `checksum`; to remove it, delete `modpack`. Packs from other hosts work the same, such as a packwiz export served from your own HTTPS server.
+The agent records every file in `.qumine/modpack.json`, so an interrupted installation continues at the next start and its temporary files are removed. This record does not undo changes to a saved world.
+
+To update a pack, change `url` and `checksum`. To remove it, delete `modpack`.
+
+Operator holds back content that does not fit. A `BeforeUpdate` backup protects changes to the software, build, loader, addons and pack. To go back to those versions together, use versioned recovery with a saved manifest. A world-only restore keeps the current selection.
 
 ### Limits
+
+These limits are the same for every server and cannot be changed.
 
 | Limit | Value |
 |---|---|
 | Modrinth archive | 1 GiB |
-| Server ZIP | 2 GiB each for the supplied archive and optional inner ZIP |
-| Its zip directory | 150 000 entries, 32 MiB |
-| The index (`modrinth.index.json`) | 8 MiB |
-| Indexed files or bundled mod JARs | 5000 |
+| Server ZIP | 2 GiB, and 2 GiB for a ZIP inside it |
+| ZIP directory of either | 150,000 entries, 32 MiB |
+| Pack index (`modrinth.index.json`) | 8 MiB |
+| Files in the index, or bundled mod JARs | 5000 |
 | Selected server ZIP content, uncompressed | 8 GiB |
+| File or folder name in a server ZIP | 255 bytes |
 | One file | 1 GiB, and its declared `fileSize` |
-| Download URLs of one file | 1 to 8, https, 2048 characters each, no credentials |
-| Override entries | 100 000 |
+| Download URLs of one file | 1 to 8, HTTPS, 2048 characters each, no credentials |
+| Overrides | 100,000 |
 | A path | 512 bytes, 32 segments, clean and relative |
-| All new bytes | the volume's free space less 5% |
+| All new files | The volume's free space less 5% |
 | `exclude` | 64 patterns of 128 characters |
-| `spec.addons` | 128 entries |
-
-These limits are fixed and the same for every server.
+| Addons | 128 |
 
 ### Reasons
 
-A start that fails on a mod or the modpack ends with one of these reasons, which the operator carries into `Ready=False`:
+If a start fails on an addon or pack, it ends with one of these reasons. Operator shows it in `Ready=False`.
 
 | Reason | When |
 |---|---|
-| `AddonIncompatible` | A `Mod` addon is not a jar, was built only for another loader, or its Fabric metadata excludes the selected loader or Minecraft version. |
-| `ModpackDownloadFailed` | The pack, or one of its files from every URL, cannot be fetched. |
+| `AddonDownloadFailed` | An addon cannot be downloaded, or a dropped one cannot be removed. |
+| `AddonChecksumMismatch` | An addon does not match its checksum. |
+| `AddonIncompatible` | A `Mod` addon is not a JAR, was built only for another loader, or its Fabric metadata excludes the loader or Minecraft version. |
+| `AddonConflict` | An addon's path belongs to the modpack, or holds a [file the agent did not install or one changed since](runtime.md#run). |
+| `ModpackDownloadFailed` | The pack, or one of its files from every URL, cannot be downloaded. |
 | `ModpackChecksumMismatch` | The pack or one of its files does not match its checksum. |
 | `ModpackInvalid` | A bad index, an unsafe path, a symbolic link, a file without a SHA-512, a limit exceeded, or not enough space. |
-| `ModpackIncompatible` | The game, loader family or exact loader version differs from the selected pin. |
-| `BedrockPackFailed` | A Bedrock pack failed download, verification, dependency checks or world activation. |
-| `ModpackConflict` | A pack path holds a file the runtime did not install or one changed since, or is installed by an addon. |
-| `AddonConflict` | An addon's path is installed by the modpack or holds a [file the runtime did not install or one changed since](runtime.md#run). |
+| `ModpackIncompatible` | The pack needs another game version, loader family or loader version. |
+| `ModpackConflict` | A pack's path belongs to an addon, or holds a file the agent did not install or one changed since. |
+| `BedrockPackFailed` | A Bedrock pack failed its download, verification, dependency check or activation. |
