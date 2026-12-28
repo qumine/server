@@ -1,6 +1,6 @@
 # Agent commands and startup
 
-QuMine runs one persistent Minecraft server per container. `qumine-agent` installs the chosen game, supervises the process, serves the management API and runs one-shot backup and restore jobs. The same image can run under Docker, the standalone chart or QuMine Operator.
+QuMine runs one persistent Minecraft server per container. `qumine-agent` installs the chosen game, supervises the process, serves the management API and runs one-shot backup and restore jobs. The same image can run under Docker, the standalone chart or [QuMine Operator](https://operator.qumine.io/docs/).
 
 > **EULA.** The runtime writes `eula=true` only when its configuration says the [Minecraft EULA](https://aka.ms/MinecraftEULA) was accepted (`eulaAccepted`, from Helm values or the MinecraftServer's `spec.eula.accepted`). Otherwise it refuses to start with `InvalidConfig`.
 
@@ -24,7 +24,7 @@ The [Helm values](values.md) become two JSON documents in the release ConfigMap.
 | Path | Override | Contents |
 | --- | --- | --- |
 | /etc/qumine/config/config.json | QUMINE_CONFIG | Fixed for this start. The runtime object identifies the resolved software. The server object contains eulaAccepted, software, game, JVM and content settings. |
-| /etc/qumine/access/access.json | QUMINE_ACCESS | Java operators and allowlist, or an empty object |
+| /etc/qumine/access/access.json | QUMINE_ACCESS | Operators and allowlist for Java, [Pumpkin](#pumpkin) or [Bedrock](#bedrock), or an empty object |
 | /etc/qumine/agent/token | QUMINE_AGENT_TOKEN_FILE | Private bearer token. Without one, management requests fail. |
 | /data | QUMINE_DATA | Writable world and agent state, retained between starts |
 

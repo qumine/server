@@ -21,7 +21,7 @@ The chart installs a single writer, a 16 GiB PVC, a ClusterIP Service and a Netw
 
 ## Connect clients
 
-For the QuMine Operator chart use `catalogMirrorService: game-mirror.qumine-cache`. The operator grants game Pods and check Jobs TCP 8090 to the selected mirror Pods. It keeps custom builds and exact upstream resolutions on the existing download path. Each client namespace must also match the mirror's ingress selector. The release name determines the Service name.
+For the [QuMine Operator chart](https://operator.qumine.io/docs/helm/#runtime-mirrors) use `catalogMirrorService: game-mirror.qumine-cache`. The operator grants game Pods and check Jobs TCP 8090 to the selected mirror Pods. It keeps custom builds and exact upstream resolutions on the existing download path. Each client namespace must also match the mirror's ingress selector. The release name determines the Service name.
 
 Standalone Server chart deployments can use `downloadProxy: http://game-mirror.qumine-cache.svc:8090` on a bundled release. If you restrict egress, allow DNS and TCP 8090 to the mirror Pods. Use a network plugin that enforces NetworkPolicy. Use a trusted network or a TLS reverse proxy. The service has no user authentication. Do not expose it on the internet.
 

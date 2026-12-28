@@ -4,7 +4,7 @@ For a dedicated voice port, install a compatible plugin or mod and give it its o
 
 ## Shared voice bridge
 
-A shared address needs [QuMine Gateway](https://gateway.qumine.io/docs/) configured for shared voice, a compatible Java backend with the voice plugin or mod, and the matching client mod. With a compatible Operator use its managed voice integration. For a manual deployment, supply the environment variable below in your own Pod template, configure the plugin file and arrange private connectivity from Gateway to the backend Pod. There is no standalone Helm switch for the relay.
+A shared address needs [QuMine Gateway](https://gateway.qumine.io/docs/) configured for shared voice, a compatible Java backend with the voice plugin or mod, and the matching client mod. With a compatible Operator use its [managed voice integration](https://operator.qumine.io/docs/voice/). For a manual deployment, supply the environment variable below in your own Pod template, configure the plugin file and arrange private connectivity from Gateway to the backend Pod. There is no standalone Helm switch for the relay.
 
 `QUMINE_VOICE_RELAY=true` enables the optional Java observer and private TCP/UDP bridge on 24455 for compatible Simple Voice Chat installations. Bind the plugin to `127.0.0.1` on port 24454. Set `voice_host` to the public Gateway voice address. Keep both bridge ports private and allow access only from trusted gateway replicas. Direct installations should leave the flag unset.
 

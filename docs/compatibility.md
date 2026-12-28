@@ -12,7 +12,7 @@ version: "1.21.4"
 loaderVersion: "0.16.10"
 ```
 
-For the same server under QuMine Operator put these fields in `spec.software` with `type: Fabric` instead of `software: Fabric`. An administrator must enable upstream resolution in the catalog. Existing catalogs with only `spec.images` retain their exact choices.
+For the same server under [QuMine Operator](https://operator.qumine.io/docs/software/) put these fields in `spec.software` with `type: Fabric` instead of `software: Fabric`. An administrator must enable upstream resolution in the catalog. Existing catalogs with only `spec.images` retain their exact choices.
 
 | Selection | Without a bundled default | Optional selector |
 |---|---|---|
@@ -26,6 +26,8 @@ For the same server under QuMine Operator put these fields in `spec.software` wi
 | Bedrock | Keep the platform-specific native pin. A Java runtime never substitutes for this executable. | A supported native version |
 
 The target game needs a supported server layout and one of the shared Java images. A game without a server download, incompatible Java, unsupported installer packaging or missing checksum can still fail. QuMine supports the legacy Java release layouts starting at 1.3.1, Paper starting at 1.7.10, and Forge for 1.5.2, 1.6 and from 1.7.10. The chart chooses the JVM for numbered releases and the agent checks the actual requirement. Use the [release table](helm.md#software-and-versions) to see the tested defaults.
+
+Minecraft 1.7.10 and older need Server v0.9.0 or later, and Operator v0.12.0 or later on a managed server. Players on 1.6 and earlier can join through [QuMine Gateway](https://gateway.qumine.io/docs/connections/#minecraft-13-to-16) from v0.6.0.
 
 ### Modrinth packs
 

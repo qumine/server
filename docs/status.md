@@ -21,7 +21,9 @@ Once the access files are prepared, `access` compares operators, allowlist entri
 
 Additions are capped at 32 per list with any remainder in `moreAdded`. Removals have no cap. Invalid entries count toward `invalid`. A missing, malformed or oversized list (over 1 MiB) gives `error` and no lists. Inspect the file before taking action.
 
-With Operator, request `GET /v1/namespaces/{ns}/servers/{name}/stats` with permission to get `minecraftservers/stats`. It exposes state, players, ticks, roster, data usage, start time, installation and resources. Access differences appear separately in `status.access`.
+On Bedrock Dedicated Server, `bedrockAccess` replaces `access`. It lists the operators and the allowlist the server has, by XUID and name. Entries left out are counted in `more`. See [how the lists are managed](runtime.md#bedrock).
+
+With Operator, request `GET /v1/namespaces/{ns}/servers/{name}/stats` with permission to get `minecraftservers/stats`. It exposes state, players, ticks, roster, data usage, start time, installation and resources. Access differences appear separately in `status.access`, and Bedrock lists in `status.bedrockAccess`.
 
 ## Installation diagnostics
 
@@ -51,4 +53,4 @@ When a game is running, the authenticated status endpoint can include `ticks` an
 
 The Java probe counts completed ticks over windows of about five seconds using the JVM's monotonic clock. TPS is completed ticks divided by elapsed seconds. MSPT is mean elapsed time inside those ticks, excluding the wait for the next tick. Catch-up work can briefly exceed 20 TPS. A deliberately changed tick rate affects the numbers. Bedrock omits MSPT. The agent never substitutes the interval between ticks for the time spent processing one.
 
-`players.online` and `players.max` remain the status counts. `roster.complete` distinguishes a complete list from a partial status sample. Names are bounded to 256 command-safe entries. Treat them as untrusted display data.
+`players.online` and `players.max` remain the status counts. `roster.complete` distinguishes a complete list from a partial status sample. On Bedrock Dedicated Server, `roster.xuids` maps names to Xbox IDs. Names are bounded to 256 command-safe entries. Treat them as untrusted display data.
