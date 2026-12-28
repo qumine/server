@@ -1,5 +1,6 @@
 import { defineConfig } from 'astro/config';
 import starlight from '@astrojs/starlight';
+import { analytics } from './analytics.mjs';
 import { sections } from './guides.mjs';
 import { docSlug, site } from './url.mjs';
 
@@ -15,6 +16,7 @@ export default defineConfig({
         { tag: 'meta', attrs: { property: 'og:image', content: preview } },
         { tag: 'meta', attrs: { property: 'og:image:alt', content: 'QuMine Server rack' } },
         { tag: 'meta', attrs: { name: 'twitter:image', content: preview } },
+        analytics,
       ],
       favicon: '/images/server-icon.png',
       social: [
