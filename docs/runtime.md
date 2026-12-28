@@ -24,7 +24,7 @@ The chart turns your [Helm values](values.md) into two JSON files in a ConfigMap
 | Path | Override | Contents |
 | --- | --- | --- |
 | `/etc/qumine/config/config.json` | `QUMINE_CONFIG` | `server` holds the EULA acceptance, software, game, JVM and content settings. `runtime` names the installation that belongs to it. Read once per start. |
-| `/etc/qumine/access/access.json` | `QUMINE_ACCESS` | Operators and allowlist for Java, [Pumpkin](#pumpkin) or [Bedrock](#bedrock), or an empty object |
+| `/etc/qumine/access/access.json` | `QUMINE_ACCESS` | Operators and allowlist for Java, [Pumpkin](#pumpkin) or [Bedrock](#bedrock), or an empty object. If the variable is set, as Operator does, the file must exist. |
 | `/etc/qumine/agent/token` | `QUMINE_AGENT_TOKEN_FILE` | Bearer token for the API. Without one, management requests fail. |
 | `/data` | `QUMINE_DATA` | The world and the agent's state. Writable, kept between starts. |
 
@@ -181,7 +181,8 @@ Set keys in plugin and mod configuration files with [`configs` in the chart](hel
 On a Java server from the chart, changes to `access.allowlist.players` and `access.allowlist.enabled` apply while the server runs. Kubernetes needs a moment to update the file. The agent checks it every five seconds and retries what failed.
 
 - **Who wins.** The chart applies your lists at every start and every change. With Operator, a new generation applies them, and changes made in game stand until the next one. Entries added in game stay. The agent removes only entries that you listed and later took off the list.
-- **Worlds from another server.** With Operator, the agent records in `.qumine/access.json` which server its lists were applied on. If the world comes from another server, for example through an import or a backup, your lists are applied and those the agent added there are removed. As with any imported world, entries added in game there stay, and the status shows them. A backup of the same server brings its in-game changes back. Backups from before Server v0.9.1 don't name their server. They count as the server's own only if they were made with the lists you have now, and an allowlist that is off against your settings is turned on.
+- **Worlds from another server.** With Operator, the agent records in `.qumine/access.json` which lists it applied and on which server. If the world comes from another server, for example through an import or a backup, your lists are applied and those the agent added there are removed. As with any imported world, entries added in game there stay, and the status shows them.
+- **Backups of the same server** bring its in-game changes back, with one exception: an archive never turns off an allowlist that your settings turn on. Backups from before Server v0.9.1 don't name their server. They count as its own only if they were made with the lists you have now.
 - **Operators.** A live change needs a name and UUID that Mojang confirms. `op` always grants the server's `op-permission-level`. If an operator should have less, the agent grants nothing, or revokes what they have, until the next start writes the exact level.
 - **At the next start:** changes to `enforce` and `bypassesPlayerLimit`.
 

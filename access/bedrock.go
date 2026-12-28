@@ -43,8 +43,7 @@ type allowed struct {
 
 // bedrockState is what the runtime added to the lists.
 type bedrockState struct {
-	// Server is as in state.
-	Server    string   `json:"server,omitempty"`
+	owner
 	Operators []string `json:"operators,omitempty"`
 	// Allowlist has the names of the access file, with the XUID the server
 	// found for them. Once known it stays, so a later owner of the name

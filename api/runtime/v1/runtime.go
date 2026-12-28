@@ -421,7 +421,8 @@ type Access struct {
 	// changes, or when the world comes from another server, and leaves
 	// in-game changes standing otherwise; 0 (the standalone chart) means
 	// "re-assert on any change". Servers are told apart by the agent token,
-	// so a new token re-asserts the lists at the next start.
+	// so a new token re-asserts the lists at the next start. If the
+	// environment names the access file, it must exist.
 	Generation int64 `json:"generation,omitempty"`
 	// Bedrock is for Bedrock Dedicated Server, which has none of the lists
 	// above. Without it, the server's own files are left alone.

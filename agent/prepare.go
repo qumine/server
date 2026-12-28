@@ -90,7 +90,7 @@ func prepare(ctx context.Context, opts Options, cfg *runtimev1.Config, acc *runt
 	if ri.Type == runtimev1.SoftwareBedrock {
 		claim = bm.Claim
 	}
-	if err := claim(acc, serverID(opts.Paths.AgentToken)); err != nil {
+	if err := claim(acc, identity(opts.Paths.AgentToken, opts.hostname)); err != nil {
 		return false, fail(agentv1.ReasonPrepareFailed, err)
 	}
 	if ri.Type.Native() {

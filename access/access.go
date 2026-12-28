@@ -29,9 +29,7 @@ const (
 )
 
 type state struct {
-	// Server is the server the rest is about (see Claim), "" in a state from
-	// an older runtime.
-	Server    string     `json:"server,omitempty"`
+	owner
 	Operators []operator `json:"operators,omitempty"`
 	// RemovedOperators were deopped live but may still be in ops.json, as
 	// when the server knows the name as another account's. The next start
@@ -187,6 +185,16 @@ func (m *Manager) addResolved(players []player) (added bool, err error) {
 	return true, nil
 }
 
+// recordPending records entries about to be written as the runtime's own.
+// Unrecorded, those of an interrupted start or change would pass for entries
+// added in game, and stay once unlisted.
+func (m *Manager) recordPending(ops []operator, players []player) error {
+	st := m.st
+	st.UncertainOperators = slices.Concat(st.UncertainOperators, ops)
+	st.Allowlist = slices.Concat(st.Allowlist, players)
+	return m.Dir.SaveState(stateFile, st)
+}
+
 // Prepare writes ops.json and whitelist.json before the server starts,
 // when a's generation was not asserted yet; otherwise it leaves them as the
 // game left them and only adds players resolved since. retry reports a
@@ -244,6 +252,9 @@ func (m *Manager) Prepare(ctx context.Context, a *runtimev1.Access) (retry bool,
 			if err := errors.Join(dropOldNames(m, opsFile, prev, ops), dropOldNames(m, whitelistFile, m.st.Allowlist, players)); err != nil {
 				return err
 			}
+		}
+		if err := m.recordPending(ops, players); err != nil {
+			return err
 		}
 		if err := m.Dir.WriteFile(m.path(whitelistFile), listData, 0644); err != nil {
 			return fmt.Errorf("writing %s: %w", m.path(whitelistFile), err)

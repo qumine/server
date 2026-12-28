@@ -687,9 +687,14 @@ func TestStartFailures(t *testing.T) {
 		// The harness serves the same bytes for every URL, not a jar.
 		{"mod not a jar", strings.NewReplacer(`"Paper"`, `"Fabric"`, `"Plugin"`, `"Mod"`, `"V2"`, `"None"`).Replace(paperServer), "AddonIncompatible: "},
 		{"EULA not accepted", `{"eulaAccepted":false,"software":{"type":"Vanilla","version":"26.3"},"game":{"maxPlayers":5},"jvm":{"garbageCollector":"G1","heapPercentage":75},"timeZone":"UTC","proxyProtocol":"None"}`, "InvalidConfig: "},
+		// Without the lists Operator set, the server would be open.
+		{"access file missing", paperServer, "InvalidConfig: the access file"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			h := newHarness(t, c.server)
+			if c.name == "access file missing" {
+				h.opts.Paths.Access, h.opts.Paths.AccessNamed = h.access+".gone", true
+			}
 			h.start()
 			if code := h.wait(); code != 1 {
 				t.Fatalf("exit code %d", code)
@@ -955,7 +960,7 @@ func TestWatchAccessReconcilesUntilApplied(t *testing.T) {
 		done := make(chan struct{})
 		go func() {
 			defer close(done)
-			watchAccess(ctx, path, []byte(on), nil, time.Second, slog.New(slog.DiscardHandler), func(a *runtimev1.Access) error {
+			watchAccess(ctx, path, true, []byte(on), nil, time.Second, slog.New(slog.DiscardHandler), func(a *runtimev1.Access) error {
 				if !a.Allowlist.Enabled {
 					calls = append(calls, fmt.Sprint("off@", time.Since(start)))
 					return errors.New("whitelist off: write timeout")
@@ -969,6 +974,10 @@ func TestWatchAccessReconcilesUntilApplied(t *testing.T) {
 		synctest.Sleep(2 * time.Second) // invalid: the latest valid file again, 2s later
 		write(on)
 		synctest.Sleep(10 * time.Second) // back to the bytes applied before, at once
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Sleep(10 * time.Second) // gone: the lists stay
 		cancel()
 		<-done
 		if got, want := strings.Join(calls, ","), "off@1s,off@2s,off@4s,on@5s"; got != want {

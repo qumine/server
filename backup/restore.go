@@ -196,6 +196,9 @@ func extract(ctx context.Context, f *os.File, dataDir string, req agentv1.Restor
 			return agentv1.WorldInfo{}, err
 		}
 	}
+	if err := datadir.WriteFileAtomic(filepath.Join(dataDir, datadir.Restored), nil, 0o644); err != nil {
+		return agentv1.WorldInfo{}, err
+	}
 	// After a crash, the sentinel must still be there unless the world is
 	// complete on disk, and gone once a success was reported.
 	if err := datadir.SyncFS(dataDir); err != nil {

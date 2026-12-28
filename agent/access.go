@@ -14,25 +14,30 @@ import (
 
 	runtimev1 "github.com/qumine/server/api/runtime/v1"
 
+	"github.com/qumine/server/access"
 	"github.com/qumine/server/config"
 )
 
 // maxAccessBackoff bounds the wait before retrying a failed access change.
 const maxAccessBackoff = 5 * time.Minute
 
-// serverID identifies this server in state that travels with the world. It
-// derives from the agent token, which Operator binds to the MinecraftServer's
-// UID, and is "" without one. The world can be shared, so it must not reveal
-// the token.
-func serverID(tokenFile string) string {
-	data, err := os.ReadFile(tokenFile)
-	token := bytes.TrimSpace(data)
-	if err != nil || len(token) == 0 {
-		return ""
+// identity derives from the agent token, which Operator binds to the
+// MinecraftServer's UID, and from the host name, which is the Pod's. The world
+// can be shared, so it must reveal neither.
+func identity(tokenFile, host string) access.Identity {
+	id := func(key []byte) string {
+		if len(key) == 0 {
+			return ""
+		}
+		mac := hmac.New(sha256.New, key)
+		mac.Write([]byte("qumine server ID"))
+		return hex.EncodeToString(mac.Sum(nil)[:16])
 	}
-	mac := hmac.New(sha256.New, token)
-	mac.Write([]byte("qumine server ID"))
-	return hex.EncodeToString(mac.Sum(nil)[:16])
+	token, err := os.ReadFile(tokenFile)
+	if err != nil {
+		token = nil
+	}
+	return access.Identity{Server: id(bytes.TrimSpace(token)), Host: id([]byte(host))}
 }
 
 // watchAccess polls the access file, since kubelet replaces it through a
@@ -41,8 +46,9 @@ func serverID(tokenFile string) string {
 // return to the previously applied bytes is applied again. Retries back
 // off, so a rate-limited player lookup is not hammered; a change is
 // applied at the next poll. want, the content to apply, is nil while
-// applied is fully applied.
-func watchAccess(ctx context.Context, path string, applied []byte, want *runtimev1.Access, interval time.Duration, log *slog.Logger, apply func(*runtimev1.Access) error) {
+// applied is fully applied. A named file must exist, so one that is gone
+// changes nothing (config.Paths.AccessNamed).
+func watchAccess(ctx context.Context, path string, named bool, applied []byte, want *runtimev1.Access, interval time.Duration, log *slog.Logger, apply func(*runtimev1.Access) error) {
 	t := time.NewTicker(interval)
 	defer t.Stop()
 	latest, invalid := applied, []byte(nil)
@@ -56,7 +62,7 @@ func watchAccess(ctx context.Context, path string, applied []byte, want *runtime
 		case <-t.C:
 		}
 		data, err := os.ReadFile(path)
-		if errors.Is(err, fs.ErrNotExist) {
+		if errors.Is(err, fs.ErrNotExist) && !named {
 			data, err = nil, nil
 		}
 		if err != nil && !readFailed {

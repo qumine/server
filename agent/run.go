@@ -44,6 +44,7 @@ type Options struct {
 	maxHeap             int64  // the GC log follower's estimate
 	releases            dist.Releases
 	observe             func(dist.Progress)
+	hostname            string
 	Output              io.Writer
 	Log                 *slog.Logger
 	Stop                <-chan os.Signal
@@ -72,6 +73,9 @@ func (o *Options) defaults() {
 		o.Log = slog.New(slog.DiscardHandler)
 	}
 	o.Downloader.UserAgent = o.UserAgent
+	if o.hostname == "" {
+		o.hostname, _ = os.Hostname() // without one, a new token counts as another server
+	}
 	if o.Resolver == nil {
 		o.Resolver = &access.MojangResolver{UserAgent: o.UserAgent}
 	}
@@ -144,6 +148,9 @@ func run(ctx context.Context, opts Options) (int, error) {
 	acc, accData, err := config.LoadAccess(paths.Access)
 	if err != nil {
 		return 1, fail(agentv1.ReasonInvalidConfig, err)
+	}
+	if accData == nil && paths.AccessNamed {
+		return 1, fail(agentv1.ReasonInvalidConfig, fmt.Errorf("the access file %s is missing", paths.Access))
 	}
 	d, err := openData(paths.Data)
 	if err != nil {
@@ -271,7 +278,7 @@ func run(ctx context.Context, opts Options) (int, error) {
 	if bm != nil {
 		bm.AllowlistDefault = setup.BedrockAllowlist(d, cfg.Server, acc.Bedrock == nil || acc.Bedrock.Allowlist == nil)
 		wg.Go(func() {
-			watchAccess(runCtx, paths.Access, accData, nil, opts.AccessPollInterval, log, func(a *runtimev1.Access) error {
+			watchAccess(runCtx, paths.Access, paths.AccessNamed, accData, nil, opts.AccessPollInterval, log, func(a *runtimev1.Access) error {
 				return bm.ApplyLive(runCtx, a, con)
 			})
 		})
@@ -286,7 +293,7 @@ func run(ctx context.Context, opts Options) (int, error) {
 			retry = acc
 		}
 		wg.Go(func() {
-			watchAccess(runCtx, paths.Access, accData, retry, opts.AccessPollInterval, log, func(a *runtimev1.Access) error {
+			watchAccess(runCtx, paths.Access, paths.AccessNamed, accData, retry, opts.AccessPollInterval, log, func(a *runtimev1.Access) error {
 				return am.ApplyLive(runCtx, a, con, opLevel)
 			})
 		})

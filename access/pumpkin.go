@@ -84,18 +84,7 @@ func (c *liveChange) switchPumpkin(a *runtimev1.Access) bool {
 	if !c.run(cmd) {
 		return false
 	}
-	err := m.Dir.Update(func() error {
-		cfg, err := pumpkintoml.Load(m.Dir)
-		if err != nil {
-			return err
-		}
-		if was, ok := cfg["white_list"].(bool); ok && was == *enabled {
-			return nil
-		}
-		cfg["white_list"] = *enabled
-		return pumpkintoml.Save(m.Dir, cfg)
-	})
-	if err != nil {
+	if err := m.Dir.Update(func() error { return m.setPumpkinSwitch(*enabled) }); err != nil {
 		c.errs = append(c.errs, err)
 		return false
 	}

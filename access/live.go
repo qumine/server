@@ -118,6 +118,9 @@ func (c *liveChange) writeAllowlist(players []player) error {
 		if err != nil {
 			return err
 		}
+		if err := m.recordPending(nil, players); err != nil {
+			return err
+		}
 		return writeEntries(m, whitelistFile, merge(current, m.st.Allowlist, players))
 	})
 	if err != nil {
