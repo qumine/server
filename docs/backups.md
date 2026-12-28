@@ -141,7 +141,7 @@ The positive byte limit applies separately to the archive and its expanded files
 
 Success prints JSON with detected `world.softwareType` and Java `world.dataVersion` (zero when unknown or native). Optional `recordedPins` come from the writable software marker. Compare the recorded distribution, game version, loader and build with your saved deployment settings before reuse. These hints may be stale. A nonzero exit means verification failed.
 
-This local tool runs outside the server image. It never launches Minecraft or checks every chunk. Test playability on a separate restore. QuMine Operator handles managed storage, schedules and backup history.
+This local tool runs outside the server image. It never launches Minecraft or checks every chunk. Test playability on a separate restore. [QuMine Operator](https://operator.qumine.io/docs/backups/) handles managed storage, schedules and backup history.
 
 ## Restore a separate copy
 

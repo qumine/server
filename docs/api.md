@@ -95,7 +95,7 @@ See [upload and archive limits](jobs.md#upload-and-archive-limits) before sizing
 
 Standalone servers require [backupOrigin](backups.md#live-backup) or `QUMINE_BACKUP_ORIGIN`. Use the exact origin of every part URL, including a virtual-hosted bucket name and any port. Leave out the path, query, credentials and trailing slash. Upgrade Operator before enabling managed uploads so it can project the backup UID and origin into the read-only agent Secret. Without an origin, or until the matching UID arrives, a live backup returns 409 before pausing saves. An explicit environment setting takes precedence.
 
-1. The agent issues `save-off`, then `save-all flush`, and waits for the game to confirm the save.
+1. The agent issues `save-off`, then `save-all flush` (`save-all` on [some older versions](backups.md#live-backup)), and waits for the game to confirm the save.
 2. It archives the data directory as tar.zst and uploads parts to the signed URLs.
 3. It retries `save-on` for up to one minute, waiting up to ten seconds per attempt. This also happens after a failed upload or missing reply to `save-off`. Saving that was already off remains off. Failure to confirm resumption fails the backup.
 4. A standalone caller must [complete and verify the object](backups.md#finish-the-upload).

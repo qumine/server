@@ -38,6 +38,6 @@ Run Paper locally with [Docker Compose](https://server.qumine.io/docs/compose/) 
 | Scrape Prometheus or VictoriaMetrics and configure logging | [Logs and metrics](https://server.qumine.io/docs/monitoring/) |
 | Check an upgrade or diagnose a failed start | [Compatibility](https://server.qumine.io/docs/compatibility/) · [Troubleshooting](https://server.qumine.io/docs/troubleshooting/) |
 
-Server runs independently of QuMine Operator and [QuMine Gateway](https://gateway.qumine.io/docs/). The agent verifies game downloads, supervises the process and keeps your data on a persistent volume.
+Server runs independently of [QuMine Operator](https://operator.qumine.io/docs/) and [QuMine Gateway](https://gateway.qumine.io/docs/). The agent verifies game downloads, supervises the process and keeps your data on a persistent volume.
 
 [Helm values](https://server.qumine.io/docs/values/) · [Release verification](https://server.qumine.io/docs/releases/#verify-delivery) · [Changelog](CHANGELOG.md) · [Security](SECURITY.md) · [Documentation source](docs/quickstart.md)

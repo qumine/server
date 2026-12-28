@@ -202,7 +202,7 @@ The default 500m CPU request affects scheduling. Set `resources.limits.cpu` if y
 - The chart writes the runtime and access JSON files. Use the values file for game settings, JVM settings, properties, addons and access. On Java, edits limited to `access.allowlist.players` and `access.allowlist.enabled` apply [live](runtime.md#access-changes) once Kubernetes projects the ConfigMap. Changing `access.allowlist.enforce`, operators or runtime settings restarts the Pod.
 - Supply an existing Secret with key `token` via `agentTokenSecret` if management access is needed. Without it the agent refuses authenticated operations. Neither Service publishes the management port.
 - Data lives on a 10 GiB ReadWriteOnce claim by default. Set `storage.existingClaim` for an existing world. The StatefulSet keeps its claim on uninstall. Reinstall with the same release name and namespace to reuse it. Back up the world before changing software.
-- For automatic backups, lifecycle management or wake-on-join, let QuMine Operator create the workload from a MinecraftServer resource. Never mount one world in two running workloads.
+- For automatic backups, lifecycle management or wake-on-join, let [QuMine Operator](https://operator.qumine.io/docs/) create the workload from a MinecraftServer resource. Never mount one world in two running workloads.
 
 ### World policy
 
