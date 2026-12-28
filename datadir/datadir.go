@@ -38,6 +38,12 @@ const Tmp = StateDir + "/tmp"
 // relative to the data directory. Extraction never touches it or Tmp.
 const Restoring = StateDir + "/restoring"
 
+// Host names the host that last ran a server on the volume, relative to the
+// data directory. It is empty on a volume filled by a restore, and missing
+// before v0.9.1 first starts on one. Every release leaves *.lock out of
+// backups.
+const Host = StateDir + "/host.lock"
+
 var uploadTemp = regexp.MustCompile(`(?s)^\..*\.upload-[0-9a-f]{12}$`)
 
 // IsUploadTemp reports whether base is the temporary file of a file API

@@ -108,3 +108,34 @@ func TestUpgradeDropsRemovedNames(t *testing.T) {
 		t.Errorf("ops.json = %+v", ops)
 	}
 }
+
+// An operator whose name isn't theirs any more is left out of a list of names.
+// In a record that may be another server's, one is missing for other reasons.
+func TestClaimOfMissingOperators(t *testing.T) {
+	d := openDir(t, t.TempDir())
+	id := Identity{Server: "a", Host: "survival-0"}
+	listed := &runtimev1.Access{Generation: 1, Operators: []runtimev1.Operator{{UUID: uNotch, Name: "Notch", Level: 4}}}
+	start := func(a *runtimev1.Access, id Identity, accounts resolver) (asserted bool, ops string) {
+		t.Helper()
+		m := &Manager{Dir: d, Names: true, Resolver: accounts}
+		if err := m.Claim(a, id); err != nil {
+			t.Fatal(err)
+		}
+		asserted = !m.unchanged(a)
+		if _, err := m.Prepare(t.Context(), a); err != nil {
+			t.Fatal(err)
+		}
+		return asserted, string(must(os.ReadFile(filepath.Join(d.Path, opsNamesFile))))
+	}
+	start(&runtimev1.Access{Generation: 1}, Identity{}, nil) // as by an older runtime
+	if asserted, ops := start(listed, id, resolver{"notch": uNotch}); !asserted || ops != "notch\n" {
+		t.Errorf("over an unknown server's record: asserted %v, operators %q", asserted, ops)
+	}
+	listed.Generation = 2
+	if _, ops := start(listed, id, resolver{"notch": uJeb}); ops != "" {
+		t.Errorf("the name's new owner is an operator: %q", ops)
+	}
+	if asserted, _ := start(listed, id, nil); asserted {
+		t.Error("this server's own record doesn't stand")
+	}
+}

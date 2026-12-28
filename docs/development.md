@@ -59,17 +59,15 @@ These are the rules behind [access changes](runtime.md#access-changes).
 
 **Generations.** Operator changes `generation` only when the operators or the allowlist change. A new generation is asserted: listed entries are present, operators have their listed level, `white-list` is as listed, and entries the agent added are gone once unlisted. Until the next one, changes made in game stand, even to listed entries and across restarts. Generation 0, from the standalone chart, is asserted at every change and every start.
 
-`.qumine/access.json` records a generation once it is asserted in full. A change that cannot be exact on a running server is recorded only by the next start, which writes the files by UUID: a level other than `op-permission-level`, a changed `bypassesPlayerLimit` or a name that is not confirmed.
+**Servers.** Generations of two servers can be equal, and `.qumine/access.json` travels with the world. It therefore names the server, by an ID derived from the agent token. At each start, before any file is written, the agent keeps the recorded generation only if it can be this server's and the recorded lists are those of the access file. Otherwise the lists are asserted, and entries the agent added elsewhere are removed as unlisted. Server v0.9.0 and earlier recorded no server, so only the lists are compared.
 
-**At start**, a new generation is merged into the files. For one already asserted, `ops.json`, `whitelist.json` and `white-list` stay as the game left them, except for allowlist names resolved since.
+**Volumes.** `.qumine/host.lock` names the host that last ran a server on the volume. Backups leave it out, and a restore leaves it empty, so a restored volume isn't the server's own until its next start. One from a storage snapshot of another server names that server's host.
 
-**While running**, a new generation is compared with the files, not with what the agent sent last. The same generation sends nothing but a reload for names resolved since.
+Before Server v0.9.1 there was no such file. The first start of v0.9.1 looks for `cache/qumine-runtime` or `cache/qumine-inputs` before it installs anything. Every start leaves one of them on the volume and no backup has them, so without them an older restore Job filled the volume. A snapshot taken before v0.9.1 can't be told from the volume itself. An older restore Job also doesn't filter a `host.lock` that someone added to an archive by hand.
 
-- **Allowlist:** `whitelist.json` is rewritten if a listed player is missing, then `whitelist reload` runs, and `whitelist on|off` if `server.properties` differs. A failed reload is retried on its own. A name whose lookup failed is left out and retried. A name no account has waits for the next change or start.
-- **Levels:** `op` grants the `op-permission-level` the server started with. An operator listed below that level is deopped, or not opped, until the next start writes the exact level.
-- **Names:** `op` and `deop` take a name, and names move between accounts. They run only once Mojang confirms the name for the listed UUID, and count once the server confirms the new role or answers that nothing changed. If the name belongs to someone else or nobody, or is a Floodgate name that starts with `.`, the change is logged and waits for the next start. A failed lookup (timeout, HTTP 429 or 5xx, no network) is retried.
-- **Missed answers:** an `op` can take effect even if the agent dies first, so the UUID is recorded in `.qumine/access.json` before the command is sent. If it is no longer listed, it is deopped live and dropped at the next start. After a `deop` without an answer, or a level change that stopped halfway, the level counts as unknown and the next change sends what the listed level needs.
-- **At the next start:** `enforce-whitelist` and `bypassesPlayerLimit`.
+- **The allowlist's switch:** off in game stands only on the server's own volume, with its own record. Elsewhere an enabled allowlist is turned on again, because a backup can be older than the last change in game. A snapshot of the same server can't be told apart, so it brings the switch back.
+- **A new agent token**, for example after a new key for Operator's tokens, looks like another server, so the lists are asserted once. On the server's own volume, the accounts found for names stay, and a later owner of a name inherits nothing. Elsewhere, names are looked up again.
+- **A record without a server**, from an older release, doesn't show who found its accounts. On a restored volume, names are looked up again, also after a restore of the server's own older backup.
 
 ## Managed file writes
 

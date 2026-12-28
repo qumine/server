@@ -29,6 +29,8 @@ const (
 )
 
 type state struct {
+	// Server is the Identity.Server that recorded the state, "" before v0.9.1.
+	Server    string     `json:"server,omitempty"`
 	Operators []operator `json:"operators,omitempty"`
 	// RemovedOperators were deopped live but may still be in ops.json, as
 	// when the server knows the name as another account's. The next start
@@ -114,7 +116,7 @@ func (m *Manager) desiredPlayers(ctx context.Context, a *runtimev1.Access) ([]pl
 	for _, p := range a.Allowlist.Players {
 		name := p.Name
 		key := strings.ToLower(name)
-		uuid := cmp.Or(p.UUID, m.st.Resolved[key])
+		uuid := m.playerUUID(p)
 		if uuid == "" && !strings.HasPrefix(name, ".") {
 			rctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 			u, err := m.Resolver.Resolve(rctx, name)
@@ -139,6 +141,11 @@ func (m *Manager) desiredPlayers(ctx context.Context, a *runtimev1.Access) ([]pl
 		out = append(out, player{UUID: uuid, Name: name})
 	}
 	return out, errors.Join(errs...)
+}
+
+// playerUUID returns p's UUID, "" for a name not resolved yet.
+func (m *Manager) playerUUID(p runtimev1.Player) string {
+	return cmp.Or(p.UUID, m.st.Resolved[strings.ToLower(p.Name)])
 }
 
 func allowlistEnabled(a *runtimev1.Access) bool { return a.Allowlist != nil && a.Allowlist.Enabled }
@@ -177,6 +184,16 @@ func (m *Manager) addResolved(players []player) (added bool, err error) {
 	m.st.Allowlist = append(m.st.Allowlist, resolved...)
 	m.st.Asserted.Allowlist = append(m.st.Asserted.Allowlist, resolved...)
 	return true, nil
+}
+
+// recordPending records entries about to be written as the runtime's own.
+// Unrecorded, those of an interrupted start or change would pass for entries
+// added in game, and stay once unlisted.
+func (m *Manager) recordPending(ops []operator, players []player) error {
+	st := m.st
+	st.UncertainOperators = slices.Concat(st.UncertainOperators, ops)
+	st.Allowlist = slices.Concat(st.Allowlist, players)
+	return m.Dir.SaveState(stateFile, st)
 }
 
 // Prepare writes ops.json and whitelist.json before the server starts,
@@ -236,6 +253,9 @@ func (m *Manager) Prepare(ctx context.Context, a *runtimev1.Access) (retry bool,
 			if err := errors.Join(dropOldNames(m, opsFile, prev, ops), dropOldNames(m, whitelistFile, m.st.Allowlist, players)); err != nil {
 				return err
 			}
+		}
+		if err := m.recordPending(ops, players); err != nil {
+			return err
 		}
 		if err := m.Dir.WriteFile(m.path(whitelistFile), listData, 0644); err != nil {
 			return fmt.Errorf("writing %s: %w", m.path(whitelistFile), err)

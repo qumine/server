@@ -16,8 +16,11 @@ import (
 )
 
 type Paths struct {
-	Config      string
-	Access      string
+	Config string
+	Access string
+	// AccessNamed: the environment names the access file, as Operator does.
+	// It must exist then: without its lists, the server would be open.
+	AccessNamed bool
 	Data        string
 	AgentToken  string
 	JobRequest  string
@@ -40,6 +43,7 @@ func PathsFromEnv() Paths {
 	return Paths{
 		Config:      cmp.Or(os.Getenv(runtimev1.EnvConfig), runtimev1.ConfigPath),
 		Access:      cmp.Or(os.Getenv(runtimev1.EnvAccess), runtimev1.AccessPath),
+		AccessNamed: os.Getenv(runtimev1.EnvAccess) != "",
 		Data:        cmp.Or(os.Getenv(runtimev1.EnvData), runtimev1.DataPath),
 		AgentToken:  cmp.Or(os.Getenv(runtimev1.EnvAgentTokenFile), runtimev1.AgentTokenPath),
 		JobRequest:  cmp.Or(os.Getenv(envJobRequest), runtimev1.JobDir+"/"+agentv1.JobRequestFile),

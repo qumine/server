@@ -32,6 +32,9 @@ import (
 func prepare(ctx context.Context, opts Options, cfg *runtimev1.Config, acc *runtimev1.Access, ri *config.RuntimeInfo, d *datadir.Dir) (retryAccess bool, err error) {
 	log := opts.Log
 	srv := cfg.Server
+	if err := noteHost(d, opts.hostname); err != nil {
+		return false, fail(agentv1.ReasonPrepareFailed, err)
+	}
 
 	packs := &modpack.Syncer{Dir: d, Downloader: opts.Downloader, Log: log}
 	packPlan, err := packs.Check(ctx, srv.Modpack, packTarget(cfg, ri, opts.releases), addons.Owns(srv.Addons))
@@ -84,12 +87,20 @@ func prepare(ctx context.Context, opts Options, cfg *runtimev1.Config, acc *runt
 		srv.Properties = append(slices.Clone(srv.Properties), runtimev1.Property{Name: "allow-list", Value: strconv.FormatBool(b.Allowlist.Enabled)})
 	}
 	am := &access.Manager{Dir: d, Resolver: opts.Resolver, Log: log, Pumpkin: ri.Type == runtimev1.SoftwarePumpkin, Names: listsOfNames(ri)}
+	bm := &access.BedrockManager{Dir: d, Log: log}
+	// The settings below depend on whether the lists were asserted here.
+	claim := am.Claim
+	if ri.Type == runtimev1.SoftwareBedrock {
+		claim = bm.Claim
+	}
+	if err := claim(acc, identity(opts.Paths.AgentToken, opts.hostname)); err != nil {
+		return false, fail(agentv1.ReasonPrepareFailed, err)
+	}
 	if ri.Type.Native() {
 		if err := applyNative(opts, srv, acc, ri, bedrockPlan, d); err != nil {
 			return false, err
 		}
 		if !am.Pumpkin {
-			bm := &access.BedrockManager{Dir: d, Log: log}
 			if err := bm.Prepare(acc); err != nil {
 				return false, fail(agentv1.ReasonPrepareFailed, err)
 			}

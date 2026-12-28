@@ -503,3 +503,31 @@ func openDir(t *testing.T, path string) *datadir.Dir {
 	t.Cleanup(func() { d.Close() })
 	return d
 }
+
+// A start that dies between the lists and its record must not leave entries
+// that later pass for ones added in game.
+func TestInterruptedPrepareOwnsItsEntries(t *testing.T) {
+	dir := t.TempDir()
+	m := &Manager{Dir: openDir(t, dir)}
+	if _, err := m.Prepare(t.Context(), &runtimev1.Access{Generation: 1}); err != nil {
+		t.Fatal(err)
+	}
+	record := filepath.Join(dir, datadir.StateDir, stateFile)
+	saved := must(os.ReadFile(record))
+	if err := errors.Join(os.Remove(record), os.MkdirAll(filepath.Join(record, "in the way"), 0o755)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Prepare(t.Context(), spec(2)); err == nil {
+		t.Fatal("prepared without a record")
+	}
+	if err := errors.Join(os.RemoveAll(record), os.WriteFile(record, saved, 0o644)); err != nil {
+		t.Fatal(err)
+	}
+	m = &Manager{Dir: openDir(t, dir)}
+	if _, err := m.Prepare(t.Context(), &runtimev1.Access{Generation: 3}); err != nil {
+		t.Fatal(err)
+	}
+	if ops, players := opNames(t, dir), playerNames(t, dir); ops != "" || players != "" {
+		t.Errorf("operators %q and players %q stay after they were unlisted", ops, players)
+	}
+}
