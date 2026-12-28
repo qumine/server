@@ -85,7 +85,7 @@ These are the steps for Java. [Pumpkin](#pumpkin) and [Bedrock](bedrock.md) diff
    - From your configuration: `motd`, `max-players`, `difficulty`, `gamemode`, `hardcore` and your properties. Properties that are always set are skipped with a warning.
    - If you remove a setting from the configuration, the game's default applies again. The agent tracks what it set in `.qumine/properties.json`. It keeps everything else in the file.
    - `level-seed`, `level-type`, `generator-settings` and `generate-structures` are written only while there is no world.
-5. **Paper, Purpur, Leaf and Folia:** `proxies.proxy-protocol` in `config/paper-global.yml` follows `server.proxyProtocol`. Before 1.19 the setting is in `paper.yml`, and Paper migrates it later. Velocity forwarding (`proxies.velocity.enabled`) and BungeeCord forwarding (`settings.bungeecord` in `spigot.yml`) are forced off, because they trust identities from a proxy and would defeat `online-mode`. Other keys and comments stay.
+5. **Paper, Purpur, Leaf and Folia:** `proxies.proxy-protocol` in `config/paper-global.yml` follows `server.proxyProtocol`. If the volume has only an older `paper.yml`, such as after importing a world from before 1.19, the agent sets the same options there and Paper migrates them. Velocity forwarding (`proxies.velocity.enabled`) and BungeeCord forwarding (`settings.bungeecord` in `spigot.yml`) are forced off, because they trust identities from a proxy and would defeat `online-mode`. Other keys and comments stay.
 6. **Addons** are downloaded over HTTPS, checked against their SHA-256 or SHA-512 and installed as `plugins/<name>.jar`, `mods/<name>.jar` or `world/datapacks/<name>.zip`. Downloads stay in `cache/qumine/addons/`, which backups leave out. If that path contains a symbolic link, the agent does not clean it.
    - The agent [checks mods](content.md#mod-addons) before it installs any.
    - It records what it installed in `.qumine/addons.json` and never overwrites another file. If the path holds a file you uploaded, a changed addon or a modpack's file, the start fails with `AddonConflict`. An identical file is adopted.
@@ -99,7 +99,7 @@ These are the steps for Java. [Pumpkin](#pumpkin) and [Bedrock](bedrock.md) diff
    - The agent sets the [heap, CPU and garbage collector options](#jvm-sizing), the time zone, a plain console, logging and the paths of unpacked files. It adds your `-D` properties and skips blocked prefixes.
    - It always passes `-XX:+PerfDisableSharedMem`, `-XX:+ExitOnOutOfMemoryError` and `-XX:+DisableExplicitGC`.
    - The game gets `TZ` and `HOME=/tmp`. `QUMINE_*` variables are removed, and `GEYSER_*` variables stay for a translator.
-   - From Java 11, garbage collections are logged to `/tmp/qumine-gc.log` for the [status API](status.md#resources). Java 17 and later log the maximum heap too. On Java 11 the agent estimates it from the memory limit and heap percentage, or reports the current heap size if there is no limit.
+   - From Java 11, garbage collections are logged to `/tmp/qumine-gc.log` for the [status API](status.md#resources). Java 17 and later log the maximum heap too. On Java 11 the agent estimates it from the memory limit and heap percentage, or reports the current heap capacity if there is no limit.
 
 ### Before Minecraft 1.7.6
 
@@ -180,7 +180,7 @@ Set keys in plugin and mod configuration files with [`configs` in the chart](hel
 
 On a Java server from the chart, changes to `access.allowlist.players` and `access.allowlist.enabled` apply while the server runs. Kubernetes needs a moment to update the file. The agent checks it every five seconds and retries what failed.
 
-- **Who wins.** The chart applies your lists at every start and every change. With Operator, a new generation applies them, and changes made in game stand until the next one. Entries added in game stay unless you list them.
+- **Who wins.** The chart applies your lists at every start and every change. With Operator, a new generation applies them, and changes made in game stand until the next one. Entries added in game stay. The agent removes only entries that you listed and later took off the list.
 - **Operators.** A live change needs a name and UUID that Mojang confirms. `op` always grants the server's `op-permission-level`. If an operator should have less, the agent grants nothing, or revokes what they have, until the next start writes the exact level.
 - **At the next start:** changes to `enforce` and `bypassesPlayerLimit`.
 

@@ -8,7 +8,7 @@ Set `software: Bedrock` to run a world on Microsoft's own server. To let Bedrock
 
 The server needs a Linux amd64 node, its own volume and access to Microsoft's online services. It uses TCP 19132 to set up a connection and UDP 19132 for the game, and both must reach the same server at the same address. The chart rejects a NodePort or another Service port. With only TCP forwarded, players may see the server card, but they cannot join.
 
-With [Gateway hostname routing](https://gateway.qumine.io/docs/bedrock/#native-bedrock), route both Service ports to the server. Gateway announces the public address itself, and the rest of this section does not apply.
+With [Gateway hostname routing](https://gateway.qumine.io/docs/bedrock/#native-bedrock), route both Service ports to the server. Gateway announces the public address itself, so you don't need `server-public-ip`.
 
 Behind NAT, announce the reachable IP with the property `server-public-ip`. It must be an IPv4 or IPv6 address without a port. A hostname does not work. See [Microsoft's server guide](https://help.minecraft.net/hc/en-us/articles/49914677714957) and [Mojang's protocol notes](https://mojang.github.io/bedrock-protocol-docs/guides/nether-net-onboarding-guide/).
 

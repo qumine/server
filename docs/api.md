@@ -105,7 +105,7 @@ The [upload and archive limits](jobs.md#upload-and-archive-limits) apply. The ag
 
 The agent uploads only to an origin you allow: [`backupOrigin`](backups.md#live-backup) in the chart or `QUMINE_BACKUP_ORIGIN`. It must match every part URL exactly, including the bucket in the host name and any port, without a path, query, credentials or trailing slash.
 
-With Operator, the origin and the backup's UID come from the read-only agent Secret, so upgrade Operator before you turn on managed uploads. `QUMINE_BACKUP_ORIGIN` takes precedence. Without a matching origin and UID, a live backup returns 409 and saving is not paused.
+With Operator, the origin and the backup's UID come from the read-only agent Secret, so upgrade Operator before you turn on managed uploads. `QUMINE_BACKUP_ORIGIN` takes precedence. Without an origin, or if Operator's Secret does not have this backup's UID yet, a live backup returns 409 and saving is not paused.
 
 1. The agent sends `save-off`, then `save-all flush` (`save-all` on [some older versions](backups.md#live-backup)), and waits until the game confirms the save.
 2. It uploads the data directory as a tar.zst archive to the signed URLs.

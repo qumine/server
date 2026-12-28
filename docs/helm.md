@@ -282,7 +282,7 @@ terminationGracePeriodSeconds: 300
 
 **Hung servers.** Set `unresponsiveTimeoutSeconds: 300` to ask the game to stop after five minutes of failed pings. The default `0` disables this. The timer starts only after the server was ready once. A successful ping, a live backup or a save pause resets it. Choose more than your server's normal stalls. A hung game may never process `stop`, but if it exits, Kubernetes can restart the container. See [supervision](runtime.md#supervision).
 
-The last two settings need an agent from 0.3.0 or later. Changing any of them restarts the Pod, which stops under its old grace period and keeps the world. Check [free space](monitoring.md#low-space-alerts) before a large upgrade.
+Changing either of the last two settings from its default needs an agent from 0.3.0 or later. Changing any of these settings restarts the Pod, which stops under its old grace period and keeps the world. Check [free space](monitoring.md#low-space-alerts) before a large upgrade.
 
 ## Choosing a release
 

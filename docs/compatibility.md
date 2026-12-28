@@ -23,7 +23,7 @@ With [QuMine Operator](https://operator.qumine.io/docs/software/), put these fie
 | Paper, Folia and Leaf | The newest stable build. If there are only experimental builds, you must select one. | `build` |
 | Purpur | Nothing. Supply an exact build and its SHA-256 from a source you trust, because Purpur's API only offers MD5. | `build` and `buildSHA256` |
 | Pumpkin | The newest stable GitHub release for that game, pinned by its `checksums.sha256`. | Game version only |
-| Bedrock | Only the pinned version for the platform. | A supported native version |
+| Bedrock | Nothing. Only the bundled version runs, on Linux amd64. | The bundled version only |
 
 QuMine supports Vanilla from 1.3.1, Paper from 1.7.10, and Forge 1.5.2, 1.6 and from 1.7.10. A version can still fail if it has no server download, needs a Java version no image has, uses an unsupported installer or lacks a checksum.
 

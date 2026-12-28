@@ -40,7 +40,7 @@ Stop if a check fails. Keep the verified chart and image digests with your deplo
 
 ### The v0.2.0 chart
 
-The [release run](https://github.com/qumine/server/actions/runs/50880428609) for v0.2.0 uploaded the chart but failed to tag it, so a recovery run on `main` did. For that release, replace the last command above with these. They check the recovery run and compare the chart in the registry with the release's archive.
+The [release run](https://github.com/qumine/server/actions/runs/50880428609) for v0.2.0 uploaded the chart but failed to tag it, so a recovery run on `main` did. For that release, you also need Helm. Replace the last command above with these. They check the recovery run and compare the chart in the registry with the release's archive.
 
 ```sh
 digest=sha256:a1d04b8ce48c93b014ea0977c7bbcac09d719a6fe33eda3527b60d3d0fd27ebb
