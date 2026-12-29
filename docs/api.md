@@ -108,7 +108,7 @@ The agent uploads only to an origin you allow: [`backupOrigin`](backups.md#live-
 With Operator, the origin and the backup's UID come from the read-only agent Secret, so upgrade Operator before you turn on managed uploads. `QUMINE_BACKUP_ORIGIN` takes precedence. Without an origin, or if Operator's Secret does not have this backup's UID yet, a live backup returns 409 and saving is not paused.
 
 1. The agent sends `save-off`, then `save-all flush` (`save-all` on [some older versions](backups.md#live-backup)), and waits until the game confirms the save.
-2. It uploads the data directory as a tar.zst archive to the signed URLs.
+2. It [reads the players' files](backups.md#players-in-a-live-backup), and saves again if a player left meanwhile. Then it uploads the data directory as a tar.zst archive to the signed URLs.
 3. It sends `save-on`, waiting up to ten seconds per attempt and one minute in total, even if the upload failed or `save-off` got no reply. If the game does not confirm, the backup fails. If saving was already off, it stays off.
 4. On a standalone server, you [complete and verify the upload](backups.md#finish-the-upload).
 
@@ -117,6 +117,7 @@ With Operator, the origin and the backup's UID come from the read-only agent Sec
 A pause turns saving off and writes the world to disk, like a backup. Only one backup or pause can run, and another one gets 409.
 
 - `maxSeconds` is 1 to 600. Saving returns to its earlier state when you resume, when the time is up, when the server stops or when the pause fails.
+- The game still writes the file of a player who leaves during the pause, so take the snapshot right away. [What that means](backups.md#players-in-a-live-backup).
 - Repeating a pause with the same ID waits for the first one and does not extend it. If the flush failed, you get 500 until you resume.
 - `resume` returns `expired: false` only if the pause was still active when you first resumed. It says nothing about the snapshot, so check with your storage provider that it completed. Repeating `resume` returns the same answer. An unknown ID returns `expired: true` and changes nothing.
 

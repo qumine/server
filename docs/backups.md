@@ -118,6 +118,20 @@ HTTP 202 means the backup has started. Repeat the last two commands with your ID
 
 **Check in the console that saving is back on** before you let players in, whether the backup succeeded or not. If the agent logs a warning that it could not confirm `save-on`, act right away: turn saving on in the console or stop the server cleanly. If saving was already off before the backup, it stays off. See [save control](api.md#live-uploads-and-save-control).
 
+### Players in a live backup
+
+The game writes a player's files when they leave and every few minutes, also while saving is off. A player who takes something out of a chest and leaves during the upload would be in the archive with the item, and so would the full chest. The other way round, the item would be lost.
+
+So the agent reads the players' files right after the save, before anything else, and archives exactly those. These are the folders `players`, `playerdata`, `stats` and `advancements` in `world/`, with the files that mods add there. A player who first joins during the backup isn't in the archive.
+
+If a player left in the short moment between the save and the reading, their file is newer than the world's `level.dat`, which a save writes after the players. The agent then saves again, up to three times in all. If the file is still newer, it finishes the backup and logs a warning. If a player's `.dat` or `.json` file disappears, the backup fails.
+
+**What can still differ:**
+
+- **Mods and plugins that keep player data elsewhere,** such as balances in `plugins/`, backpacks or team chests in `world/data/`, or anything in an external database. The agent archives these files as they are when it reaches them. If a plugin writes them while players trade, its data can be newer than the world and the inventories. For such servers, make the important backups [while the server is stopped](#offline-backup).
+- **Volume snapshots of a running server.** The agent can only pause saving there, and a player who leaves before the snapshot is taken still gets their file written. Take the snapshot right after the pause.
+- **Archives from v0.9.4 and earlier.** They restore as before, but don't have this protection. An archive can't be corrected afterwards.
+
 ## Finish the upload
 
 The agent transfers the parts. **You complete the multipart upload** with the part numbers and ETags from the store. These commands assume that the parts fit on one page of results. Replace the bucket, key and upload ID, run them in Bash and stop on any error.

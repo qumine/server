@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Live backups of Java servers no longer double or lose a player's items.** The game writes a player's file when they leave and every few minutes, also while a backup has turned saving off. If someone took diamonds from a chest and left during the upload, the archive had the full chest and the diamonds in the inventory. If they put them in, the diamonds were in neither. The agent now archives the players' files as they were at the save, and saves again if somebody left right after it. [What it covers, and what not](docs/backups.md#players-in-a-live-backup).
+  - **Affected** are live backups made with any earlier release, if a player moved items and left, or was saved by the game, before the archive reached their file. Backups of stopped servers aren't. An existing archive can't be corrected, and restores as before. **Make a new backup after the upgrade** if you rely on a live one.
+  - Nothing to configure. The format is the same, so earlier releases can restore the new archives. The backup needs some free space on the volume for a copy of the players' files.
+  - Data that mods and plugins keep outside the players' folders, and volume snapshots of a running server, aren't covered.
+
 ## 0.9.4 · 2026-12-29
 
 GT New Horizons runs with its own world type, also in its version for Java 17 and newer. Existing worlds need no migration, and game pins are unchanged. **Before you upgrade,** read the entry about the remains of an old world: such a server doesn't start any more until you decide.
