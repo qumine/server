@@ -56,6 +56,11 @@ func prepare(ctx context.Context, opts Options, cfg *runtimev1.Config, acc *runt
 		*ri = *r.RuntimeInfo()
 		log.Info("selected runtime", "software", ri.Type, "version", ri.Version, "loader", ri.LoaderVersion, "build", ri.Build, "runtime", r.Runtime())
 	}
+	if srv.ProxyProtocol == runtimev1.ProxyProtocolV2 {
+		if err := config.CheckProxyV2(installedSoftware(srv, ri)); err != nil {
+			return false, fail(agentv1.ReasonInvalidConfig, err)
+		}
+	}
 	bedrockPlan, err := bedrock.Check(ctx, d, &opts.Downloader, ri.Version, srv.BedrockPacks)
 	if err != nil {
 		return false, fail(agentv1.ReasonBedrockPackFailed, err)
@@ -189,6 +194,12 @@ func applyNative(opts Options, srv runtimev1.ServerConfig, acc *runtimev1.Access
 	return nil
 }
 
+// installedSoftware is what runs. A prepared image can hold another version
+// than the configuration states, and a build it doesn't name.
+func installedSoftware(srv runtimev1.ServerConfig, ri *config.RuntimeInfo) runtimev1.Software {
+	return runtimev1.Software{Type: cmp.Or(ri.Type, srv.Software.Type), Version: cmp.Or(ri.Version, srv.Software.Version), Build: cmp.Or(ri.Build, srv.Software.Build)}
+}
+
 // applyJava writes the settings, addons and managed configs, in this order.
 func applyJava(ctx context.Context, opts Options, srv runtimev1.ServerConfig, acc *runtimev1.Access, ri *config.RuntimeInfo, d *datadir.Dir) error {
 	log := opts.Log
@@ -205,7 +216,7 @@ func applyJava(ctx context.Context, opts Options, srv runtimev1.ServerConfig, ac
 		log.Warn("ignoring reserved server properties", "keys", res.Skipped)
 	}
 	if srv.Software.Type.PaperLike() {
-		if err := setup.ConfigurePaper(d, cmp.Or(srv.Software.Version, ri.Version), srv.ProxyProtocol == runtimev1.ProxyProtocolV2); err != nil {
+		if err := setup.ConfigurePaper(d, installedSoftware(srv, ri).Version, srv.ProxyProtocol == runtimev1.ProxyProtocolV2); err != nil {
 			return fail(agentv1.ReasonPrepareFailed, err)
 		}
 	}

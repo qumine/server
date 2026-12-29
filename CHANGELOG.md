@@ -2,9 +2,10 @@
 
 ## Unreleased
 
-- Paper and Purpur 1.18.2 start behind a gateway that sends the PROXY protocol. The agent wrote the setting to a file that Paper only reads from 1.19, so the server never became ready. A server that failed this way starts normally with this release, and later upgrades to 1.19 keep its Paper settings.
-- Paper and Purpur 1.18 and 1.18.1 refuse `proxyProtocol: V2` with a clear message instead of never becoming ready. Paper added the protocol during 1.18.2. Behind QuMine Gateway these two versions also need an Operator release that knows this.
-- Velocity forwarding is now turned off before Minecraft 1.19 too, at every start. Turning it on in `paper.yml` had an effect there from the second start.
+- Paper and Purpur 1.18.2 start behind a gateway that sends the PROXY protocol. The agent wrote the setting to a file that Paper only reads from 1.19, so the server never became ready. A server that failed this way starts normally with this release, and later upgrades to 1.19 keep its Paper settings. **This needs Paper build 360 or Purpur build 1630,** which servers get unless you pin an older build.
+- Earlier Paper and Purpur builds don't support the protocol, or not the health checks of it. With `proxyProtocol: V2` they now refuse to start and say what to do, instead of never becoming ready. Behind QuMine Gateway, 1.18, 1.18.1 and older builds of 1.18.2 also need an Operator release that knows this.
+- Velocity forwarding is turned off before Minecraft 1.19 too, at every start. Turning it on in `paper.yml` had an effect there from the second start.
+- In a runtime image you built yourself, Paper is configured for the version the image holds, even if the configuration states another.
 
 ## 0.9.2 · 2026-12-29
 

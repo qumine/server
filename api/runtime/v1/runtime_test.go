@@ -155,16 +155,18 @@ func TestWire(t *testing.T) {
 // Paper took a PROXY header in the middle of 1.18.2, Pumpkin in 26.4.
 func TestSupportsProxyV2(t *testing.T) {
 	for _, c := range []struct {
-		software SoftwareType
-		version  string
-		want     bool
+		software       SoftwareType
+		version, build string
+		want           bool
 	}{
-		{SoftwarePaper, "1.8.8", false}, {SoftwarePaper, "1.17.1", false}, {SoftwarePaper, "1.18", false}, {SoftwarePurpur, "1.18.1", false},
-		{SoftwarePaper, "1.18.2", true}, {SoftwarePurpur, "1.18.2", true}, {SoftwarePaper, "1.19", true}, {SoftwareFolia, "26.3", true},
-		{SoftwarePumpkin, "26.3", false}, {SoftwarePumpkin, "26.4", true}, {SoftwareVanilla, "26.3", false},
+		{SoftwarePaper, "1.8.8", "", false}, {SoftwarePaper, "1.17.1", "", false}, {SoftwarePaper, "1.18", "", false}, {SoftwarePurpur, "1.18.1", "", false},
+		{SoftwarePaper, "1.18.2", "", true}, {SoftwarePaper, "1.18.2", "359", false}, {SoftwarePaper, "1.18.2", "360", true},
+		{SoftwarePurpur, "1.18.2", "", true}, {SoftwarePurpur, "1.18.2", "1629", false}, {SoftwarePurpur, "1.18.2", "1630", true},
+		{SoftwarePaper, "1.19", "1", true}, {SoftwareFolia, "26.3", "", true},
+		{SoftwarePumpkin, "26.3", "", false}, {SoftwarePumpkin, "26.4", "", true}, {SoftwareVanilla, "26.3", "", false},
 	} {
-		if got := (Software{Type: c.software, Version: c.version}).SupportsProxyV2(); got != c.want {
-			t.Errorf("%s %s: %v", c.software, c.version, got)
+		if got := (Software{Type: c.software, Version: c.version, Build: c.build}).SupportsProxyV2(); got != c.want {
+			t.Errorf("%s %s build %q: %v", c.software, c.version, c.build, got)
 		}
 	}
 }
