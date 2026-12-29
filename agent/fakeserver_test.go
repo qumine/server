@@ -44,6 +44,7 @@ func fakeServer(port string) {
 		fmt.Println("You need to agree to the EULA in order to run the server.")
 		exit(1)
 	}
+	fakeQuestions()
 	if os.Getenv("FAKE_START_FAILS") != "" {
 		// As NeoForge does when a mod fails to load.
 		if os.Getenv("FAKE_START_FAILS") == "asked" {
@@ -79,7 +80,7 @@ func fakeServer(port string) {
 	sc := bufio.NewScanner(os.Stdin)
 	saving, frozen, slowSave := true, false, false
 	for sc.Scan() {
-		cmd := sc.Text()
+		cmd := strings.TrimPrefix(sc.Text(), "/") // as Forge before 1.14 gets some
 		if frozen {
 			continue // a hung main thread answers nothing, not even stop
 		}
@@ -129,6 +130,31 @@ func fakeServer(port string) {
 	}
 	fakeLog("stdin closed")
 	exit(0)
+}
+
+// fakeQuestions asks as Forge before 1.14 does, once for each file named in
+// FAKE_QUESTIONS that exists. The world only changes once all are confirmed.
+func fakeQuestions() {
+	if os.Getenv("FAKE_QUESTIONS") == "" {
+		return
+	}
+	in := bufio.NewReader(os.Stdin)
+	for name := range strings.SplitSeq(os.Getenv("FAKE_QUESTIONS"), ":") {
+		q, err := os.ReadFile(name)
+		if err != nil {
+			continue
+		}
+		fakeLog("Run the command /fml confirm or ignore this chat")
+		fmt.Printf("[12:00:00] [Server thread/WARN] [FML]: Forge Mod Loader detected missing blocks/items.\n\n%s\n\n\nRun the command /fml confirm or or /fml cancel to proceed.\nAlternatively start the server with -Dfml.queryResult=confirm\n", q) //nolint:dupword // Forge says it twice
+		answer, _ := in.ReadString('\n')
+		fakeLog("answered %s", strings.TrimSpace(answer))
+		if strings.TrimSpace(answer) != "/fml confirm" {
+			if os.Getenv("FAKE_IGNORES_CANCEL") != "" {
+				time.Sleep(time.Minute)
+			}
+			exit(0)
+		}
+	}
 }
 
 func fakeStatus(ln net.Listener, proxy bool) {

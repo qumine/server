@@ -233,6 +233,7 @@ func TestHelmConfig(t *testing.T) {
 	values := filepath.Join(t.TempDir(), "world.yaml")
 	if err := os.WriteFile(values, []byte(`
 worldPolicy: RequireNew
+confirmQuestion: "0123456789abcdef0123456789abcdef"
 newWorld:
   seed: "-42"
   levelType: minecraft:flat
@@ -254,6 +255,9 @@ configs:
 	if cfg.Runtime.Type != "Fabric" || cfg.Runtime.Version != "1.21.1" || cfg.Server.Software.Type != cfg.Runtime.Type || !cfg.Server.EULAAccepted {
 		t.Fatalf("unexpected chart config: %+v", cfg)
 	}
+	if cfg.Server.ConfirmQuestion != "0123456789abcdef0123456789abcdef" {
+		t.Fatalf("confirmQuestion = %q", cfg.Server.ConfirmQuestion)
+	}
 	if cfg.Server.WorldPolicy != "RequireNew" {
 		t.Fatalf("worldPolicy = %q", cfg.Server.WorldPolicy)
 	}
@@ -263,7 +267,7 @@ configs:
 	if files := cfg.Server.Configs; len(files) != 1 || files[0].Path != "config/voice.properties" || files[0].Format != "Properties" || len(files[0].Set) != 1 || files[0].Set[0].Key != "port" || files[0].Set[0].Value != "24454" {
 		t.Fatalf("wrong managed files: %+v", files)
 	}
-	for _, bad := range []string{"worldPolicy=Unknown", "newWorld.seed=42", "newWorld.unknown=x", "configs[0].path=plugins/../x.properties", "configs[0].format=YAML", "configs[0].set[0].value=42"} {
+	for _, bad := range []string{"worldPolicy=Unknown", "confirmQuestion=yes", "newWorld.seed=42", "newWorld.unknown=x", "configs[0].path=plugins/../x.properties", "configs[0].format=YAML", "configs[0].set[0].value=42"} {
 		if _, err := render(append(args, "--set", bad)...); err == nil {
 			t.Errorf("accepted %s", bad)
 		}

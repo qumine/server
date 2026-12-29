@@ -60,6 +60,7 @@ type Options struct {
 	AccessPollInterval time.Duration
 	PingInterval       time.Duration
 	ReadyPingInterval  time.Duration // once the server is ready
+	QuestionGrace      time.Duration // to stop after a question of Forge was cancelled
 }
 
 func (o *Options) defaults() {
@@ -67,6 +68,7 @@ func (o *Options) defaults() {
 	o.AccessPollInterval = cmp.Or(o.AccessPollInterval, 5*time.Second)
 	o.PingInterval = cmp.Or(o.PingInterval, 2*time.Second)
 	o.ReadyPingInterval = cmp.Or(o.ReadyPingInterval, 5*time.Second)
+	o.QuestionGrace = cmp.Or(o.QuestionGrace, 30*time.Second)
 	if o.Output == nil {
 		o.Output = os.Stdout
 	}
@@ -230,6 +232,19 @@ func run(ctx context.Context, opts Options) (int, error) {
 		return 1, err
 	}
 	spec := launchSpec(opts, cfg, ri)
+	var questions *questionWatch
+	if asksQuestions(ri) {
+		questions = &questionWatch{con: con, log: log, grace: opts.QuestionGrace}
+		if questions.approved, err = checkQuestion(d, cfg, ri); err != nil {
+			return 1, err
+		}
+		spec.Filter = questions.observe
+		onReady := st.onReady
+		st.onReady = func() error {
+			questions.started()
+			return cmp.Or(onReady(), forgetQuestion(d))
+		}
+	}
 	var measurements *os.File
 	var native *nativeMetrics
 	if ri.Type.Native() {
@@ -310,7 +325,13 @@ func run(ctx context.Context, opts Options) (int, error) {
 		})
 	}
 	s := &supervisor{opts: opts, state: st, console: con, logs: logs, backups: backups, apiDone: apiDone, unresponsive: unresponsive}
-	return s.wait(ctx, &wg)
+	code, err := s.wait(ctx, &wg)
+	if questions != nil {
+		if asked := questions.unanswered(); asked != nil {
+			return 1, recordQuestion(d, cfg, ri, asked)
+		}
+	}
+	return code, err
 }
 
 // loadServer reads the configuration and the image's metadata, and checks

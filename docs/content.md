@@ -7,7 +7,7 @@
 Fabric, Quilt, Forge and NeoForge each have a default loader version per game. A pack or `loaderVersion` can [select another one](compatibility.md#choose-a-version). With Operator, `status.runtime.loaderVersion` shows the loader in use. Run [`catalog preview`](compatibility.md#preview-an-upgrade) before you change images.
 
 - **Changing loaders.** A Vanilla world can move to a supported Java loader. A world saved by Fabric, Quilt, Forge or NeoForge keeps its loader, because a change can lose data.
-- **Missing mods on Forge before 1.14.** If a world has blocks or items of a mod that is gone, Forge asks at startup and waits. Send `fml confirm` [as a console command](operations.md#send-a-command) to remove them for good, or `fml cancel` to stop and put the mod back. Forge zips the world into the data directory before it removes anything. Delete that file once you no longer need it.
+- **Missing mods on Forge before 1.14.** If a world has blocks or items of a mod that is gone, Forge asks at startup whether to remove them for good. The agent [stops the server without a change](#questions-before-the-world-opens) and lets you decide.
 - **Java.** Forge through 1.16 runs on Java 8.
 
 ### `Mod` addons
@@ -21,6 +21,18 @@ Forge 1.5.2 loads core mods, whose manifest has an `FMLCorePlugin`, only from `c
 ### Pack destinations
 
 The folders a pack writes to, the folders of its saved originals and its cache must be real directories. A symbolic link could redirect a write or a removal into a saved world. The agent checks this at every start and before it removes a pack. If it finds a link, the server does not start and reports `ModpackConflict`. If that happens, back up the stopped volume and look at the reported path before you replace the link with a directory. A check without the world volume cannot see this.
+
+### Questions before the world opens
+
+Forge for Minecraft 1.7.10 to 1.12.2 asks before it opens a world that would lose something: blocks or items of a mod that is gone, or that an update of a pack renamed. It can ask several times in a row, and would wait for an answer without end.
+
+The agent answers "cancel", which leaves the world as it is, and exits with the reason `WorldQuestion`. The second line of the message and those after it are the question. From then on the game isn't started, however often the container restarts, until you do one of these:
+
+- **Put the mod back,** choose another version of the pack, or change something under `mods/` or `config/`. The next start tries again.
+- **Restore a backup,** or start a new world.
+- **Accept the loss.** Make a backup, then set `confirmQuestion` in the chart, or `server.confirmQuestion` in the runtime JSON, to the ID that follows `WorldQuestion: `. It covers exactly the questions asked so far, for this world with these mods. If Forge asks anything else, the server stops again and reports a new ID that covers both. Remove the setting afterwards. It has no effect once the server ran.
+
+Forge zips the world into the data directory before it removes anything. Delete that file once you no longer need it. The system property `fml.queryResult` still answers every question in advance. It accepts losses you haven't seen, so avoid it.
 
 ### Server ZIP files
 

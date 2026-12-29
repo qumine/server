@@ -19,6 +19,7 @@ var (
 	addonName     = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 	playerName    = regexp.MustCompile(`^\.?[A-Za-z0-9_]+$`)
 	uuidPattern   = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+	questionID    = regexp.MustCompile(`^[0-9a-f]{32}$`)
 	checksumRegex = regexp.MustCompile(`^(sha256:[a-f0-9]{64}|sha512:[a-f0-9]{128})$`)
 	tzPattern     = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_+-]*(/[A-Za-z0-9_+-]+)*$`)
 )
@@ -43,6 +44,7 @@ func Validate(cfg *runtimev1.Config) error {
 		validateBedrockPacks(s),
 		validateModpack(s),
 		validateBootstrap(s.Bootstrap),
+		validateQuestion(s.ConfirmQuestion),
 	)...)
 }
 
@@ -100,6 +102,13 @@ func completePin(t runtimev1.SoftwareType, rt runtimev1.Runtime) bool {
 		return false
 	}
 	return (t.PaperLike() || t.Native()) == (rt.Build != "")
+}
+
+func validateQuestion(id string) []error {
+	if id != "" && !questionID.MatchString(id) {
+		return []error{errors.New("server.confirmQuestion must be the 32 lowercase hex digits that the server reported")}
+	}
+	return nil
 }
 
 func validateGame(g runtimev1.Game) []error {

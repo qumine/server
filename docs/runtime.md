@@ -64,7 +64,7 @@ kubectl -n games get configmap survival-server -o jsonpath='{.data.access\.json}
 
 Both reject an unfinished restore and a world in the wrong folder. Neither can tell whether it is the *right* world. See [when to use each policy](helm.md#world-policy).
 
-**Failures.** The API then starts (`/healthz` 200, `/readyz` 503, status `Starting`) and the agent prepares the volume. If that fails, it exits 1 and writes `<Reason>: <message>` to the termination log. Operator can show the reason in the `Ready` condition. The reasons are `InvalidConfig`, `BootstrapFailed`, `PrepareFailed`, `ConfigFailed` ([managed configuration](#managed-configuration)), `ServerExited`, `AgentAPIFailed`, and those of [addons and packs](content.md#reasons).
+**Failures.** The API then starts (`/healthz` 200, `/readyz` 503, status `Starting`) and the agent prepares the volume. If that fails, it exits 1 and writes `<Reason>: <message>` to the termination log. Operator can show the reason in the `Ready` condition. The reasons are `InvalidConfig`, `BootstrapFailed`, `PrepareFailed`, `ConfigFailed` ([managed configuration](#managed-configuration)), `ServerExited`, `AgentAPIFailed`, [`WorldQuestion`](content.md#questions-before-the-world-opens), and those of [addons and packs](content.md#reasons).
 
 **Files.** Links on the volume must be relative and stay inside `/data`, or the start can fail. Each game or plugin configuration file the agent edits can have up to 4 MiB, and each operator or allowlist file 16 MiB. The status report reads only 1 MiB of those lists.
 

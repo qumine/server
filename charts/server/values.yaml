@@ -46,6 +46,8 @@ runtimeLock: null
 worldPolicy: Auto
 # Applied only when creating a world. Quote seed and generatorSettings.
 newWorld: null
+# The ID of a question that Forge asked before it opened the world, to accept it.
+confirmQuestion: ""
 game:
   maxPlayers: 20
   motd: "A QuMine server"

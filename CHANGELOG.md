@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Forge for Minecraft 1.7.10 to 1.12.2 no longer hangs on a question.** Before it opens a world that would lose blocks or items, it asks and waits without end. The agent now stops it at once, leaves the world as it is and reports `WorldQuestion` with the question. The game isn't started again until you put the mod back, change the pack, restore a backup or accept exactly what was asked with `confirmQuestion`. An acceptance never covers a question you haven't seen. [Details](docs/content.md#questions-before-the-world-opens). **If you answered with `fml confirm` in the console:** set `confirmQuestion` instead. The system property `fml.queryResult` keeps working.
+
 ## 0.9.3 · 2026-12-29
 
 More Modrinth modpacks start. Existing worlds need no migration, and game pins are unchanged. Works with every Operator that supports your current Server release.
