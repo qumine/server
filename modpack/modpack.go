@@ -67,6 +67,9 @@ type fileRec struct {
 	Size   int64     `json:"size"`
 	MTime  time.Time `json:"mtime"`
 	URLs   []string  `json:"urls"`
+	// Added marks a mod the pack's index calls not for servers, which one of
+	// its server mods requires.
+	Added bool `json:"added,omitempty"`
 }
 
 // overrideRec is an override the runtime installed. Kept marks one
@@ -97,6 +100,9 @@ type state struct {
 	Files         []fileRec     `json:"files,omitempty"`
 	Overrides     []overrideRec `json:"overrides,omitempty"`
 	Replaced      []replacedRec `json:"replaced,omitempty"`
+	// Completed says that the mods the pack's own require were looked for.
+	// Agents up to v0.9.2 didn't.
+	Completed bool `json:"completed,omitempty"`
 	// Staging lists the folders an unfinished install puts temporary files in.
 	Staging []string `json:"staging,omitempty"`
 }

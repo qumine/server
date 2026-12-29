@@ -16,6 +16,7 @@ import (
 	agentv1 "github.com/qumine/server/api/agent/v1"
 
 	"github.com/qumine/server/fetch"
+	"github.com/qumine/server/modpack/mrpack"
 )
 
 // forDownloads calls fn once for each distinct content, even one needed at
@@ -42,7 +43,7 @@ func (s *Syncer) checkDownloads(ctx context.Context, need []pending) error {
 	return forDownloads(ctx, need, func(in pending) error {
 		var errs []error
 		for _, u := range in.f.Downloads {
-			err := s.Downloader.Available(ctx, u, in.f.Size)
+			err := s.Downloader.Available(ctx, u, in.f.Size, slackSize(in.f.Size))
 			if err == nil {
 				return nil
 			}
@@ -84,19 +85,10 @@ func (s *Syncer) stageFile(ctx context.Context, plan *Plan, p string, urls []str
 	}
 	var errs []error
 	for _, u := range urls {
-		var name string
-		err := fetch.Retry(ctx, 3, func() error {
-			f, n, err := s.Dir.CreateTemp(cacheDir, ".download-")
-			if err != nil {
-				return err
-			}
-			if _, err := s.Downloader.FetchTo(ctx, u, f, sum, size); err != nil {
-				_ = root.Remove(n)
-				return err
-			}
-			name = n
-			return nil
-		})
+		name, err := s.download(ctx, u, sum, size)
+		if errors.Is(err, fetch.ErrTooLarge) && size < slackSize(size) {
+			name, err = s.downloadLarger(ctx, plan, u, sum, size)
+		}
 		if err == nil {
 			// Installed files are hard links of the cache.
 			err = root.Chmod(name, 0o644)
@@ -120,6 +112,46 @@ func (s *Syncer) stageFile(ctx context.Context, plan *Plan, p string, urls []str
 		err = errors.New("no download URL")
 	}
 	return downloadError(err, p)
+}
+
+// slackSize is the most a file may have whose index gives it size bytes.
+func slackSize(size int64) int64 { return min(size+mrpack.SizeSlack, mrpack.MaxFileBytes) }
+
+// download fetches a file of at most limit bytes with the checksum into the
+// cache's folder, and returns its temporary name there.
+func (s *Syncer) download(ctx context.Context, u string, sum fetch.Checksum, limit int64) (string, error) {
+	var name string
+	err := fetch.Retry(ctx, 3, func() error {
+		f, n, err := s.Dir.CreateTemp(cacheDir, ".download-")
+		if err != nil {
+			return err
+		}
+		if _, err := s.Downloader.FetchTo(ctx, u, f, sum, limit); err != nil {
+			_ = s.Dir.Root().Remove(n)
+			return err
+		}
+		name = n
+		return nil
+	})
+	return name, err
+}
+
+// downloadLarger fetches a file that is larger than the size the index gives,
+// if the volume has space for what checkSpace didn't count. One at a time, as
+// only the download shows how much that is.
+func (s *Syncer) downloadLarger(ctx context.Context, plan *Plan, u string, sum fetch.Checksum, size int64) (string, error) {
+	plan.larger.Lock()
+	defer plan.larger.Unlock()
+	name, err := s.download(ctx, u, sum, min(slackSize(size), size+plan.spare))
+	if err != nil {
+		return "", fmt.Errorf("the file is larger than the %d bytes the pack gives: %w", size, err)
+	}
+	fi, err := s.Dir.Root().Lstat(name)
+	if err != nil {
+		return "", err
+	}
+	plan.spare -= fi.Size() - size
+	return name, nil
 }
 
 // install puts the cached content at p and returns what it installed.

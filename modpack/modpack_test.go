@@ -607,7 +607,8 @@ func TestSyncDownloadFailures(t *testing.T) {
 		{"bad checksum", &runtimev1.Modpack{URL: good.URL, Checksum: "md5:00"}, agentv1.ReasonModpackInvalid},
 		{"file checksum mismatch", r.build(t, packDef{files: []pf{{path: "mods/a.jar", body: "mod a", urls: []string{r.put("tampered.jar", []byte("mod b"))}, size: -1}}}), agentv1.ReasonModpackChecksumMismatch},
 		{"file missing everywhere", r.build(t, packDef{files: []pf{{path: "mods/a.jar", body: "mod a", urls: []string{"https://cdn.example/x", "https://mirror.example/y"}, size: -1}}}), agentv1.ReasonModpackDownloadFailed},
-		{"file larger than declared", r.build(t, packDef{files: []pf{{path: "mods/a.jar", body: "mod a", size: 3}}}), agentv1.ReasonModpackInvalid},
+		{"file far larger than declared", r.build(t, packDef{files: []pf{{path: "mods/a.jar", body: strings.Repeat("a", 64<<10+4), size: 3}}}), agentv1.ReasonModpackInvalid},
+		{"other file, larger than declared", r.build(t, packDef{files: []pf{{path: "mods/a.jar", body: "mod a", urls: []string{r.put("larger.jar", []byte("mod bb"))}, size: 3}}}), agentv1.ReasonModpackChecksumMismatch},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			s, dir := newSyncer(t, r)
@@ -739,6 +740,52 @@ func TestSyncByteCaps(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
+}
+
+// The format gives sizes for progress bars, and packs get them wrong. The
+// checksum decides, and the space is counted by what files really take.
+func TestSyncWrongSizes(t *testing.T) {
+	r := newRepo(t)
+	spec := r.build(t, packDef{files: []pf{
+		{path: "mods/larger.jar", body: strings.Repeat("a", 60), size: 10},
+		{path: "mods/larger2.jar", body: strings.Repeat("b", 60), size: 10},
+		{path: "mods/smaller.jar", body: "c", size: 20},
+	}})
+	s, dir := newSyncer(t, r)
+	// The pack says 40 bytes and takes 140 at most, of 95% of what is free.
+	s.FreeBytes = func() int64 { return 130 }
+	_ = wantReason(t, s.Sync(t.Context(), spec, fabric, nil), agentv1.ReasonModpackInvalid)
+	if got := read(t, filepath.Join(dir, "mods/larger.jar")); got != "<missing>" {
+		t.Errorf("larger = %q", got)
+	}
+	s, dir = newSyncer(t, r)
+	s.FreeBytes = func() int64 { return 150 }
+	if err := s.Sync(t.Context(), spec, fabric, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(t, filepath.Join(dir, "mods/larger.jar")); len(got) != 60 {
+		t.Errorf("larger = %q", got)
+	}
+	// The record holds the real size, which a repair is limited to.
+	if err := os.Remove(filepath.Join(dir, "mods/larger.jar")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(filepath.Join(dir, cacheDir)); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Sync(t.Context(), spec, fabric, nil); err != nil {
+		t.Fatal(err)
+	}
+	// The check of an upgrade agrees with the start.
+	s.Dir = nil
+	plan, err := s.Check(t.Context(), spec, fabric, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer plan.Close()
+	if _, err := s.Preview(t.Context(), plan, nil); err != nil {
+		t.Error(err)
+	}
 }
 
 func TestSyncIncompatible(t *testing.T) {

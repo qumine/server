@@ -38,11 +38,12 @@ func (s *Syncer) Apply(ctx context.Context, p *Plan) error {
 		}
 		return s.fastPath(ctx, st, p)
 	}
-	files, overrides := p.files, p.overrides
-	overrideBytes, err := s.checkSpace(st, files, overrides)
+	overrides := p.overrides
+	overrideBytes, spare, err := s.checkSpace(st, p.files, overrides)
 	if err != nil {
 		return err
 	}
+	p.spare = spare
 	// With only mods, installFiles records this before staging any.
 	st.Staging = p.dirs()
 	if len(overrides) > 0 {
@@ -61,27 +62,25 @@ func (s *Syncer) Apply(ctx context.Context, p *Plan) error {
 	if err != nil {
 		return err
 	}
-	if err := s.installFiles(ctx, st, p); err != nil {
+	if err := s.installFiles(ctx, st, p, staged); err != nil {
 		return err
 	}
 	if err := s.placeOverrides(ctx, st, staged, p.saveDir()); err != nil {
 		return err
 	}
+	files := p.files // with the mods installFiles added
 	if err := s.removeDropped(ctx, st, files, overrides); err != nil {
 		return err
 	}
 
+	st.Completed = true
 	st.Pack, st.Exclude, st.Software = p.identity, p.exclude, p.sw.key()
 	st.Name, st.VersionID, st.LoaderVersion = p.Name, p.VersionID, p.sw.LoaderVersion
 	st.Staging = nil
 	if err := s.Dir.SaveState(stateFile, st); err != nil {
 		return err
 	}
-	keep := map[string]bool{}
-	for _, f := range files {
-		keep[sha512Sum(f.SHA512).FileName()] = true
-	}
-	s.pruneCache(keep)
+	s.pruneCache(cacheNames(st))
 	s.log().Info("modpack installed", "name", p.Name, "version", p.VersionID, "files", len(files), "overrides", len(overrides))
 	return nil
 }
@@ -131,9 +130,23 @@ func (s *Syncer) fastPath(ctx context.Context, st *state, p *Plan) error {
 		dirty = true
 	}
 	if dirty {
-		return s.Dir.SaveState(stateFile, st)
+		if err := s.Dir.SaveState(stateFile, st); err != nil {
+			return err
+		}
+	}
+	if p.complete {
+		return s.completeInstalled(ctx, st, p)
 	}
 	return nil
+}
+
+// cacheNames are the cached files that st's need.
+func cacheNames(st *state) map[string]bool {
+	keep := map[string]bool{}
+	for _, f := range st.Files {
+		keep[sha512Sum(f.SHA512).FileName()] = true
+	}
+	return keep
 }
 
 func changedByHand(p string) error {
@@ -214,13 +227,13 @@ func (s *Syncer) checkDestinations(st *state, p *Plan) error {
 // checkSpace refuses a pack whose new bytes do not fit the volume's free
 // space less 5%: files neither cached nor installed already, and every
 // override as declared. It returns the overrides' declared total, which
-// caps what applying them writes.
-func (s *Syncer) checkSpace(st *state, files []mrpack.File, overrides []override) (int64, error) {
+// caps what applying them writes, and what is left for more.
+func (s *Syncer) checkSpace(st *state, files []mrpack.File, overrides []override) (overrideBytes, spare int64, err error) {
 	installed := map[string]string{}
 	for _, rec := range st.Files {
 		installed[rec.Path] = rec.SHA512
 	}
-	var need, overrideBytes int64
+	var need int64
 	for _, f := range files {
 		if installed[f.Path] == f.SHA512 || exists(s.Dir.Root(), s.cachePath(sha512Sum(f.SHA512))) {
 			continue
@@ -231,10 +244,11 @@ func (s *Syncer) checkSpace(st *state, files []mrpack.File, overrides []override
 		overrideBytes += int64(min(o.f.UncompressedSize64, mrpack.MaxFileBytes+1))
 	}
 	need += overrideBytes
-	if free := s.freeBytes(); need > free-free/20 {
-		return 0, modpackError(agentv1.ReasonModpackInvalid, "", "the pack needs %d bytes, the volume has %d free (less 5%%)", need, free)
+	free := s.freeBytes()
+	if need > free-free/20 {
+		return 0, 0, modpackError(agentv1.ReasonModpackInvalid, "", "the pack needs %d bytes, the volume has %d free (less 5%%)", need, free)
 	}
-	return overrideBytes, nil
+	return overrideBytes, free - free/20 - need, nil
 }
 
 // pending is one file of the index to install. replace is set when the
@@ -296,16 +310,24 @@ func (s *Syncer) requiredFiles(st *state, files []mrpack.File) ([]pending, error
 	return need, nil
 }
 
-func (s *Syncer) installFiles(ctx context.Context, st *state, p *Plan) error {
+// installFiles also adds the mods to p that its own require (requiredMods).
+func (s *Syncer) installFiles(ctx context.Context, st *state, p *Plan, staged []stagedOverride) error {
 	need, err := s.requiredFiles(st, p.files)
 	if err != nil {
 		return err
 	}
-	if err := forDownloads(ctx, need, func(in pending) error {
-		return s.stageFile(ctx, p, in.f.Path, in.f.Downloads, in.sum, in.f.Size)
-	}); err != nil {
+	if err := s.stage(ctx, p, need); err != nil {
 		return err
 	}
+	added := s.requiredMods(ctx, st, p, s.modsOf(st, p, staged))
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	more, err := s.requiredFiles(st, added)
+	if err != nil {
+		return err
+	}
+	need, p.files = append(need, more...), append(p.files, added...)
 
 	// Only now can we invalidate a successful install. A failed download
 	// leaves the previous pack usable, including on an offline restart.
@@ -313,6 +335,20 @@ func (s *Syncer) installFiles(ctx context.Context, st *state, p *Plan) error {
 	if err := s.checkpoint(st); err != nil {
 		return err
 	}
+	if err := s.installStaged(ctx, st, need); err != nil {
+		return err
+	}
+	st.markAdded(added)
+	return nil
+}
+
+func (s *Syncer) stage(ctx context.Context, p *Plan, need []pending) error {
+	return forDownloads(ctx, need, func(in pending) error {
+		return s.stageFile(ctx, p, in.f.Path, in.f.Downloads, in.sum, in.f.Size)
+	})
+}
+
+func (s *Syncer) installStaged(ctx context.Context, st *state, need []pending) error {
 	for _, in := range need {
 		if err := ctx.Err(); err != nil {
 			return err

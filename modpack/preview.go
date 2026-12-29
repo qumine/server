@@ -74,7 +74,7 @@ func (s *Syncer) Preview(ctx context.Context, p *Plan, scan *addons.FabricScan) 
 		}
 	} else {
 		if !cached && p.identity != "" {
-			if _, err := s.checkSpace(&st, p.files, p.overrides); err != nil {
+			if _, _, err := s.checkSpace(&st, p.files, p.overrides); err != nil {
 				return nil, err
 			}
 		}
@@ -113,6 +113,14 @@ func (s *Syncer) Preview(ctx context.Context, p *Plan, scan *addons.FabricScan) 
 			return nil, err
 		}
 		s.scanJar(ctx, scan, o.rel, file, o.f)
+	}
+	// Which of these a pack needs shows only once its mods are downloaded.
+	// One installed already most likely stays.
+	for _, f := range p.left {
+		if r := indexed[f.Path]; r.Added && r.SHA512 == f.SHA512 && exists(s.Dir.Root(), f.Path) {
+			wanted[f.Path] = true
+			s.scanJar(ctx, scan, f.Path, f.Path, nil)
+		}
 	}
 	for _, r := range st.Files {
 		if !wanted[r.Path] && exists(s.Dir.Root(), r.Path) {

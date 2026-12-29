@@ -30,6 +30,10 @@ const (
 	MaxIndexBytes = 8 << 20
 	MaxFiles      = 5000
 	MaxFileBytes  = 1 << 30
+	// SizeSlack is how much larger than its fileSize a file may be. The
+	// format gives sizes for progress bars, and packs get them wrong by a few
+	// bytes: the SHA-512 decides what is installed.
+	SizeSlack = 64 << 10
 	// MaxOverrides caps the zip entries under the override roots.
 	MaxOverrides = 100_000
 	// MaxDownloads caps the download URLs of one file.
@@ -81,7 +85,8 @@ type File struct {
 	Server Env
 	// Downloads are https URLs, tried in order.
 	Downloads []string
-	Size      int64
+	// Size is the fileSize the index gives, which SizeSlack allows for.
+	Size int64
 }
 
 // Pack is an open, validated .mrpack.
@@ -133,6 +138,8 @@ func Open(r io.ReaderAt, size int64) (*Pack, error) {
 	var indexFile *zip.File
 	seen := map[string]bool{}
 	for _, f := range zr.File {
+		// Everything below sees the path as it is installed.
+		f.Name = slashes(f.Name)
 		if seen[f.Name] {
 			return nil, invalid("zip entry %q is duplicated", f.Name)
 		}
@@ -189,11 +196,15 @@ func Open(r io.ReaderAt, size int64) (*Pack, error) {
 	return p, nil
 }
 
-// local reports whether a zip entry name stays inside the zip, as
-// archive/zip's zipinsecurepath check does: an entry escaping it anywhere
+// slashes returns a path with the backslashes that some Windows tools write,
+// against both formats, as slashes. It comes before every check of a path.
+func slashes(p string) string { return strings.ReplaceAll(p, `\`, "/") }
+
+// local reports whether a zip entry name, with slashes, stays inside the zip,
+// as archive/zip's zipinsecurepath check does: an entry escaping it anywhere
 // refuses the pack, whatever GODEBUG says.
 func local(name string) bool {
-	if strings.HasPrefix(name, "/") || strings.Contains(name, `\`) {
+	if strings.HasPrefix(name, "/") {
 		return false
 	}
 	return !slices.Contains(strings.Split(name, "/"), "..")
@@ -243,11 +254,24 @@ func parseIndex(data []byte) (*Index, error) {
 		VersionID: raw.VersionID, Name: raw.Name,
 		Files: make([]File, 0, len(raw.Files)), Dependencies: raw.Dependencies,
 	}
+	at := map[string]int{}
 	for i, rf := range raw.Files {
+		rf.Path = slashes(rf.Path)
 		f, err := checkFile(rf)
 		if err != nil {
 			return nil, invalid("files[%d] (%q): %v", i, rf.Path, err)
 		}
+		// The same content listed again is one file, which a server needs if
+		// any entry says so. checkClashes refuses other content.
+		if j, ok := at[f.Path]; ok && ix.Files[j].SHA512 == f.SHA512 {
+			same := &ix.Files[j]
+			if same.Server == EnvUnsupported || f.Server == EnvRequired {
+				same.Server = f.Server
+			}
+			same.Size = max(same.Size, f.Size)
+			continue
+		}
+		at[f.Path] = len(ix.Files)
 		ix.Files = append(ix.Files, f)
 	}
 	return ix, nil
@@ -303,7 +327,7 @@ func checkURL(s string) error {
 	return nil
 }
 
-// checkClashes refuses a path given twice, by the index or by both the
+// checkClashes refuses a path given two contents, by the index or by both the
 // index and an override, and a path that another one needs as a
 // directory. The same path in overrides/ and server-overrides/ is fine:
 // the later one wins.
@@ -370,7 +394,13 @@ func (ix *Index) Loader() (runtimev1.SoftwareType, string, error) {
 	case "fabric-loader":
 		return runtimev1.SoftwareFabric, ix.Dependencies[keys[0]], nil
 	case "forge":
-		return runtimev1.SoftwareForge, ix.Dependencies[keys[0]], nil
+		// Some packs give the version as Maven does, between game versions:
+		// 1.7.10-10.13.4.1614-1.7.10.
+		game, version := ix.Dependencies["minecraft"], ix.Dependencies[keys[0]]
+		if game != "" {
+			version = strings.TrimSuffix(strings.TrimPrefix(version, game+"-"), "-"+game)
+		}
+		return runtimev1.SoftwareForge, version, nil
 	case "neoforge":
 		return runtimev1.SoftwareNeoForge, ix.Dependencies[keys[0]], nil
 	}
