@@ -10,7 +10,7 @@ More Modrinth modpacks start. Existing worlds need no migration.
 - In a runtime image you built yourself, Paper is configured for the version the image holds, even if the configuration states another.
 - A mod that the pack marks as client-only is installed if a server mod requires it, such as Athena for Chipped. It comes from the pack's own list, with its checksum. [How it works](docs/content.md#required-mods). The agent decides this when you change the pack, the loader, `exclude` or the mod addons. Servers that already run with their pack aren't touched. One that never saved its world with it is completed at its next start.
   - **To undo it,** add the file to `exclude` and start once.
-  - **Before you go back to v0.9.2,** do that with this version. The older one leaves the added files in place, and doesn't start some packs that this one accepts.
+  - **Going back to v0.9.2** keeps the added files, and the server runs with them. The older version never updates or removes them, so if you want them gone, exclude them with this version first. Do the same before you change `exclude` for a pack with backslashes in its paths: v0.9.2 starts it as it is installed, but can't read it again.
   - An update of the image alone makes no backup with Operator. Make one first if you want to be able to go back.
 - A file with the right SHA-512 may be up to 64 KiB larger than the pack says, if the volume has space for it.
 - Packs whose paths use backslashes are accepted. The paths are converted before every safety check. This needs Go's default for `zipinsecurepath`: with `GODEBUG=zipinsecurepath=0` such a pack is still refused. The same file listed more than once counts once, and different files at one path stay refused.
