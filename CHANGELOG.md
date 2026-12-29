@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Paper and Purpur 1.18.2 start behind a gateway that sends the PROXY protocol. The agent wrote the setting to a file that Paper only reads from 1.19, so the server never became ready. A server that failed this way starts normally with this release, and later upgrades to 1.19 keep its Paper settings.
+- Paper and Purpur 1.18 and 1.18.1 refuse `proxyProtocol: V2` with a clear message instead of never becoming ready. Paper added the protocol during 1.18.2. Behind QuMine Gateway these two versions also need an Operator release that knows this.
+- Velocity forwarding is now turned off before Minecraft 1.19 too, at every start. Turning it on in `paper.yml` had an effect there from the second start.
+
 ## 0.9.2 · 2026-12-29
 
 Security update for Java Edition servers using older logging libraries. Upgrade the QuMine Server image and restart existing servers. No world migration or game reinstall is required. Existing installation pins and checksums remain unchanged.

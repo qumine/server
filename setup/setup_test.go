@@ -293,14 +293,14 @@ func TestSetYAMLKeepsContent(t *testing.T) {
 
 func TestConfigurePaperFiles(t *testing.T) {
 	dir := t.TempDir()
-	if err := ConfigurePaper(openDir(t, dir), true); err != nil {
+	if err := ConfigurePaper(openDir(t, dir), "1.21.4", true); err != nil {
 		t.Fatal(err)
 	}
 	data, err := os.ReadFile(filepath.Join(dir, paperGlobalConfig))
 	if err != nil || !strings.Contains(string(data), "proxy-protocol: true") {
 		t.Fatalf("paper-global.yml: %q %v", data, err)
 	}
-	if err := ConfigurePaper(openDir(t, dir), false); err != nil {
+	if err := ConfigurePaper(openDir(t, dir), "1.21.4", false); err != nil {
 		t.Fatal(err)
 	}
 	data, _ = os.ReadFile(filepath.Join(dir, paperGlobalConfig))
@@ -311,7 +311,7 @@ func TestConfigurePaperFiles(t *testing.T) {
 	// Legacy paper.yml only: set it there so Paper's migration carries it.
 	legacy := t.TempDir()
 	write(t, filepath.Join(legacy, "paper.yml"), "config-version: 20\nsettings:\n  velocity-support:\n    enabled: false\n")
-	if err := ConfigurePaper(openDir(t, legacy), true); err != nil {
+	if err := ConfigurePaper(openDir(t, legacy), "1.21.4", true); err != nil {
 		t.Fatal(err)
 	}
 	data, _ = os.ReadFile(filepath.Join(legacy, "paper.yml"))
@@ -347,7 +347,7 @@ func TestConfigurePaperFiles(t *testing.T) {
 	if err := os.Symlink(outside, filepath.Join(linked, "config")); err != nil {
 		t.Fatal(err)
 	}
-	if err := ConfigurePaper(openDir(t, linked), true); err == nil {
+	if err := ConfigurePaper(openDir(t, linked), "1.21.4", true); err == nil {
 		t.Error("wrote through a link out of the data directory")
 	}
 	if entries, _ := os.ReadDir(outside); len(entries) != 0 {
@@ -355,11 +355,52 @@ func TestConfigurePaperFiles(t *testing.T) {
 	}
 }
 
+// Paper reads paper.yml before 1.19 and config/paper-global.yml since. A
+// first start has neither, and a volume that an earlier agent prepared for
+// 1.18 has both.
+func TestConfigurePaperVersions(t *testing.T) {
+	const forwards = "settings:\n  velocity-support:\n    enabled: true\n  keep: 1\n"
+	const global = "proxies:\n  velocity:\n    enabled: true\n"
+	for _, c := range []struct {
+		name, version  string
+		legacy, global string
+		proxy          bool
+		// The files afterwards, "" for none.
+		wantLegacy, wantGlobal string
+	}{
+		{"1.18.2 at first", "1.18.2", "", "", true, "settings:\n  proxy-protocol: true\n  velocity-support:\n    enabled: false\n", ""},
+		{"1.18.2 with both", "1.18.2", forwards, global, true, "settings:\n  velocity-support:\n    enabled: false\n  keep: 1\n  proxy-protocol: true\n", global},
+		{"1.17.1 at first", "1.17.1", "", "", false, "", ""},
+		{"1.17.1 forwarding", "1.17.1", forwards, global, false, "settings:\n  velocity-support:\n    enabled: false\n  keep: 1\n  proxy-protocol: false\n", global},
+		{"1.19 at first", "1.19", "", "", true, "", "proxies:\n  proxy-protocol: true\n  velocity:\n    enabled: false\n"},
+		{"1.19 after 1.18", "1.19.4", forwards, "", true, "settings:\n  velocity-support:\n    enabled: false\n  keep: 1\n  proxy-protocol: true\n", ""},
+		{"26.3 with both", "26.3", forwards, global, true, "settings:\n  velocity-support:\n    enabled: false\n  keep: 1\n  proxy-protocol: true\n",
+			"proxies:\n  velocity:\n    enabled: false\n  proxy-protocol: true\n"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			dir := t.TempDir()
+			for name, data := range map[string]string{legacyPaperConfig: c.legacy, paperGlobalConfig: c.global} {
+				if data != "" {
+					write(t, filepath.Join(dir, name), data)
+				}
+			}
+			if err := ConfigurePaper(openDir(t, dir), c.version, c.proxy); err != nil {
+				t.Fatal(err)
+			}
+			for name, want := range map[string]string{legacyPaperConfig: c.wantLegacy, paperGlobalConfig: c.wantGlobal} {
+				if data, _ := os.ReadFile(filepath.Join(dir, name)); string(data) != want {
+					t.Errorf("%s: got %q, want %q", name, data, want)
+				}
+			}
+		})
+	}
+}
+
 func TestConfigurePaperDisablesForwarding(t *testing.T) {
 	dir := t.TempDir()
 	write(t, filepath.Join(dir, paperGlobalConfig), "proxies:\n  velocity:\n    enabled: true\n    online-mode: true\n    secret: abc\n")
 	write(t, filepath.Join(dir, "spigot.yml"), "settings:\n  bungeecord: true\n  debug: false\n")
-	if err := ConfigurePaper(openDir(t, dir), false); err != nil {
+	if err := ConfigurePaper(openDir(t, dir), "1.21.4", false); err != nil {
 		t.Fatal(err)
 	}
 	data, _ := os.ReadFile(filepath.Join(dir, paperGlobalConfig))
@@ -372,7 +413,7 @@ func TestConfigurePaperDisablesForwarding(t *testing.T) {
 	}
 	// No spigot.yml yet: none is created (its default is already false).
 	dir2 := t.TempDir()
-	if err := ConfigurePaper(openDir(t, dir2), true); err != nil {
+	if err := ConfigurePaper(openDir(t, dir2), "1.21.4", true); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(dir2, "spigot.yml")); err == nil {

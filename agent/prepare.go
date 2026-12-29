@@ -205,7 +205,7 @@ func applyJava(ctx context.Context, opts Options, srv runtimev1.ServerConfig, ac
 		log.Warn("ignoring reserved server properties", "keys", res.Skipped)
 	}
 	if srv.Software.Type.PaperLike() {
-		if err := setup.ConfigurePaper(d, srv.ProxyProtocol == runtimev1.ProxyProtocolV2); err != nil {
+		if err := setup.ConfigurePaper(d, cmp.Or(srv.Software.Version, ri.Version), srv.ProxyProtocol == runtimev1.ProxyProtocolV2); err != nil {
 			return fail(agentv1.ReasonPrepareFailed, err)
 		}
 	}

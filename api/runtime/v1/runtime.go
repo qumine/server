@@ -187,9 +187,9 @@ type Software struct {
 	BuildSHA256 string `json:"buildSHA256,omitempty"`
 }
 
-// The pre-bundler Paper releases in the catalog cannot parse a PROXY
-// header. The agent and the route must agree on the very first byte.
-var legacyPaper = regexp.MustCompile(`^1\.([0-9]|1[0-7])(\.|$)`)
+// Paper parses a PROXY header since its builds for Minecraft 1.18.2. The agent
+// and the route must agree on the very first byte.
+var legacyPaper = regexp.MustCompile(`^1\.(([0-9]|1[0-7])(\.|$)|18(\.1)?$)`)
 
 // Pumpkin parses a PROXY header since its releases for Minecraft 26.4.
 var legacyPumpkin = regexp.MustCompile(`^(1|26\.[0-3])(\.|$)`)
