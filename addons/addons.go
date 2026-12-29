@@ -53,6 +53,20 @@ type state struct {
 	Installed []installed `json:"installed"`
 }
 
+// Installed returns the addons that the last sync installed, without their
+// addresses.
+func Installed(d *datadir.Dir) ([]runtimev1.Addon, error) {
+	var st state
+	if err := d.LoadState(stateFile, &st); err != nil {
+		return nil, err
+	}
+	var out []runtimev1.Addon
+	for _, in := range st.Installed {
+		out = append(out, runtimev1.Addon{Kind: in.Kind, Name: in.Name, Checksum: in.Checksum})
+	}
+	return out, nil
+}
+
 type Syncer struct {
 	Dir        *datadir.Dir
 	Downloader fetch.Downloader

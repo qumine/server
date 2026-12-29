@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -23,78 +24,101 @@ import (
 
 // Many packs mark a library as not for servers, as its page on Modrinth does,
 // though one of their server mods requires it: the loader then refuses to
-// start. The mods' own metadata tells. A mod is only ever added from the
+// start. The mods' own metadata tells. AddLibraries adds such a mod from the
 // pack's index, with its checksum there.
+//
+// It decides once for a selection of pack, loader, excludes and mod addons,
+// from the files that are there when all of these are. It is never why a
+// server doesn't start. What it couldn't finish, it tries again only until the
+// server was ready once: a server that runs is left alone.
 
-// requiredBudget bounds the search for required mods in all, downloads
-// included. Operator gives a start ten minutes by default.
-const requiredBudget = 2 * time.Minute
+const (
+	librariesFile = "libraries.json"
+	// librariesBudget bounds the search in all, downloads included. Operator
+	// gives a start ten minutes by default.
+	librariesBudget = 2 * time.Minute
+)
 
-// required is what state knows of the mods that the pack's own require.
-type required struct {
-	// Left are the mods that the index marks as not for servers, unless
-	// Unread: then an earlier agent installed the pack.
-	Left   []leftMod `json:"left,omitempty"`
-	Unread bool      `json:"unread,omitempty"`
-	// Mods stands for the content of the mods folder when the search ended, or
-	// the server had run with it. While it's empty, or the folder has changed,
-	// AddRequired looks again.
-	Mods string `json:"mods,omitempty"`
+// libraries is .qumine/libraries.json, apart from the pack's own record: the
+// pack is whole without them.
+type libraries struct {
+	// For is the selection that was decided, and Done whether for good.
+	For  string `json:"for,omitempty"`
+	Done bool   `json:"done,omitempty"`
+	// Added are the files that are ours. It's written before they are placed,
+	// and after they are removed.
+	Added []library `json:"added,omitempty"`
 }
 
-type leftMod struct {
-	Path   string   `json:"path"`
-	SHA512 string   `json:"sha512"`
-	Size   int64    `json:"size"`
-	URLs   []string `json:"urls"`
+type library struct {
+	Path   string `json:"path"`
+	SHA512 string `json:"sha512"`
 }
 
-// leftMods are the mods of the index that servers don't get, unless one of
-// theirs requires them.
-func leftMods(ix *mrpack.Index, exclude []string, owned func(string) bool) []leftMod {
-	var out []leftMod
-	for _, f := range ix.Files {
-		if f.Server == mrpack.EnvUnsupported && isMod(f.Path) && !mrpack.Excluded(f.Path, exclude) && (owned == nil || !owned(f.Path)) {
-			out = append(out, leftMod{Path: f.Path, SHA512: f.SHA512, Size: f.Size, URLs: f.Downloads})
+// loadLibraries reads the journal. One that can't be read has no libraries:
+// the files in it count as the owner's from then on.
+func (s *Syncer) loadLibraries() libraries {
+	var libs libraries
+	if err := s.Dir.LoadState(librariesFile, &libs); err != nil {
+		s.log().Warn("the record of added libraries can't be read", "err", err)
+		return libraries{}
+	}
+	return libs
+}
+
+// selection names what the choice of libraries depends on.
+func (st *state) selection(addons []runtimev1.Addon) string {
+	var mods []string
+	for _, a := range addons {
+		if a.Kind == runtimev1.AddonMod {
+			mods = append(mods, a.Name+" "+a.Checksum)
 		}
 	}
-	return out
+	slices.Sort(mods)
+	b, _ := json.Marshal([]any{st.Pack, st.Software, st.LoaderVersion, st.Exclude, mods})
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
 }
 
-func isMod(p string) bool {
-	return path.Dir(p) == "mods" && strings.EqualFold(path.Ext(p), ".jar")
+// AdoptLibraries takes over a pack that an agent up to v0.9.2 installed, with
+// the mod addons installed then. If the server has saved its world since, its
+// loader has taken these mods as they are.
+func (s *Syncer) AdoptLibraries(installed []runtimev1.Addon) {
+	var st state
+	if exists(s.Dir.Root(), datadir.StateDir+"/"+librariesFile) || s.Dir.LoadState(stateFile, &st) != nil || st.Pack == "" || strings.HasPrefix(st.Pack, "serverzip:") {
+		return
+	}
+	record, err := s.Dir.Root().Lstat(datadir.StateDir + "/" + stateFile)
+	level, levelErr := s.Dir.Root().Lstat("world/level.dat")
+	saved := err == nil && levelErr == nil && level.ModTime().After(record.ModTime())
+	if err := s.Dir.SaveState(librariesFile, libraries{For: st.selection(installed), Done: saved}); err != nil {
+		s.log().Warn("could not record the installed modpack's libraries", "err", err)
+	}
 }
 
-// AddRequired installs the mods that the pack p marks as not for servers but
-// the server's mods require, from the files that are there once the pack and
-// the addons are. It is never why a server doesn't start: what it can't do in
-// time, it leaves as it was and tries again at the next start.
-func (s *Syncer) AddRequired(ctx context.Context, p *Plan) error {
+// LibrariesWork records that the server was ready: from then on only another
+// selection changes its libraries. One that is gone wasn't needed.
+func LibrariesWork(d *datadir.Dir) error {
+	var libs libraries
+	if err := d.LoadState(librariesFile, &libs); err != nil || libs.For == "" {
+		return err
+	}
+	there := slices.DeleteFunc(slices.Clone(libs.Added), func(l library) bool { return !exists(d.Root(), l.Path) })
+	if libs.Done && len(there) == len(libs.Added) {
+		return nil
+	}
+	libs.Done, libs.Added = true, there
+	return d.SaveState(librariesFile, libs)
+}
+
+// AddLibraries installs the mods that the pack marks as not for servers but
+// the server's mods require. It comes after the pack and the addons. Its only
+// error is that of ctx.
+func (s *Syncer) AddLibraries(ctx context.Context, p *Plan, addons []runtimev1.Addon) error {
 	if p == nil || p.spec == nil {
 		return nil
 	}
-	st := new(state)
-	if err := s.Dir.LoadState(stateFile, st); err != nil {
-		return err
-	}
-	mods := s.modsDigest()
-	switch {
-	case st.Pack != p.identity || st.Required != nil && st.Required.Mods == mods:
-		return nil
-	case st.Required == nil:
-		st.Required = &required{Unread: true}
-		if p.ran {
-			// The loader took these mods as they are.
-			st.Required.Mods = mods
-			return s.Dir.SaveState(stateFile, st)
-		}
-	}
-	budget, cancel := context.WithTimeout(ctx, cmp.Or(s.RequiredBudget, requiredBudget))
-	defer cancel()
-	err := s.addRequired(budget, st, p)
-	if err == nil {
-		err = budget.Err()
-	}
+	err := s.addLibraries(ctx, p, addons)
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
@@ -104,69 +128,191 @@ func (s *Syncer) AddRequired(ctx context.Context, p *Plan) error {
 	return nil
 }
 
-func (s *Syncer) addRequired(ctx context.Context, st *state, p *Plan) error {
-	if st.Required.Unread {
-		ix, err := s.readIndex(ctx, p)
-		if err != nil {
-			return err
-		}
-		st.Required = &required{Left: leftMods(ix, p.exclude, p.owned)}
-		if err := s.checkpoint(st); err != nil {
-			return err
+func (s *Syncer) addLibraries(ctx context.Context, p *Plan, addons []runtimev1.Addon) error {
+	var st state
+	if err := s.Dir.LoadState(stateFile, &st); err != nil {
+		return err
+	}
+	libs := s.loadLibraries()
+	selection := st.selection(addons)
+	gone := slices.ContainsFunc(libs.Added, func(l library) bool { return !exists(s.Dir.Root(), l.Path) })
+	if libs.For == selection && libs.Done && !gone {
+		return nil
+	}
+	// Until this is decided, the next start decides.
+	libs.For, libs.Done = selection, false
+	if err := s.Dir.SaveState(librariesFile, libs); err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, cmp.Or(s.LibrariesBudget, librariesBudget))
+	defer cancel()
+	needed, unavailable, err := s.findLibraries(ctx, &st, p, &libs)
+	if err != nil {
+		return err
+	}
+	// Everything is downloaded and checked. What follows takes moments, and
+	// no deadline cuts it short.
+	if err := s.commitLibraries(&libs, needed, unavailable == nil); err != nil {
+		return err
+	}
+	if unavailable == nil {
+		s.pruneCache(cacheNames(&st))
+	}
+	return unavailable
+}
+
+// findLibraries returns what the server's mods require of those that the pack
+// marks as not for servers: installed already, or in the cache. unavailable is
+// why something may be missing among them. It changes no installed file.
+func (s *Syncer) findLibraries(ctx context.Context, st *state, p *Plan, libs *libraries) (needed []candidate, unavailable, err error) {
+	left := p.left
+	if !p.indexed {
+		if left, err = s.readLeft(ctx, p); err != nil {
+			return nil, nil, err
 		}
 	}
-	scan := newModScan(p.sw, s.dependencyOverrides(p.sw.Type))
+	// A file that someone changed is theirs. One that an older agent has made
+	// part of the pack meanwhile is the pack's.
+	own := map[string]bool{}
+	for _, f := range st.Files {
+		own[f.Path] = true
+	}
+	for _, o := range st.Overrides {
+		own[o.Path] = true
+	}
+	libs.Added = slices.DeleteFunc(libs.Added, func(l library) bool {
+		return own[l.Path] || exists(s.Dir.Root(), l.Path) && !s.isLibrary(l)
+	})
+	scan := newModScan(ctx, p.sw, s.dependencyOverrides(p.sw.Type))
 	for _, name := range s.installedMods() {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		if !slices.ContainsFunc(st.Files, func(r fileRec) bool { return r.Added && r.Path == name }) {
+		if !slices.ContainsFunc(libs.Added, func(l library) bool { return l.Path == name }) {
 			scan.use(s.modAt(name, scan))
 		}
 	}
-	var added []pending
-	var unavailable error
-	if len(scan.missing()) > 0 && len(st.Required.Left) > 0 {
-		var candidates []candidate
-		candidates, unavailable = s.stageCandidates(ctx, st, p)
+	var candidates []candidate
+	if len(scan.missing()) > 0 && len(left) > 0 {
+		candidates, unavailable = s.stageCandidates(ctx, st, p, left, libs)
 		for i := range candidates {
-			if err := ctx.Err(); err != nil {
-				return err
-			}
 			candidates[i].meta = s.modAt(candidates[i].name, scan)
 		}
-		added = scan.choose(candidates, func(c candidate, id string) {
+		needed = scan.choose(candidates, func(c candidate, id string) {
 			s.log().Info("a server mod requires a mod that the modpack marks as not for servers", "path", c.f.Path, "mod", id)
 		})
 	}
 	if err := ctx.Err(); err != nil {
-		return err
+		return nil, nil, err
 	}
 	if scan.limit.reached {
 		// Guessing would be worse than what the loader says.
-		s.log().Warn("the mods nest too many others to tell what they require")
-		added, unavailable = nil, nil
+		return nil, nil, errors.New("the mods nest too many others")
 	}
-	pending := unavailable != nil && len(scan.missing()) > 0
-	if err := s.setAdded(ctx, st, added, pending || scan.limit.reached); err != nil {
-		return err
+	if missing := scan.missing(); len(missing) == 0 {
+		unavailable = nil
+	} else if unavailable != nil {
+		unavailable = fmt.Errorf("%s: %w", strings.Join(missing, ", "), unavailable)
 	}
-	if pending {
-		if err := s.checkpoint(st); err != nil {
-			return err
-		}
-		return fmt.Errorf("%s: %w", strings.Join(scan.missing(), ", "), unavailable)
-	}
-	st.Required.Mods = s.modsDigest()
-	if err := s.Dir.SaveState(stateFile, st); err != nil {
-		return err
-	}
-	s.pruneCache(cacheNames(st))
-	return nil
+	return needed, unavailable, nil
 }
 
-// readIndex downloads the pack again, which an earlier agent installed.
-func (s *Syncer) readIndex(ctx context.Context, p *Plan) (*mrpack.Index, error) {
+// commitLibraries places the needed libraries and, if they are all, removes
+// the others. The journal names every file of ours at every moment, so that an
+// interrupted commit is finished by the next start.
+func (s *Syncer) commitLibraries(libs *libraries, needed []candidate, all bool) error {
+	want := make([]library, len(needed))
+	for i, c := range needed {
+		want[i] = library{Path: c.f.Path, SHA512: c.f.SHA512}
+	}
+	var others []library
+	for _, l := range libs.Added {
+		if !slices.Contains(want, l) {
+			others = append(others, l)
+		}
+	}
+	libs.Added = slices.Concat(want, others)
+	if err := s.Dir.SaveState(librariesFile, libs); err != nil {
+		return err
+	}
+	for _, l := range want {
+		if exists(s.Dir.Root(), l.Path) {
+			continue
+		}
+		if _, err := s.install(l.Path, sha512Sum(l.SHA512), nil); err != nil {
+			return err
+		}
+	}
+	if !all {
+		return nil
+	}
+	libs.Done = true
+	return s.dropLibraries(libs, others)
+}
+
+// dropLibraries removes the files of libs in drop, if nobody changed them.
+func (s *Syncer) dropLibraries(libs *libraries, drop []library) error {
+	for _, l := range drop {
+		if err := s.removeIfUnchanged(l.Path, func() bool { return s.isLibrary(l) }); err != nil {
+			return err
+		}
+	}
+	libs.Added = slices.DeleteFunc(libs.Added, func(l library) bool { return slices.Contains(drop, l) })
+	return s.Dir.SaveState(librariesFile, libs)
+}
+
+// settleLibraries makes way for the pack's own files and the addons, before
+// these are installed. Those that the pack still lists stay, until
+// AddLibraries has decided. No pack, or a server ZIP, has none.
+func (s *Syncer) settleLibraries(p *Plan) {
+	libs := s.loadLibraries()
+	var packs, drop []library
+	for _, l := range libs.Added {
+		at := func(f mrpack.File) bool { return f.Path == l.Path }
+		switch {
+		case p == nil || p.spec == nil, p.owned != nil && p.owned(l.Path):
+			drop = append(drop, l)
+		case !p.indexed:
+		case slices.ContainsFunc(p.files, at), slices.ContainsFunc(p.overrides, func(o override) bool { return o.rel == l.Path }):
+			packs = append(packs, l) // it installs that itself now
+		case !slices.ContainsFunc(p.left, func(f mrpack.File) bool { return at(f) && f.SHA512 == l.SHA512 }):
+			drop = append(drop, l)
+		}
+	}
+	if len(packs)+len(drop) == 0 {
+		return
+	}
+	libs.Added = slices.DeleteFunc(libs.Added, func(l library) bool { return slices.Contains(packs, l) })
+	if err := s.dropLibraries(&libs, drop); err != nil {
+		s.log().Warn("could not remove a library that the server no longer needs", "err", err)
+	}
+}
+
+func (s *Syncer) libraryAt(name string) (library, bool) {
+	added := s.loadLibraries().Added
+	i := slices.IndexFunc(added, func(l library) bool { return l.Path == name })
+	if i < 0 {
+		return library{}, false
+	}
+	return added[i], true
+}
+
+// isLibrary reports whether the file is there as we installed it.
+func (s *Syncer) isLibrary(l library) bool {
+	same, err := verify(s.Dir.Root(), l.Path, sha512Sum(l.SHA512))
+	return same && err == nil
+}
+
+// leftMods are the mods of the index that servers don't get.
+func leftMods(ix *mrpack.Index, exclude []string) []mrpack.File {
+	var out []mrpack.File
+	for _, f := range ix.Files {
+		if f.Server == mrpack.EnvUnsupported && isMod(f.Path) && !mrpack.Excluded(f.Path, exclude) {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// readLeft downloads the installed pack again to read its index.
+func (s *Syncer) readLeft(ctx context.Context, p *Plan) ([]mrpack.File, error) {
 	name, _, err := s.Downloader.FetchFile(ctx, p.spec.URL, os.TempDir(), p.sum, maxPackBytes)
 	if err != nil {
 		return nil, err
@@ -185,7 +331,11 @@ func (s *Syncer) readIndex(ctx context.Context, p *Plan) (*mrpack.Index, error) 
 	if err != nil {
 		return nil, err
 	}
-	return pack.Index(), nil
+	return leftMods(pack.Index(), p.exclude), nil
+}
+
+func isMod(p string) bool {
+	return path.Dir(p) == "mods" && strings.EqualFold(path.Ext(p), ".jar")
 }
 
 // A candidate is a mod of the pack's that servers don't get, with its content
@@ -196,99 +346,55 @@ type candidate struct {
 	meta modMeta
 }
 
-// stageCandidates gets what of the pack's other mods can be installed, and why
-// some couldn't be had.
-func (s *Syncer) stageCandidates(ctx context.Context, st *state, p *Plan) ([]candidate, error) {
+// stageCandidates gets what of left can be installed, and why some couldn't be
+// had. A mod may only come from hosts that serve this pack's server files, or
+// that packs on Modrinth may use: a platform that checks the server files of a
+// pack has then checked every host it is downloaded from.
+func (s *Syncer) stageCandidates(ctx context.Context, st *state, p *Plan, left []mrpack.File, libs *libraries) ([]candidate, error) {
+	hosts := map[string]bool{}
+	for _, h := range mrpack.Hosts {
+		hosts[h] = true
+	}
+	host := func(u string) string {
+		parsed, err := url.Parse(u)
+		if err != nil {
+			return ""
+		}
+		return strings.ToLower(parsed.Host)
+	}
+	hosts[host(p.spec.URL)] = true
+	for _, f := range st.Files {
+		for _, u := range f.URLs {
+			hosts[host(u)] = true
+		}
+	}
 	var out []candidate
 	var need []pending
-	var why error
 	var size int64
-	hosts := s.packHosts(st, p)
-	for _, l := range st.Required.Left {
-		c := candidate{f: mrpack.File{Path: l.Path, SHA512: l.SHA512, Size: l.Size}, name: l.Path}
-		i := slices.IndexFunc(st.Files, func(r fileRec) bool { return r.Path == l.Path && r.Added && r.SHA512 == l.SHA512 })
-		if exists(s.Dir.Root(), l.Path) {
+	for _, f := range left {
+		if exists(s.Dir.Root(), f.Path) {
 			// Another file there counts as the server's own.
-			if i >= 0 && s.fileUnchanged(st.Files[i]) {
-				c.f.Downloads = l.URLs
-				out = append(out, c)
+			if slices.Contains(libs.Added, library{Path: f.Path, SHA512: f.SHA512}) {
+				out = append(out, candidate{f: f, name: f.Path})
 			}
 			continue
 		}
-		for _, u := range l.URLs {
-			if parsed, err := url.Parse(u); err == nil && hosts[strings.ToLower(parsed.Host)] {
-				c.f.Downloads = append(c.f.Downloads, u)
-			}
-		}
-		in := pending{f: c.f, sum: sha512Sum(l.SHA512)}
-		c.name = s.cachePath(in.sum)
-		out, need = append(out, c), append(need, in)
-		if len(c.f.Downloads) == 0 {
-			s.log().Warn("not downloading a mod from a host that the pack's server files don't use", "path", l.Path)
-		}
-		if !exists(s.Dir.Root(), c.name) {
-			size += l.Size
+		f.Downloads = slices.DeleteFunc(slices.Clone(f.Downloads), func(u string) bool { return !hosts[host(u)] })
+		in := pending{f: f, sum: sha512Sum(f.SHA512)}
+		out, need = append(out, candidate{f: f, name: s.cachePath(in.sum)}), append(need, in)
+		if !exists(s.Dir.Root(), s.cachePath(in.sum)) {
+			size += f.Size
 		}
 	}
 	free := s.freeBytes()
 	if p.spare = free - free/20 - size; p.spare < 0 {
 		return nil, fmt.Errorf("the mods to look through need %d bytes, the volume has %d free (less 5%%)", size, free)
 	}
+	var why error
 	for _, err := range s.stage(ctx, p, need) {
 		why = errors.Join(why, err)
 	}
 	return slices.DeleteFunc(out, func(c candidate) bool { return !exists(s.Dir.Root(), c.name) }), why
-}
-
-// packHosts are the hosts a mod may come from that servers aren't meant to
-// get: Modrinth's for any pack, and those that serve this pack and its server
-// files. A platform that checks these before it installs a pack has then
-// checked every host the pack is downloaded from.
-func (s *Syncer) packHosts(st *state, p *Plan) map[string]bool {
-	hosts := map[string]bool{}
-	for _, h := range mrpack.Hosts {
-		hosts[h] = true
-	}
-	urls := []string{p.spec.URL}
-	for _, f := range st.Files {
-		if !f.Added {
-			urls = append(urls, f.URLs...)
-		}
-	}
-	for _, u := range urls {
-		if parsed, err := url.Parse(u); err == nil {
-			hosts[strings.ToLower(parsed.Host)] = true
-		}
-	}
-	return hosts
-}
-
-// setAdded installs the mods added, and removes those added before that
-// nothing requires any more, unless keep.
-func (s *Syncer) setAdded(ctx context.Context, st *state, added []pending, keep bool) error {
-	files := make([]mrpack.File, len(added))
-	paths := map[string]bool{}
-	for i, in := range added {
-		files[i], paths[in.f.Path] = in.f, true
-	}
-	need, err := s.requiredFiles(st, files)
-	if err != nil {
-		return err
-	}
-	if err := s.installStaged(ctx, st, need); err != nil {
-		return err
-	}
-	stays := map[string]bool{}
-	for i, r := range st.Files {
-		st.Files[i].Added = r.Added || paths[r.Path]
-		if !st.Files[i].Added || paths[r.Path] || keep {
-			stays[r.Path] = true
-		}
-	}
-	for _, o := range st.Overrides {
-		stays[o.Path] = true
-	}
-	return s.remove(ctx, st, stays)
 }
 
 func (s *Syncer) installedMods() []string {
@@ -302,30 +408,10 @@ func (s *Syncer) installedMods() []string {
 	return out
 }
 
-// modsDigest stands for the mods folder's names and sizes. A restored backup
-// has the same.
-func (s *Syncer) modsDigest() string {
-	h := sha256.New()
-	for _, name := range s.installedMods() {
-		if fi, err := s.Dir.Root().Lstat(name); err == nil {
-			fmt.Fprintf(h, "%s\x00%d\n", name, fi.Size())
-		}
-	}
-	return hex.EncodeToString(h.Sum(nil))
-}
-
-// worldSavedSinceInstall reports whether a server has saved the world since
-// the pack was recorded. Loaders check what mods require before that.
-func (s *Syncer) worldSavedSinceInstall() bool {
-	pack, err := s.Dir.Root().Lstat(datadir.StateDir + "/" + stateFile)
-	if err != nil {
-		return false
-	}
-	level, err := s.Dir.Root().Lstat("world/level.dat")
-	return err == nil && level.ModTime().After(pack.ModTime())
-}
-
 func (s *Syncer) modAt(name string, scan *modScan) modMeta {
+	if scan.limit.over() {
+		return modMeta{}
+	}
 	f, size, err := datadir.OpenRegular(s.Dir.Root(), name)
 	if err != nil {
 		return modMeta{}
@@ -350,4 +436,13 @@ func (s *Syncer) dependencyOverrides(sw runtimev1.SoftwareType) dependencyOverri
 		return nil
 	}
 	return readOverrides(b, sw)
+}
+
+// cacheNames are the cached files that st's need.
+func cacheNames(st *state) map[string]bool {
+	keep := map[string]bool{}
+	for _, f := range st.Files {
+		keep[sha512Sum(f.SHA512).FileName()] = true
+	}
+	return keep
 }

@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	agentv1 "github.com/qumine/server/api/agent/v1"
 	runtimev1 "github.com/qumine/server/api/runtime/v1"
@@ -398,25 +399,45 @@ func TestCheckModpackUpgrade(t *testing.T) {
 	}
 }
 
-// A mod that the pack marks as not for servers comes once the addons are in
-// place, as they may bring it, require it or go.
-func TestRequiredModsAfterAddons(t *testing.T) {
-	m := newModdedServer(t)
-	m.host.clientOnly = map[string]bool{"mods/athena.jar": true}
+// A library that the pack marks as not for servers comes once the addons are
+// in place, as they may bring it, require it or go.
+func TestLibrariesAfterAddons(t *testing.T) {
 	needs := fabricMetadata(t, `{"id":"chipped","depends":{"athena":"*"}}`)
-	athena := fabricJar(t, "athena")
-	pack := m.host.pack(t, map[string][]byte{"mods/chipped.jar": needs, "mods/athena.jar": athena}, nil)
-	step := func(want bool, list ...runtimev1.Addon) {
+	athena, provider := fabricJar(t, "athena"), fabricMetadata(t, `{"id":"athena","version":"9"}`)
+	pack := func(m *moddedServer, mod []byte) *runtimev1.Modpack {
+		m.host.clientOnly = map[string]bool{"mods/athena.jar": true}
+		return m.host.pack(t, map[string][]byte{"mods/pack.jar": mod, "mods/athena.jar": athena}, nil)
+	}
+	step := func(m *moddedServer, pack *runtimev1.Modpack, want []byte, list ...runtimev1.Addon) {
 		t.Helper()
 		if reason, err := m.prepare(pack, list...); reason != "" || err != nil {
 			t.Fatal(reason, err)
 		}
-		if got := m.read("mods/athena.jar") == string(athena); got != want {
-			t.Errorf("with %d addons, athena installed: %v", len(list), got)
+		if got := m.read("mods/athena.jar"); want == nil && got != "<missing>" || want != nil && got != string(want) {
+			t.Errorf("with %d addons, mods/athena.jar has %d bytes, want %d", len(list), len(got), len(want))
 		}
 	}
-	own := m.host.addon("my-athena", fabricMetadata(t, `{"id":"athena","version":"9"}`))
-	step(false, own)
-	step(true)
-	step(false, own)
+	m := newModdedServer(t)
+	p := pack(m, needs)
+	step(m, p, nil, m.host.addon("other-name", provider))
+	step(m, p, athena)
+	// An addon at its very path, which goes again.
+	step(m, p, provider, m.host.addon("athena", provider))
+	step(m, p, athena)
+
+	// The first start after v0.9.2, of a server that ran, brings an addon.
+	m = newModdedServer(t)
+	p = pack(m, fabricJar(t, "plain"))
+	step(m, p, nil)
+	if err := os.Remove(filepath.Join(m.dir, ".qumine/libraries.json")); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.d.WriteFile("world/level.dat", levelDat(t), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	at := time.Now().Add(time.Hour)
+	if err := os.Chtimes(filepath.Join(m.dir, "world/level.dat"), at, at); err != nil {
+		t.Fatal(err)
+	}
+	step(m, p, athena, m.host.addon("needs-it", needs))
 }

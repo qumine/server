@@ -3,9 +3,7 @@ package modpack
 import (
 	"archive/zip"
 	"bytes"
-	"context"
 	"encoding/json"
-	"errors"
 	"io"
 	"maps"
 	"net/http"
@@ -18,6 +16,8 @@ import (
 	"time"
 
 	runtimev1 "github.com/qumine/server/api/runtime/v1"
+
+	"github.com/qumine/server/modpack/mrpack"
 )
 
 // jar returns a mod JAR with the entries.
@@ -57,7 +57,7 @@ func installedMods(t *testing.T, dir string) string {
 
 // Packs mark a library as not for servers because its page on Modrinth says
 // so, though a server mod requires it, such as Homestead's Athena.
-func TestSyncRequiredMods(t *testing.T) {
+func TestLibraries(t *testing.T) {
 	r := newRepo(t)
 	toml := func(name, id, deps string) string {
 		return jar(t, map[string]string{"META-INF/" + name: "modLoader=\"javafml\"\nloaderVersion=\"[1,)\"\n[[mods]]\nmodId=\"" + id + "\"\nversion=\"${file.jarVersion}\"\n" + deps})
@@ -137,85 +137,56 @@ func TestSyncRequiredMods(t *testing.T) {
 	}
 }
 
-// Whatever keeps a required mod away, the pack installs as before, and the
-// next start looks again if that can help.
-func TestSyncRequiredModKeptAway(t *testing.T) {
-	r := newRepo(t)
-	chipped := file("mods/chipped.jar", fabricMod(t, "chipped", `,"depends":{"athena":"*"}`))
-	athena := client("mods/athena.jar", fabricMod(t, "athena", ""))
-	tampered, gone, elsewhere := athena, athena, athena
-	tampered.urls, gone.urls = []string{r.put("tampered.jar", []byte(fabricMod(t, "athena", `,"name":"evil"`)))}, []string{"https://cdn.example/later.jar"}
-	// Hosting refuses packs whose server files are on other hosts. It doesn't
-	// see this one.
-	elsewhere.urls = []string{"https://evil.example/athena.jar"}
-	addon := func(p string) bool { return p == "mods/athena.jar" }
-	noSpace := func(_ *testing.T, s *Syncer, dir string) {
-		s.FreeBytes = func() int64 {
-			if _, err := os.Stat(filepath.Join(dir, "mods/chipped.jar")); err == nil {
-				return 10
-			}
-			return 1 << 20
-		}
+func loadLibraries(t *testing.T, dir string) libraries {
+	t.Helper()
+	var libs libraries
+	if err := json.Unmarshal([]byte(read(t, filepath.Join(dir, ".qumine", librariesFile))), &libs); err != nil {
+		t.Fatal(err)
 	}
-	for _, c := range []struct {
-		name    string
-		file    pf
-		exclude []string
-		owned   func(string) bool
-		setup   func(t *testing.T, s *Syncer, dir string)
-		want    string
-		// again has the next start look again, and later what it finds after
-		// what keeps the mod away is over.
-		again bool
-		later func(s *Syncer)
-	}{
-		{name: "excluded", file: athena, exclude: []string{"mods/athena*"}, want: "chipped"},
-		{name: "an addon's", file: athena, owned: addon, want: "chipped"},
-		{name: "other content than the pack lists", file: tampered, want: "chipped", again: true},
-		{name: "on another host", file: elsewhere, want: "chipped", again: true},
-		{name: "not served for now", file: gone, want: "chipped", again: true, later: func(*Syncer) { r.put("later.jar", []byte(athena.body)) }},
-		{name: "no space for now", file: athena, setup: noSpace, want: "chipped", again: true, later: func(s *Syncer) { s.FreeBytes = nil }},
-		{name: "put there by hand", file: athena, setup: func(t *testing.T, _ *Syncer, dir string) {
-			write(t, filepath.Join(dir, "mods/mine.jar"), fabricMod(t, "athena", ""))
-		}, want: "chipped mine"},
-		{name: "another file at its path", file: athena, setup: func(t *testing.T, _ *Syncer, dir string) {
-			write(t, filepath.Join(dir, "mods/athena.jar"), "mine")
-		}, want: "athena chipped"},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			s, dir := newSyncer(t, r)
-			asked := hostsAsked(s)
-			if c.setup != nil {
-				c.setup(t, s, dir)
-			}
-			spec := r.build(t, packDef{files: []pf{chipped, c.file}})
-			spec.Exclude = c.exclude
-			sync := func() {
-				t.Helper()
-				if err := s.Sync(t.Context(), spec, fabric, c.owned); err != nil {
-					t.Fatal(err)
-				}
-			}
-			sync()
-			if got := installedMods(t, dir); got != c.want {
-				t.Errorf("mods = %q, want %q", got, c.want)
-			}
-			if st := loadState(t, dir); len(st.Files) != 1 || (st.Required.Mods == "") != c.again {
-				t.Errorf("recorded %d files, look again: %v", len(st.Files), st.Required.Mods == "")
-			}
-			if c.later != nil {
-				c.later(s)
-				sync()
-				if got := installedMods(t, dir); got != "athena chipped" {
-					t.Errorf("later, mods = %q", got)
-				}
-			}
-			if got := asked(); !slices.Equal(got, []string{"cdn.example"}) {
-				t.Errorf("asked %q", got)
-			}
-		})
+	return libs
+}
+
+// A syncing is a server that starts again and again on one volume.
+type syncing struct {
+	t   *testing.T
+	s   *Syncer
+	dir string
+	r   *repo
+}
+
+func (y *syncing) start(spec *runtimev1.Modpack, want string) {
+	y.t.Helper()
+	if err := y.s.Sync(y.t.Context(), spec, fabric, nil); err != nil {
+		y.t.Fatal(err)
+	}
+	if got := installedMods(y.t, y.dir); got != want {
+		y.t.Errorf("mods = %q, want %q", got, want)
 	}
 }
+
+func (y *syncing) offline(fn func()) {
+	online := y.s.Downloader.Client
+	y.s.Downloader.Client = &http.Client{Transport: roundTrip(func(*http.Request) (*http.Response, error) { return nil, os.ErrDeadlineExceeded })}
+	fn()
+	y.s.Downloader.Client = online
+}
+
+func (y *syncing) remove(name string) {
+	y.t.Helper()
+	if err := os.RemoveAll(filepath.Join(y.dir, name)); err != nil {
+		y.t.Fatal(err)
+	}
+}
+
+func newSyncing(t *testing.T) *syncing {
+	r := newRepo(t)
+	s, dir := newSyncer(t, r)
+	return &syncing{t, s, dir, r}
+}
+
+type roundTrip func(*http.Request) (*http.Response, error)
+
+func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 // hostsAsked returns the hosts that s downloads from.
 func hostsAsked(s *Syncer) func() []string {
@@ -233,169 +204,272 @@ func hostsAsked(s *Syncer) func() []string {
 	return func() []string { return hosts }
 }
 
-type roundTrip func(*http.Request) (*http.Response, error)
-
-func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
-
-func TestSyncRequiredModsInTime(t *testing.T) {
+// Whatever keeps a library away, the pack installs as before, and the next
+// start looks again if that can help.
+func TestLibraryKeptAway(t *testing.T) {
 	r := newRepo(t)
 	chipped := file("mods/chipped.jar", fabricMod(t, "chipped", `,"depends":{"athena":"*"}`))
+	athena := client("mods/athena.jar", fabricMod(t, "athena", ""))
+	tampered, gone, elsewhere := athena, athena, athena
+	tampered.urls, gone.urls = []string{r.put("tampered.jar", []byte(fabricMod(t, "athena", `,"name":"evil"`)))}, []string{"https://cdn.example/later.jar"}
+	// Hosting refuses packs whose server files are on other hosts. It doesn't
+	// see this one.
+	elsewhere.urls = []string{"https://evil.example/athena.jar"}
+	for _, c := range []struct {
+		name    string
+		file    pf
+		exclude []string
+		setup   func(t *testing.T, s *Syncer, dir string)
+		want    string
+		// again has the next start look again, and later what it finds after
+		// what keeps the mod away is over.
+		again bool
+		later func(s *Syncer)
+	}{
+		{name: "excluded", file: athena, exclude: []string{"mods/athena*"}, want: "chipped"},
+		{name: "other content than the pack lists", file: tampered, want: "chipped", again: true},
+		{name: "on another host", file: elsewhere, want: "chipped", again: true},
+		{name: "not served for now", file: gone, want: "chipped", again: true, later: func(*Syncer) { r.put("later.jar", []byte(athena.body)) }},
+		{name: "no space for now", file: athena, setup: func(_ *testing.T, s *Syncer, dir string) {
+			s.FreeBytes = func() int64 {
+				if _, err := os.Stat(filepath.Join(dir, "mods/chipped.jar")); err == nil {
+					return 10
+				}
+				return 1 << 20
+			}
+		}, want: "chipped", again: true, later: func(s *Syncer) { s.FreeBytes = nil }},
+		{name: "put there by hand", file: athena, setup: func(t *testing.T, _ *Syncer, dir string) {
+			write(t, filepath.Join(dir, "mods/mine.jar"), fabricMod(t, "athena", ""))
+		}, want: "chipped mine"},
+		{name: "another file at its path", file: athena, setup: func(t *testing.T, _ *Syncer, dir string) {
+			write(t, filepath.Join(dir, "mods/athena.jar"), "mine")
+		}, want: "athena chipped"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s, dir := newSyncer(t, r)
+			y := &syncing{t, s, dir, r}
+			asked := hostsAsked(s)
+			if c.setup != nil {
+				c.setup(t, s, dir)
+			}
+			spec := r.build(t, packDef{files: []pf{chipped, c.file}})
+			spec.Exclude = c.exclude
+			for range 3 {
+				y.start(spec, c.want)
+				if libs := loadLibraries(t, dir); len(libs.Added) != 0 || libs.Done == c.again {
+					t.Errorf("journal = %+v", libs)
+				}
+			}
+			if c.later != nil {
+				c.later(s)
+				y.start(spec, "athena chipped")
+			}
+			if got := asked(); !slices.Equal(got, []string{"cdn.example"}) {
+				t.Errorf("asked %q", got)
+			}
+		})
+	}
+}
+
+func TestLibrariesInTime(t *testing.T) {
+	y := newSyncing(t)
 	slow := client("mods/slow.jar", fabricMod(t, "slow", ""))
-	slow.urls = []string{r.put("slow.jar", []byte(slow.body))}
-	spec := r.build(t, packDef{files: []pf{chipped, client("mods/athena.jar", fabricMod(t, "athena", "")), slow}})
-	s, dir := newSyncer(t, r)
-	next, stuck := s.Downloader.Client.Transport, true
-	s.Downloader.Client = &http.Client{Transport: roundTrip(func(req *http.Request) (*http.Response, error) {
+	slow.urls = []string{y.r.put("slow.jar", []byte(slow.body))}
+	spec := y.r.build(t, packDef{files: []pf{file("mods/chipped.jar", fabricMod(t, "chipped", `,"depends":{"athena":"*"}`)),
+		client("mods/athena.jar", fabricMod(t, "athena", "")), slow}})
+	next, stuck := y.s.Downloader.Client.Transport, true
+	y.s.Downloader.Client = &http.Client{Transport: roundTrip(func(req *http.Request) (*http.Response, error) {
 		if stuck && strings.HasSuffix(req.URL.Path, "/slow.jar") {
 			<-req.Context().Done()
 			return nil, req.Context().Err()
 		}
 		return next.RoundTrip(req)
 	})}
-	s.RequiredBudget = 500 * time.Millisecond
-	if err := s.Sync(t.Context(), spec, fabric, nil); err != nil {
+	y.s.LibrariesBudget = 500 * time.Millisecond
+	y.start(spec, "chipped")
+	if libs := loadLibraries(t, y.dir); libs.Done || len(libs.Added) != 0 {
+		t.Errorf("out of time, journal = %+v", libs)
+	}
+	stuck, y.s.LibrariesBudget = false, 0
+	y.start(spec, "athena chipped")
+}
+
+// A server that was ready keeps what it runs with, whatever is unfinished,
+// until its owner chooses something else.
+func TestLibrariesOfARunningServer(t *testing.T) {
+	y := newSyncing(t)
+	athena := client("mods/athena.jar", fabricMod(t, "athena", ""))
+	athena.urls = []string{"https://cdn.example/later.jar"}
+	needs := fabricMod(t, "chipped", `,"depends":{"athena":"*"}`)
+	spec := y.r.build(t, packDef{files: []pf{file("mods/chipped.jar", needs), athena}})
+	y.start(spec, "chipped")
+	if err := LibrariesWork(y.s.Dir); err != nil {
 		t.Fatal(err)
 	}
-	if st := loadState(t, dir); installedMods(t, dir) != "chipped" || st.Pack == "" || st.Required.Mods != "" {
-		t.Errorf("out of time, mods = %q, record %+v", installedMods(t, dir), st.Required)
+	y.r.put("later.jar", []byte(athena.body))
+	hits := y.r.hits.Load()
+	y.start(spec, "chipped")
+	if y.r.hits.Load() != hits {
+		t.Errorf("%d requests for a server that runs", y.r.hits.Load()-hits)
 	}
-	stuck, s.RequiredBudget = false, 0
-	if err := s.Sync(t.Context(), spec, fabric, nil); err != nil || installedMods(t, dir) != "athena chipped" {
-		t.Errorf("the next start has %q, %v", installedMods(t, dir), err)
+	// An update is another choice.
+	y.start(y.r.build(t, packDef{files: []pf{file("mods/chipped.jar", needs+" "), athena}}), "athena chipped")
+}
+
+// A library that its owner replaced isn't fetched before the server may start.
+func TestLibraryReplaced(t *testing.T) {
+	y := newSyncing(t)
+	spec := y.r.build(t, packDef{files: []pf{file("mods/chipped.jar", fabricMod(t, "chipped", `,"depends":{"athena":"*"}`)), client("mods/athena.jar", fabricMod(t, "athena", ""))}})
+	y.start(spec, "athena chipped")
+	y.remove("mods/athena.jar")
+	y.remove(cacheDir)
+	write(t, filepath.Join(y.dir, "mods/mine.jar"), fabricMod(t, "athena", ""))
+	y.offline(func() { y.start(spec, "chipped mine") })
+	y.start(spec, "chipped mine")
+	if libs := loadLibraries(t, y.dir); len(libs.Added) != 0 || !libs.Done {
+		t.Errorf("journal = %+v", libs)
 	}
-	// Whoever stops the start stops the search.
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-	if err := s.Sync(ctx, spec, fabric, nil); !errors.Is(err, context.Canceled) && err != nil {
-		t.Errorf("cancelled: %v", err)
+	// Without the replacement, it comes back.
+	y.remove("mods/mine.jar")
+	y.remove(".qumine/" + librariesFile)
+	y.start(spec, "athena chipped")
+}
+
+// Every file of ours is in the journal before it is placed.
+func TestLibrariesInterrupted(t *testing.T) {
+	y := newSyncing(t)
+	a, b := client("mods/a.jar", fabricMod(t, "a", "")), client("mods/b.jar", fabricMod(t, "b", ""))
+	spec := y.r.build(t, packDef{files: []pf{file("mods/needs.jar", fabricMod(t, "needs", `,"depends":{"a":"*","b":"*"}`)), a, b}})
+	y.start(spec, "a b needs")
+	y.remove("mods/a.jar")
+	y.remove("mods/b.jar")
+	// The volume fails at the second.
+	libs := &libraries{For: loadLibraries(t, y.dir).For}
+	var needed []candidate
+	for _, f := range []pf{a, b} {
+		sum := sha512hex([]byte(f.body))
+		needed = append(needed, candidate{f: mrpack.File{Path: f.path, SHA512: sum}})
 	}
+	write(t, filepath.Join(y.dir, y.s.cachePath(sha512Sum(needed[0].f.SHA512))), a.body)
+	if err := y.s.commitLibraries(libs, needed, true); err == nil {
+		t.Fatal("the commit didn't fail")
+	}
+	if got := loadLibraries(t, y.dir); installedMods(t, y.dir) != "a needs" || len(got.Added) != 2 || got.Done {
+		t.Fatalf("mods = %q, journal = %+v", installedMods(t, y.dir), got)
+	}
+	y.start(spec, "a b needs")
+	// Both are still ours: they go with what required them.
+	y.start(y.r.build(t, packDef{files: []pf{file("mods/needs.jar", fabricMod(t, "needs", "")), a, b}}), "needs")
 }
 
 // What counts are the files that the server runs.
-func TestSyncRequiredModsOfTheRealFiles(t *testing.T) {
-	r := newRepo(t)
+func TestLibrariesOfTheRealFiles(t *testing.T) {
+	y := newSyncing(t)
 	needs := func(id, dep string) string { return fabricMod(t, id, `,"depends":{"`+dep+`":"*"}`) }
 	athena, other := client("mods/athena.jar", fabricMod(t, "athena", "")), client("mods/other.jar", fabricMod(t, "other", ""))
 	pack := func(name, override string) *runtimev1.Modpack {
-		return r.build(t, packDef{files: []pf{file("mods/"+name+".jar", fabricMod(t, name, "")), athena, other}, entries: map[string]string{"overrides/mods/mine.jar": override}})
+		return y.r.build(t, packDef{files: []pf{file("mods/"+name+".jar", fabricMod(t, name, "")), athena, other}, entries: map[string]string{"overrides/mods/mine.jar": override}})
 	}
-	s, dir := newSyncer(t, r)
-	sync := func(spec *runtimev1.Modpack, want string) {
-		t.Helper()
-		if err := s.Sync(t.Context(), spec, fabric, nil); err != nil {
-			t.Fatal(err)
-		}
-		if got := installedMods(t, dir); got != want {
-			t.Errorf("mods = %q, want %q", got, want)
-		}
-	}
-	v1 := pack("v1", needs("mine", "athena"))
-	sync(v1, "athena mine v1")
-	// The customer's own version of an override stays, and what the new one
-	// would require isn't installed.
-	write(t, filepath.Join(dir, "mods/mine.jar"), fabricMod(t, "mine", ""))
-	v2 := pack("v2", needs("mine", "other"))
-	sync(v2, "mine v2")
-	// A mod added later requires one, brings it along, and goes again.
-	write(t, filepath.Join(dir, "mods/addon.jar"), needs("addon", "athena"))
-	sync(v2, "addon athena mine v2")
-	write(t, filepath.Join(dir, "mods/library.jar"), fabricMod(t, "athena", ""))
-	sync(v2, "addon library mine v2")
-	if err := os.Remove(filepath.Join(dir, "mods/library.jar")); err != nil {
-		t.Fatal(err)
-	}
-	sync(v2, "addon athena mine v2")
-	if err := os.Remove(filepath.Join(dir, "mods/addon.jar")); err != nil {
-		t.Fatal(err)
-	}
-	sync(v2, "mine v2")
+	y.start(pack("v1", needs("mine", "athena")), "athena mine v1")
+	// The owner's own version of an override stays, and what the new one would
+	// require isn't installed.
+	write(t, filepath.Join(y.dir, "mods/mine.jar"), fabricMod(t, "mine", ""))
+	y.start(pack("v2", needs("mine", "other")), "mine v2")
 }
 
-func TestSyncRequiredModLifecycle(t *testing.T) {
-	r := newRepo(t)
+func TestLibrariesOfOtherPacks(t *testing.T) {
+	y := newSyncing(t)
 	chipped := file("mods/chipped.jar", fabricMod(t, "chipped", `,"depends":{"athena":"*"}`))
 	athena := client("mods/athena.jar", fabricMod(t, "athena", ""))
-	spec := r.build(t, packDef{files: []pf{chipped, athena}, entries: map[string]string{"overrides/config/a.toml": "a"}})
-	s, dir := newSyncer(t, r)
-	sync := func(spec *runtimev1.Modpack, want string) {
-		t.Helper()
-		if err := s.Sync(t.Context(), spec, fabric, nil); err != nil {
-			t.Fatal(err)
-		}
-		if got := installedMods(t, dir); got != want {
-			t.Errorf("mods = %q, want %q", got, want)
-		}
-	}
-	sync(spec, "athena chipped")
-	// The check of an upgrade opens the archive.
-	d := s.Dir
-	s.Dir = nil
-	plan, err := s.Check(t.Context(), spec, fabric, nil)
-	s.Dir = d
+	spec := y.r.build(t, packDef{files: []pf{chipped, athena}, entries: map[string]string{"overrides/config/a.toml": "a"}})
+	y.start(spec, "athena chipped")
+	// The check of an upgrade plans nothing for it.
+	d := y.s.Dir
+	y.s.Dir = nil
+	plan, err := y.s.Check(t.Context(), spec, fabric, nil)
+	y.s.Dir = d
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer plan.Close()
-	if c, err := s.Preview(t.Context(), plan, nil); err != nil || len(c.Remove)+len(c.Add) != 0 {
+	if c, err := y.s.Preview(t.Context(), plan, nil); err != nil || len(c.Remove)+len(c.Add) != 0 {
 		t.Errorf("a check of the same pack plans %+v, %v", c, err)
 	}
-
-	// A volume that an agent up to v0.9.2 left: the pack is recorded as whole.
-	record := filepath.Join(dir, ".qumine", stateFile)
-	old := func() {
-		t.Helper()
-		_ = os.Remove(filepath.Join(dir, "mods/athena.jar"))
-		var st map[string]any
-		if err := json.Unmarshal([]byte(read(t, record)), &st); err != nil {
-			t.Fatal(err)
-		}
-		st["files"] = slices.DeleteFunc(st["files"].([]any), func(f any) bool { return f.(map[string]any)["path"] == "mods/athena.jar" })
-		delete(st, "required")
-		b, _ := json.Marshal(st)
-		write(t, record, string(b))
-	}
-	// If the server has saved its world since, it runs: nothing is changed or
-	// even asked for, whatever the metadata says.
-	old()
-	write(t, filepath.Join(dir, "world/level.dat"), "saved")
-	saved := func(d time.Duration) {
-		t.Helper()
-		at := time.Now().Add(d)
-		if err := os.Chtimes(filepath.Join(dir, "world/level.dat"), at, at); err != nil {
-			t.Fatal(err)
-		}
-	}
-	saved(time.Hour)
-	hits := r.hits.Load()
-	sync(spec, "chipped")
-	sync(spec, "chipped")
-	if r.hits.Load() != hits {
-		t.Errorf("%d requests for a server that runs", r.hits.Load()-hits)
-	}
-	// If not, the start completes the pack and leaves the rest alone.
-	old()
-	saved(-time.Hour)
-	if err := os.Remove(filepath.Join(dir, "config/a.toml")); err != nil {
-		t.Fatal(err)
-	}
-	// Offline it starts as it did.
-	online := s.Downloader.Client
-	s.Downloader.Client = &http.Client{Transport: roundTrip(func(*http.Request) (*http.Response, error) { return nil, os.ErrDeadlineExceeded })}
-	sync(spec, "chipped")
-	s.Downloader.Client = online
-	sync(spec, "athena chipped")
-	if got := read(t, filepath.Join(dir, "config/a.toml")); got != "<missing>" {
-		t.Error("a deleted override came back")
-	}
-
 	// It is undone with an exclude.
 	without := *spec
 	without.Exclude = []string{"mods/athena.jar"}
-	sync(&without, "chipped")
-	sync(spec, "athena chipped")
-	// The next version of the pack doesn't need it.
-	sync(r.build(t, packDef{files: []pf{file("mods/chipped.jar", fabricMod(t, "chipped", `,"name":"v2"`)), athena}}), "chipped")
-	sync(nil, "")
+	y.start(&without, "chipped")
+	y.start(spec, "athena chipped")
+	// The next version has other content at its path, for servers now.
+	y.start(y.r.build(t, packDef{files: []pf{chipped, file("mods/athena.jar", fabricMod(t, "athena", `,"name":"v2"`))}}), "athena chipped")
+	if libs := loadLibraries(t, y.dir); len(libs.Added) != 0 || len(loadState(t, y.dir).Files) != 2 {
+		t.Errorf("journal = %+v", libs)
+	}
+	y.start(spec, "athena chipped")
+	// Another one doesn't list it, and one doesn't need it.
+	y.start(y.r.build(t, packDef{files: []pf{chipped}}), "chipped")
+	y.start(spec, "athena chipped")
+	y.start(y.r.build(t, packDef{files: []pf{file("mods/chipped.jar", fabricMod(t, "chipped", "")), athena}}), "chipped")
+	y.start(spec, "athena chipped")
+	y.start(nil, "")
+}
+
+// An older agent runs the volume for a while and takes the library for a file
+// of the pack. The record is never a reason not to start.
+func TestLibrariesJournal(t *testing.T) {
+	y := newSyncing(t)
+	needs, athena := file("mods/chipped.jar", fabricMod(t, "chipped", `,"depends":{"athena":"*"}`)), client("mods/athena.jar", fabricMod(t, "athena", ""))
+	y.start(y.r.build(t, packDef{files: []pf{needs, athena}}), "athena chipped")
+	journal := read(t, filepath.Join(y.dir, ".qumine", librariesFile))
+	own := y.r.build(t, packDef{files: []pf{file("mods/athena.jar", athena.body), client("mods/other.jar", fabricMod(t, "other", ""))}})
+	y.start(own, "athena")
+	write(t, filepath.Join(y.dir, ".qumine", librariesFile), journal)
+	y.start(own, "athena")
+	write(t, filepath.Join(y.dir, ".qumine", librariesFile), "{")
+	y.start(own, "athena")
+	y.start(nil, "")
+	// A removal that was cut short is finished.
+	y.start(y.r.build(t, packDef{files: []pf{needs, athena}}), "athena chipped")
+	y.remove("mods/chipped.jar")
+	y.remove(".qumine/" + stateFile)
+	y.start(nil, "")
+}
+
+// A volume that an agent up to v0.9.2 left: the pack is recorded as whole.
+func TestLibrariesOfAnOlderInstallation(t *testing.T) {
+	y := newSyncing(t)
+	spec := y.r.build(t, packDef{files: []pf{file("mods/chipped.jar", fabricMod(t, "chipped", `,"depends":{"athena":"*"}`)), client("mods/athena.jar", fabricMod(t, "athena", ""))},
+		entries: map[string]string{"overrides/config/a.toml": "a"}})
+	y.start(spec, "athena chipped")
+	old := func(saved time.Duration) {
+		t.Helper()
+		y.remove("mods/athena.jar")
+		y.remove(".qumine/" + librariesFile)
+		y.remove("config/a.toml")
+		write(t, filepath.Join(y.dir, "world/level.dat"), "saved")
+		at := time.Now().Add(saved)
+		if err := os.Chtimes(filepath.Join(y.dir, "world/level.dat"), at, at); err != nil {
+			t.Fatal(err)
+		}
+		y.s.AdoptLibraries(nil)
+	}
+	// If the server has saved its world since, it runs: nothing is changed or
+	// even asked for, whatever the metadata says.
+	old(time.Hour)
+	hits := y.r.hits.Load()
+	y.start(spec, "chipped")
+	y.start(spec, "chipped")
+	if y.r.hits.Load() != hits {
+		t.Errorf("%d requests for a server that runs", y.r.hits.Load()-hits)
+	}
+	// If not, the start completes the pack and leaves the rest alone. Offline
+	// it starts as it did.
+	old(-time.Hour)
+	y.offline(func() { y.start(spec, "chipped") })
+	y.start(spec, "athena chipped")
+	if got := read(t, filepath.Join(y.dir, "config/a.toml")); got != "<missing>" {
+		t.Error("a deleted override came back")
+	}
 }
 
 // Metadata is whatever a mod's author wrote.
@@ -407,7 +481,7 @@ func FuzzReadMod(f *testing.F) {
 		nested := jar(t, map[string]string{"fabric.mod.json": meta, "x.jar": meta})
 		b := jar(t, map[string]string{"fabric.mod.json": meta, "quilt.mod.json": meta, "META-INF/mods.toml": meta, "META-INF/neoforge.mods.toml": meta, "META-INF/jarjar/metadata.json": meta, "x.jar": nested})
 		for _, sw := range []runtimev1.SoftwareType{runtimev1.SoftwareFabric, runtimev1.SoftwareQuilt, runtimev1.SoftwareForge, runtimev1.SoftwareNeoForge} {
-			m := readMod(strings.NewReader(b), int64(len(b)), Software{Type: sw, Version: "1.21.1"}, &nestedLimit{jars: 100, bytes: 1 << 20})
+			m := readMod(strings.NewReader(b), int64(len(b)), Software{Type: sw, Version: "1.21.1"}, &nestedLimit{ctx: t.Context(), jars: 100, bytes: 1 << 20})
 			if len(m.ids) == 0 && len(m.requires) > 0 {
 				t.Errorf("%s: a mod without an ID requires %q", sw, m.requires)
 			}

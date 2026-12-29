@@ -27,16 +27,23 @@ func (s *Syncer) Apply(ctx context.Context, p *Plan) error {
 		return err
 	}
 	if p == nil {
-		if st.empty() {
-			return nil
+		if !st.empty() {
+			if err := s.uninstall(ctx, st); err != nil {
+				return err
+			}
 		}
-		return s.uninstall(ctx, st)
+		s.settleLibraries(nil)
+		return nil
 	}
 	if p.cached {
 		if st.Pack != p.identity || st.Software != p.sw.key() || st.LoaderVersion != p.sw.LoaderVersion || !slices.Equal(st.Exclude, p.exclude) {
 			return modpackError(agentv1.ReasonModpackConflict, "", "the installed pack changed during preparation")
 		}
-		return s.fastPath(ctx, st, p)
+		if err := s.fastPath(ctx, st, p); err != nil {
+			return err
+		}
+		s.settleLibraries(p)
+		return nil
 	}
 	files, overrides := p.files, p.overrides
 	overrideBytes, spare, err := s.checkSpace(st, files, overrides)
@@ -68,18 +75,21 @@ func (s *Syncer) Apply(ctx context.Context, p *Plan) error {
 	if err := s.placeOverrides(ctx, st, staged, p.saveDir()); err != nil {
 		return err
 	}
-	if err := s.removeDropped(ctx, st, p); err != nil {
+	if err := s.removeDropped(ctx, st, files, overrides); err != nil {
 		return err
 	}
 
-	st.Required = &required{Left: p.left} // for AddRequired
 	st.Pack, st.Exclude, st.Software = p.identity, p.exclude, p.sw.key()
 	st.Name, st.VersionID, st.LoaderVersion = p.Name, p.VersionID, p.sw.LoaderVersion
 	st.Staging = nil
 	if err := s.Dir.SaveState(stateFile, st); err != nil {
 		return err
 	}
-	s.pruneCache(cacheNames(st))
+	keep := map[string]bool{}
+	for _, f := range files {
+		keep[sha512Sum(f.SHA512).FileName()] = true
+	}
+	s.pruneCache(keep)
 	s.log().Info("modpack installed", "name", p.Name, "version", p.VersionID, "files", len(files), "overrides", len(overrides))
 	return nil
 }
@@ -129,20 +139,9 @@ func (s *Syncer) fastPath(ctx context.Context, st *state, p *Plan) error {
 		dirty = true
 	}
 	if dirty {
-		if err := s.Dir.SaveState(stateFile, st); err != nil {
-			return err
-		}
+		return s.Dir.SaveState(stateFile, st)
 	}
 	return nil
-}
-
-// cacheNames are the cached files that st's need.
-func cacheNames(st *state) map[string]bool {
-	keep := map[string]bool{}
-	for _, f := range st.Files {
-		keep[sha512Sum(f.SHA512).FileName()] = true
-	}
-	return keep
 }
 
 func changedByHand(p string) error {
@@ -295,6 +294,8 @@ func (s *Syncer) requiredFiles(st *state, files []mrpack.File) ([]pending, error
 			unchanged = func() bool { return s.fileUnchanged(rec) }
 		} else if rec, ok := oldOverrides[f.Path]; ok {
 			unchanged = func() bool { return s.overrideUnchanged(rec, nil) }
+		} else if lib, ok := s.libraryAt(f.Path); ok {
+			unchanged = func() bool { return s.isLibrary(lib) }
 		} else {
 			return nil, modpackError(agentv1.ReasonModpackConflict, f.Path, "exists and was not installed by the runtime; remove it or add an exclude")
 		}
@@ -327,10 +328,7 @@ func (s *Syncer) installFiles(ctx context.Context, st *state, p *Plan) error {
 	if err := s.checkpoint(st); err != nil {
 		return err
 	}
-	return s.installStaged(ctx, st, need)
-}
-
-func (s *Syncer) installStaged(ctx context.Context, st *state, need []pending) error {
+	s.settleLibraries(p)
 	for _, in := range need {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -349,20 +347,14 @@ func (s *Syncer) installStaged(ctx context.Context, st *state, need []pending) e
 }
 
 // removeDropped removes what the runtime installed that the pack no
-// longer has, when unchanged, and the folders that leaves empty. A mod that
-// AddRequired added stays while the pack lists it: it looks again.
-func (s *Syncer) removeDropped(ctx context.Context, st *state, p *Plan) error {
+// longer has, when unchanged, and the folders that leaves empty.
+func (s *Syncer) removeDropped(ctx context.Context, st *state, files []mrpack.File, overrides []override) error {
 	keep := map[string]bool{}
-	for _, f := range p.files {
+	for _, f := range files {
 		keep[f.Path] = true
 	}
-	for _, o := range p.overrides {
+	for _, o := range overrides {
 		keep[o.rel] = true
-	}
-	for _, r := range st.Files {
-		if r.Added && slices.ContainsFunc(p.left, func(l leftMod) bool { return l.Path == r.Path && l.SHA512 == r.SHA512 }) {
-			keep[r.Path] = true
-		}
 	}
 	return s.remove(ctx, st, keep)
 }

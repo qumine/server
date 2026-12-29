@@ -31,15 +31,15 @@ type Plan struct {
 	exclude       []string
 	files         []mrpack.File
 	// left are the mods the index marks as not for servers.
-	left      []leftMod
+	left      []mrpack.File
 	overrides []override
 	// spare is how many bytes the volume has for more than the pack declares.
 	spare int64
-	// spec and owned are Check's, nil for a server ZIP. ran says that an
-	// installation of an earlier agent has saved its world since.
+	// spec is nil for a server ZIP. indexed says that left is known, and owned
+	// names the addons' paths.
 	spec     *runtimev1.Modpack
+	indexed  bool
 	owned    func(string) bool
-	ran      bool
 	archive  *os.File
 	embedded map[string]*zip.File // mod JARs supplied by a server ZIP
 	identity string
@@ -70,7 +70,6 @@ func (s *Syncer) Check(ctx context.Context, spec *runtimev1.Modpack, sw Software
 		p.identity = "serverzip:v2:" + sw.LoaderVersion + ":" + sum.String()
 	} else {
 		p.spec, p.owned = spec, owned
-		p.ran = s.Dir != nil && s.worldSavedSinceInstall()
 	}
 	if s.Dir != nil && !datadir.Exists(path.Join(s.Dir.Path, datadir.Restoring)) {
 		var st state
@@ -162,7 +161,7 @@ func (p *Plan) read(ctx context.Context, serverZip bool, owned func(string) bool
 		return err
 	}
 	exclude := p.exclude
-	p.left = leftMods(ix, exclude, owned)
+	p.left, p.indexed = leftMods(ix, exclude), true
 	var files []mrpack.File
 	for _, f := range ix.ServerFiles(exclude) {
 		if mrpack.Reserved(f.Path) {

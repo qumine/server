@@ -67,9 +67,6 @@ type fileRec struct {
 	Size   int64     `json:"size"`
 	MTime  time.Time `json:"mtime"`
 	URLs   []string  `json:"urls"`
-	// Added marks a mod the pack's index calls not for servers, which one of
-	// its server mods requires.
-	Added bool `json:"added,omitempty"`
 }
 
 // overrideRec is an override the runtime installed. Kept marks one
@@ -100,8 +97,6 @@ type state struct {
 	Files         []fileRec     `json:"files,omitempty"`
 	Overrides     []overrideRec `json:"overrides,omitempty"`
 	Replaced      []replacedRec `json:"replaced,omitempty"`
-	// Required is what AddRequired knows, nil from an agent up to v0.9.2.
-	Required *required `json:"required,omitempty"`
 	// Staging lists the folders an unfinished install puts temporary files in.
 	Staging []string `json:"staging,omitempty"`
 }
@@ -114,8 +109,8 @@ type Syncer struct {
 	Log        *slog.Logger
 	// FreeBytes returns the volume's free bytes; nil asks the file system.
 	FreeBytes func() int64
-	// RequiredBudget bounds AddRequired; 0 is 2 minutes.
-	RequiredBudget time.Duration
+	// LibrariesBudget bounds the search of AddLibraries; 0 is 2 minutes.
+	LibrariesBudget time.Duration
 }
 
 func (s *Syncer) log() *slog.Logger {

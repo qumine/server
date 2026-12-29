@@ -169,7 +169,7 @@ func (s *Syncer) Sync(ctx context.Context, spec *runtimev1.Modpack, sw Software,
 	if err := s.Apply(ctx, plan); err != nil {
 		return err
 	}
-	return s.AddRequired(ctx, plan)
+	return s.AddLibraries(ctx, plan, nil)
 }
 
 func newSyncer(t *testing.T, r *repo) (*Syncer, string) {

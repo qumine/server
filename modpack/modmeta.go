@@ -3,6 +3,7 @@ package modpack
 import (
 	"archive/zip"
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"maps"
@@ -56,13 +57,17 @@ type modScan struct {
 }
 
 type nestedLimit struct {
+	ctx     context.Context
 	jars    int
 	bytes   int64
 	reached bool
 }
 
-func newModScan(sw Software, o dependencyOverrides) *modScan {
-	s := &modScan{sw: sw, overrides: o, limit: nestedLimit{jars: maxNestedJars, bytes: maxNestedBytes}, have: map[string]bool{}, required: map[string]bool{}}
+// over reports whether nothing more is to be read.
+func (l *nestedLimit) over() bool { return l.reached || l.ctx.Err() != nil }
+
+func newModScan(ctx context.Context, sw Software, o dependencyOverrides) *modScan {
+	s := &modScan{sw: sw, overrides: o, limit: nestedLimit{ctx: ctx, jars: maxNestedJars, bytes: maxNestedBytes}, have: map[string]bool{}, required: map[string]bool{}}
 	for _, id := range loaderIDs {
 		s.have[id] = true
 	}
@@ -123,8 +128,8 @@ func (s *modScan) missing() []string {
 
 // choose returns the candidates that offer what is missing, directly or for
 // each other. Of several, all are chosen: the loader picks the version.
-func (s *modScan) choose(candidates []candidate, chosen func(c candidate, id string)) []pending {
-	var out []pending
+func (s *modScan) choose(candidates []candidate, chosen func(c candidate, id string)) []candidate {
+	var out []candidate
 	for {
 		missing := s.missing()
 		var next []candidate
@@ -142,7 +147,7 @@ func (s *modScan) choose(candidates []candidate, chosen func(c candidate, id str
 		}
 		for _, c := range next {
 			s.use(c.meta)
-			out = append(out, pending{f: c.f, sum: sha512Sum(c.f.SHA512)})
+			out = append(out, c)
 		}
 	}
 }
@@ -170,6 +175,9 @@ func readJar(r io.ReaderAt, size int64, sw Software, depth int, left *nestedLimi
 	}
 	for _, name := range nested {
 		f := files[name]
+		if left.over() {
+			return m
+		}
 		if f == nil || f.UncompressedSize64 > maxNestedJar {
 			continue
 		}

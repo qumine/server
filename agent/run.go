@@ -28,6 +28,7 @@ import (
 	"github.com/qumine/server/dist"
 	"github.com/qumine/server/fetch"
 	"github.com/qumine/server/jvm"
+	"github.com/qumine/server/modpack"
 	"github.com/qumine/server/monitoring"
 	"github.com/qumine/server/setup"
 	"github.com/qumine/server/voice"
@@ -172,6 +173,11 @@ func run(ctx context.Context, opts Options) (int, error) {
 	default:
 		bm = &access.BedrockManager{Dir: d, Log: log, Online: st.onlinePlayers}
 		st.bedrockAccess = bm
+	}
+	st.onReady = func() {
+		if err := modpack.LibrariesWork(d); err != nil {
+			log.Warn("could not record that the server runs with its mods", "err", err)
+		}
 	}
 	logs := console.NewBuffer(10000)
 	con := console.New(logs)

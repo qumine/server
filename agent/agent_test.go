@@ -722,6 +722,25 @@ func TestStartFailures(t *testing.T) {
 	}
 }
 
+// Being ready once settles what a server's libraries are.
+func TestReadyServerKeepsItsLibraries(t *testing.T) {
+	h := newHarness(t, vanillaServer)
+	journal := filepath.Join(h.dataDir, ".qumine/libraries.json")
+	if err := os.MkdirAll(filepath.Dir(journal), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(journal, []byte(`{"for":"a pack"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	h.start()
+	h.waitReady()
+	if b, _ := os.ReadFile(journal); !strings.Contains(string(b), `"done": true`) {
+		t.Errorf("journal = %s", b)
+	}
+	h.cancel()
+	h.wait()
+}
+
 // A stop that somebody asked for is no failure, also before the server is ready.
 func TestStopCommandWhileStarting(t *testing.T) {
 	h := newHarness(t, vanillaServer)
