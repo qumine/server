@@ -25,15 +25,24 @@ The folders a pack writes to, the folders of its saved originals and its cache m
 
 ### Questions before the world opens
 
-Forge for Minecraft 1.7.10 to 1.12.2 asks before it opens a world that would lose something: blocks or items of a mod that is gone, or that an update of a pack renamed. It can ask several times in a row, and would wait for an answer without end.
+Forge before Minecraft 1.14 asks before it opens a world that would lose something: blocks or items of a mod that is gone, or that an update of a pack renamed. It can ask several times in a row, and would wait for an answer without end.
 
-The agent answers "cancel", which leaves the world as it is, and exits with the reason `WorldQuestion`. The second line of the message and those after it are the question. From then on the game isn't started, however often the container restarts, until you do one of these:
+The agent answers "cancel", which leaves the world as it is, and exits with the reason `WorldQuestion`. An ID follows it on the first line of the message, and then everything that was asked so far. A long list is cut, and says how many lines are left out. The log has all of them. From then on the game isn't started, however often the container restarts, until you do one of these:
 
 - **Put the mod back,** choose another version of the pack, or change something under `mods/` or `config/`. The next start tries again.
 - **Restore a backup,** or start a new world.
-- **Accept the loss.** Make a backup, then set `confirmQuestion` in the chart, or `server.confirmQuestion` in the runtime JSON, to the ID that follows `WorldQuestion: `. It covers exactly the questions asked so far, for this world with these mods. If Forge asks anything else, the server stops again and reports a new ID that covers both. Remove the setting afterwards. It has no effect once the server ran.
+- **Accept the loss.** Make a backup, then set `confirmQuestion` in the chart to the ID. In the runtime JSON it is `server.confirmQuestion` with `id`, and with `until` if it should lapse at a time.
 
-Forge zips the world into the data directory before it removes anything. Delete that file once you no longer need it. The system property `fml.queryResult` still answers every question in advance. It accepts losses you haven't seen, so avoid it.
+An answer covers exactly what was asked, for the files as they were, and is good for one start:
+
+- It is used up before the game runs. After a crash, Forge asks again, with a new ID.
+- If Forge asks something else, or in another order, the server stops again. The new ID covers all questions so far.
+- Every change through the agent's file API ends the question, also one while the server is loading. So does another `level.dat`, or another file or size under `mods/` or `config/`.
+- Backups leave the open question out, so a restored copy asks again.
+
+**If the ID is `-`, nobody can accept the question,** and the next start asks anew. That is so if it was too long to read, or if the server didn't stop by itself when the agent cancelled it. Then something other than Forge may have printed it, and an answer could go to a question you haven't seen.
+
+The agent answers alone. It refuses `fml confirm` and `fml cancel` as console commands and ignores the system property `fml.queryResult`, which would accept losses unseen. Forge zips the world into the data directory before it removes anything. Delete that file once you no longer need it.
 
 ### Server ZIP files
 

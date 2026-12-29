@@ -22,7 +22,7 @@ import (
 func startAPI(ctx context.Context, opts Options, d *datadir.Dir, st *state, con httpapi.Console, logs *console.Buffer, backups *backup.Manager) (<-chan error, error) {
 	s := &httpapi.Server{Token: httpapi.NewTokenSource(opts.Paths.AgentToken), Data: d, Agent: st, Log: opts.Log}
 	if con != nil {
-		s.Console, s.Logs = con, logs
+		s.Console, s.Logs, s.Refuses = con, logs, opts.refuses
 		if backups != nil {
 			s.Backups = backups
 		}

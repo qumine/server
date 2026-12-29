@@ -16,7 +16,7 @@ You can [download values.yaml](../charts/server/values.yaml) or start with the [
 | `buildSHA256` | string | `""` | 64 lowercase hex digits for an unbundled Purpur build |
 | `runtimeLock` | map or null | `null` | [Lock for a Java installation](compatibility.md#keep-restarts-reproducible). Paste the whole report of the check, including `runtime` and `installSHA256`. |
 | `worldPolicy` | string | `"Auto"` | [World policy](helm.md#world-policy): Auto, RequireExisting for a saved world or RequireNew for the first boot only |
-| `confirmQuestion` | string | `""` | Accepts what [Forge asked before it opened the world](content.md#questions-before-the-world-opens), by the 32-digit ID that the server reported. |
+| `confirmQuestion` | string | `""` | Accepts what [Forge asked before it opened the world](content.md#questions-before-the-world-opens), by the 32-digit ID that the server reported. Good for one start. |
 | `newWorld` | map or null | `null` | [First start](helm.md#new-worlds) only. String `seed` on every server. Java also takes the strings `levelType` and `generatorSettings` and the boolean `generateStructures`. |
 | `game.maxPlayers` | integer | `20` | Positive player limit |
 | `game.motd` | string | `"A QuMine server"` | Multiplayer description, up to two lines |

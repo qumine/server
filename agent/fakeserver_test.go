@@ -136,29 +136,46 @@ func fakeServer(port string) {
 }
 
 // fakeQuestions asks as Forge before 1.14 does, once for each file named in
-// FAKE_QUESTIONS that exists. The world only changes once all are confirmed.
+// FAKE_QUESTIONS that exists. The world only changes once all are confirmed. A
+// file that starts with printMarker is only printed, as a mod might. With
+// FAKE_WAIT, the server first waits for the file named there.
 func fakeQuestions() {
 	if os.Getenv("FAKE_QUESTIONS") == "" {
 		return
 	}
+	if name := os.Getenv("FAKE_WAIT"); name != "" {
+		fakeLog("Loading")
+		for _, err := os.Stat(name); err != nil; _, err = os.Stat(name) {
+			time.Sleep(time.Millisecond)
+		}
+	}
 	in := bufio.NewReader(os.Stdin)
 	for name := range strings.SplitSeq(os.Getenv("FAKE_QUESTIONS"), ":") {
-		q, err := os.ReadFile(name)
+		b, err := os.ReadFile(name)
 		if err != nil {
 			continue
 		}
+		q, printed := strings.CutPrefix(string(b), printMarker)
 		fakeLog("Run the command /fml confirm or ignore this chat")
 		fmt.Printf("[12:00:00] [Server thread/WARN] [FML]: Forge Mod Loader detected missing blocks/items.\n\n%s\n\n\nRun the command /fml confirm or or /fml cancel to proceed.\nAlternatively start the server with -Dfml.queryResult=confirm\n", q) //nolint:dupword // Forge says it twice
+		if printed {
+			continue
+		}
 		answer, _ := in.ReadString('\n')
 		fakeLog("answered %s", strings.TrimSpace(answer))
 		if strings.TrimSpace(answer) != "/fml confirm" {
 			if os.Getenv("FAKE_IGNORES_CANCEL") != "" {
-				time.Sleep(time.Minute)
+				_, _ = in.ReadString('\n') // the stop
 			}
 			exit(0)
 		}
+		if os.Getenv("FAKE_CRASHES") != "" {
+			exit(1)
+		}
 	}
 }
+
+const printMarker = "printed only\n"
 
 func fakeStatus(ln net.Listener, proxy bool) {
 	for {

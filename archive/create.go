@@ -34,6 +34,7 @@ var excludedTop = map[string]bool{
 // extracted jar-in-jar mods, Quilt remaps and transforms, NeoForge's extracted jar-in-jar files).
 var excludedDirs = []string{
 	datadir.Tmp,
+	datadir.StateDir + "/" + datadir.QuestionState,
 	"plugins/.paper-remapped",
 	".fabric/remappedJars",
 	".fabric/processedMods",

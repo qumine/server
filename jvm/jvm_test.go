@@ -249,3 +249,19 @@ func TestLongJoin(t *testing.T) {
 		}
 	}
 }
+
+// Forge's questions about a world are answered by the agent alone. The property
+// would answer all of them unseen.
+func TestQuestionsAreNotAnsweredInAdvance(t *testing.T) {
+	for version, asks := range map[string]bool{"1.6.4": false, "1.7.2": true, "1.7.10": true, "1.12.2": true, "1.13.2": true, "1.14.4": false, "1.16.5": false, "26.3": false} {
+		in := Input{Runtime: &config.RuntimeInfo{Type: runtimev1.SoftwareForge, Version: version, JavaMajor: 8, ServerJar: "/server.jar"},
+			JVM: runtimev1.JVM{HeapPercentage: 75, SystemProperties: []runtimev1.SystemProperty{{Name: "fml.queryResult", Value: "confirm"}}}}
+		args, refused := Args(in)
+		if AsksQuestions(in.Runtime) != asks || (property(t, args, "fml.queryResult") == "") != asks || (len(refused) == 1) != asks {
+			t.Errorf("Forge %s: asks %t, refused %q", version, AsksQuestions(in.Runtime), refused)
+		}
+	}
+	if AsksQuestions(&config.RuntimeInfo{Type: runtimev1.SoftwarePaper, Version: "1.12.2"}) {
+		t.Error("Paper asks nothing")
+	}
+}

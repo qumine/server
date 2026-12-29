@@ -256,8 +256,8 @@ configs:
 	if cfg.Runtime.Type != "Fabric" || cfg.Runtime.Version != "1.21.1" || cfg.Server.Software.Type != cfg.Runtime.Type || !cfg.Server.EULAAccepted {
 		t.Fatalf("unexpected chart config: %+v", cfg)
 	}
-	if cfg.Server.ConfirmQuestion != "0123456789abcdef0123456789abcdef" {
-		t.Fatalf("confirmQuestion = %q", cfg.Server.ConfirmQuestion)
+	if q := cfg.Server.ConfirmQuestion; q == nil || q.ID != "0123456789abcdef0123456789abcdef" {
+		t.Fatalf("confirmQuestion = %+v", q)
 	}
 	if cfg.Server.WorldPolicy != "RequireNew" {
 		t.Fatalf("worldPolicy = %q", cfg.Server.WorldPolicy)

@@ -41,7 +41,7 @@
 {{- end }}
 {{- with .Values.confirmQuestion }}
 {{- if not (and (kindIs "string" .) (regexMatch "^[0-9a-f]{32}$" .)) }}{{ fail "confirmQuestion must be the 32 hex digits that the server reported, as a string" }}{{ end }}
-{{- $_ := set $server "confirmQuestion" . }}
+{{- $_ := set $server "confirmQuestion" (dict "id" .) }}
 {{- end }}
 {{- if and (ne (kindOf .Values.configs) "invalid") (not (kindIs "slice" .Values.configs)) }}{{ fail "configs must be a list" }}{{ end }}
 {{- with .Values.configs }}

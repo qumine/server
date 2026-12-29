@@ -45,6 +45,7 @@ type Options struct {
 	maxHeap             int64  // the GC log follower's estimate
 	releases            dist.Releases
 	observe             func(dist.Progress)
+	refuses             func(command string) error // commands from outside
 	hostname            string
 	Output              io.Writer
 	Log                 *slog.Logger
@@ -68,7 +69,7 @@ func (o *Options) defaults() {
 	o.AccessPollInterval = cmp.Or(o.AccessPollInterval, 5*time.Second)
 	o.PingInterval = cmp.Or(o.PingInterval, 2*time.Second)
 	o.ReadyPingInterval = cmp.Or(o.ReadyPingInterval, 5*time.Second)
-	o.QuestionGrace = cmp.Or(o.QuestionGrace, 30*time.Second)
+	o.QuestionGrace = cmp.Or(o.QuestionGrace, time.Minute)
 	if o.Output == nil {
 		o.Output = os.Stdout
 	}
@@ -208,6 +209,9 @@ func run(ctx context.Context, opts Options) (int, error) {
 	if ri.Type.Native() {
 		liveBackups = nil
 	}
+	if jvm.AsksQuestions(ri) {
+		opts.refuses = refuseAnswer
+	}
 	apiDone, err := startAPI(apiCtx, opts, d, st, con, logs, liveBackups)
 	if err != nil {
 		return 1, fail(agentv1.ReasonPrepareFailed, err)
@@ -237,16 +241,16 @@ func run(ctx context.Context, opts Options) (int, error) {
 	}
 	spec := launchSpec(opts, cfg, ri, mods)
 	var questions *questionWatch
-	if asksQuestions(ri) {
-		questions = &questionWatch{con: con, log: log, grace: opts.QuestionGrace}
-		if questions.approved, err = checkQuestion(d, cfg, ri); err != nil {
+	if jvm.AsksQuestions(ri) {
+		questions = &questionWatch{con: con, log: log, grace: opts.QuestionGrace, edits: d.Edits}
+		if questions.approved, questions.approvedAt, err = takeQuestion(d, cfg, ri, time.Now()); err != nil {
 			return 1, err
 		}
-		spec.Filter = questions.observe
+		spec.Filter, spec.TooLong = questions.observe, questions.tooLong
 		onReady := st.onReady
 		st.onReady = func() error {
 			questions.started()
-			return cmp.Or(onReady(), forgetQuestion(d))
+			return onReady()
 		}
 	}
 	var measurements *os.File
@@ -335,8 +339,12 @@ func run(ctx context.Context, opts Options) (int, error) {
 		software: modpack.Software{Type: ri.Type, Version: ri.Version, LoaderVersion: ri.LoaderVersion}}
 	code, err := s.wait(ctx, &wg)
 	if questions != nil {
-		if asked := questions.unanswered(); asked != nil {
-			return 1, recordQuestion(d, cfg, ri, asked)
+		if asked, unsure := questions.unanswered(); asked != nil {
+			if con.StopAsked() {
+				// So nobody knows whether it would have ended by itself.
+				unsure = cmp.Or(unsure, "the server was told to stop")
+			}
+			return 1, recordQuestion(d, cfg, ri, asked, unsure, log)
 		}
 	}
 	return code, err

@@ -24,6 +24,7 @@ type Dir struct {
 	root   *os.Root
 	mu     sync.Mutex
 	frozen atomic.Bool
+	edits  atomic.Int64
 }
 
 func Open(path string) (*Dir, error) {
@@ -44,6 +45,34 @@ func (d *Dir) Update(fn func() error) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	return fn()
+}
+
+// QuestionState is the state file with what Forge asked before it opened the
+// world, and nobody answered yet. It belongs to this volume as it is now, so
+// backups leave it out and Edited removes it.
+const QuestionState = "forge-question.json"
+
+// Edited drops an open question about the world, before someone changes the
+// server's files. It is called within Update.
+func (d *Dir) Edited() error {
+	d.edits.Add(1)
+	return d.DropQuestion()
+}
+
+// Edits is how often Edited was called.
+func (d *Dir) Edits() int64 { return d.edits.Load() }
+
+// DropQuestion removes the open question for good, also if the node fails
+// right after. It is called within Update.
+func (d *Dir) DropQuestion() error {
+	err := d.root.Remove(filepath.Join(StateDir, QuestionState))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return d.SyncDir(StateDir)
 }
 
 // WriteFile writes name, relative to the volume, like WriteFileAtomic, but

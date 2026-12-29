@@ -48,6 +48,8 @@ type Server struct {
 	Data    *datadir.Dir
 	Agent   Agent
 	Console Console
+	// Refuses says why a command may not come from outside, or is nil.
+	Refuses func(command string) error
 	Logs    *console.Buffer
 	Backups Backups
 	Log     *slog.Logger
@@ -178,6 +180,12 @@ func (s *Server) console(w http.ResponseWriter, r *http.Request) {
 	if err := validateCommand(req.Command); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
+	}
+	if s.Refuses != nil {
+		if err := s.Refuses(req.Command); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
 	}
 	if s.Console == nil || !s.Agent.Running() {
 		writeError(w, http.StatusConflict, "the server is not running")

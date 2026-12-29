@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **Forge for Minecraft 1.7.10 to 1.12.2 no longer hangs on a question.** Before it opens a world that would lose blocks or items, it asks and waits without end. The agent now stops it at once, leaves the world as it is and reports `WorldQuestion` with the question. The game isn't started again until you put the mod back, change the pack, restore a backup or accept exactly what was asked with `confirmQuestion`. An acceptance never covers a question you haven't seen. [Details](docs/content.md#questions-before-the-world-opens). **If you answered with `fml confirm` in the console:** set `confirmQuestion` instead. The system property `fml.queryResult` keeps working.
+- **Forge before Minecraft 1.14 no longer hangs on a question.** Before it opens a world that would lose blocks or items, it asks and waits without end. The agent now stops it at once, leaves the world as it is and reports `WorldQuestion` with the questions and an ID. The game isn't started again until you put the mod back, change the pack, restore a backup or accept exactly what was asked with `confirmQuestion`. That is good for one start and for the files as they were. [Details](docs/content.md#questions-before-the-world-opens). **If you answered with `fml confirm` in the console or with the system property `fml.queryResult`:** neither works any more for these versions. Use `confirmQuestion`.
 
 ## 0.9.4 · 2026-12-29
 

@@ -107,9 +107,9 @@ func completePin(t runtimev1.SoftwareType, rt runtimev1.Runtime) bool {
 	return (t.PaperLike() || t.Native()) == (rt.Build != "")
 }
 
-func validateQuestion(id string) []error {
-	if id != "" && !questionID.MatchString(id) {
-		return []error{errors.New("server.confirmQuestion must be the 32 lowercase hex digits that the server reported")}
+func validateQuestion(q *runtimev1.QuestionConfirmation) []error {
+	if q != nil && !questionID.MatchString(q.ID) {
+		return []error{errors.New("server.confirmQuestion.id must be the 32 lowercase hex digits that the server reported")}
 	}
 	return nil
 }

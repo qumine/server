@@ -254,7 +254,7 @@ func (s *Server) putFile(w http.ResponseWriter, r *http.Request) {
 	tmp := path.Join(dir, datadir.UploadTemp(path.Base(name)))
 	var f *os.File
 	err = s.Data.Update(func() error {
-		if err := s.Data.Admit(name); err != nil {
+		if err := s.admit(name); err != nil {
 			return err
 		}
 		fi, err := s.Data.Root().Stat(name)
@@ -292,7 +292,7 @@ func (s *Server) putFile(w http.ResponseWriter, r *http.Request) {
 		s.beforeUpdate()
 	}
 	err = s.Data.Update(func() error {
-		if err := s.Data.Admit(name); err != nil {
+		if err := s.admit(name); err != nil {
 			return err
 		}
 		if err := s.precondition(name, ifMatch, ifNoneMatch); err != nil {
@@ -331,7 +331,7 @@ func (s *Server) deleteFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	err = s.Data.Update(func() error {
-		if err := s.Data.Admit(name); err != nil {
+		if err := s.admit(name); err != nil {
 			return err
 		}
 		if _, err := s.Data.Root().Lstat(name); err != nil {
@@ -374,9 +374,20 @@ func (s *Server) postFile(w http.ResponseWriter, r *http.Request) {
 	s.rename(w, name, to)
 }
 
+// admit is called within Update, before a change of the files at names. An open
+// question about the world ends with it: its answer was for the files before.
+func (s *Server) admit(names ...string) error {
+	for _, name := range names {
+		if err := s.Data.Admit(name); err != nil {
+			return err
+		}
+	}
+	return s.Data.Edited()
+}
+
 func (s *Server) mkdir(w http.ResponseWriter, name string) {
 	err := s.Data.Update(func() error {
-		if err := s.Data.Admit(name); err != nil {
+		if err := s.admit(name); err != nil {
 			return err
 		}
 		if _, err := s.Data.Root().Lstat(name); !errors.Is(err, fs.ErrNotExist) {
@@ -398,10 +409,7 @@ func (s *Server) mkdir(w http.ResponseWriter, name string) {
 // anything at to. A symbolic link is renamed, not what it points to.
 func (s *Server) rename(w http.ResponseWriter, name, to string) {
 	err := s.Data.Update(func() error {
-		if err := s.Data.Admit(name); err != nil {
-			return err
-		}
-		if err := s.Data.Admit(to); err != nil {
+		if err := s.admit(name, to); err != nil {
 			return err
 		}
 		if strings.HasPrefix(to, name+"/") {

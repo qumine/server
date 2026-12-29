@@ -5,6 +5,7 @@ package jvm
 import (
 	"fmt"
 	"os"
+	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
@@ -141,7 +142,7 @@ func Args(in Input) ([]string, []string) {
 	}
 	var refused []string
 	for _, p := range in.JVM.SystemProperties {
-		if runtimev1.ReservedSystemProperty(p.Name) {
+		if runtimev1.ReservedSystemProperty(p.Name) || AsksQuestions(in.Runtime) && strings.EqualFold(p.Name, "fml.queryResult") {
 			refused = append(refused, p.Name)
 			continue
 		}
@@ -170,6 +171,15 @@ func Args(in Input) ([]string, []string) {
 		return append(args, "@"+in.Runtime.ArgFile, "nogui"), refused
 	}
 	return append(args, "-jar", in.Runtime.ServerJar, "nogui"), refused
+}
+
+var askingGame = regexp.MustCompile(`^1\.(7|8|9|10|11|12|13)(\.|$)`)
+
+// AsksQuestions reports whether the software can ask before it opens a world
+// that would lose something. Its property fml.queryResult would answer all of
+// them unseen.
+func AsksQuestions(ri *config.RuntimeInfo) bool {
+	return ri.Type == runtimev1.SoftwareForge && askingGame.MatchString(ri.Version)
 }
 
 // longJoin reports whether players may be silent for longer than Forge's usual

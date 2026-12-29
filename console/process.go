@@ -19,6 +19,7 @@ import (
 
 type Spec struct {
 	Filter    func(string) bool // consume a native diagnostic reply before logging it
+	TooLong   func()            // optional: called for a line too long for Filter, which never sees it
 	Path      string
 	Args      []string // without argv[0]
 	Dir       string
@@ -105,6 +106,9 @@ func (c *Console) Start(spec Spec) error {
 				if len(data) > 0 && (partial || err != nil || !spec.Filter(strings.TrimRight(string(data), "\r\n"))) {
 					_, _ = out.Write(data)
 					_, _ = c.logs.Write(data)
+				}
+				if errors.Is(err, bufio.ErrBufferFull) && !partial && spec.TooLong != nil {
+					spec.TooLong()
 				}
 				partial = errors.Is(err, bufio.ErrBufferFull)
 				if err != nil && !partial {
