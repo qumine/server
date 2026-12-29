@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"iter"
 	"os"
 	"path"
 	"strings"
@@ -132,6 +133,29 @@ func serverDir(dir string) bool {
 		return true
 	}
 	return false
+}
+
+// Embedded yields the files that the plan of a server ZIP installs, by where
+// Apply writes them, with the archive entry each comes from. A program that
+// judges a pack before it is installed can use these instead of looking for
+// them itself, as a folder or another archive may be around the server. The
+// entries can be read until Close. A cached plan may have none.
+func (p *Plan) Embedded() iter.Seq2[string, *zip.File] {
+	return func(yield func(string, *zip.File) bool) {
+		if p.embedded == nil {
+			return
+		}
+		for _, f := range p.files {
+			if e := p.embedded[f.Path]; e != nil && !yield(f.Path, e) {
+				return
+			}
+		}
+		for _, o := range p.overrides {
+			if !yield(o.rel, o.f) {
+				return
+			}
+		}
+	}
 }
 
 // Only unwrap a single archive accompanied by documentation. ZIPs under

@@ -5,8 +5,10 @@ import (
 	"bytes"
 	"errors"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -247,6 +249,56 @@ func TestServerPackCreatorWrapper(t *testing.T) {
 	double := wrap(b)
 	spec.URL, spec.Checksum = r.put("nested.zip", double), "sha512:"+sha512hex(double)
 	_ = wantReason(t, s.Sync(t.Context(), spec, fabric, nil), agentv1.ReasonModpackInvalid)
+}
+
+// A program that judges a pack relies on Embedded being exactly what Apply
+// writes, also where the archive has other files with the same names around it.
+func TestEmbeddedIsWhatApplyWrites(t *testing.T) {
+	inner := serverZip(t, "Server/mods/a.jar", "right", "Server/config/a.toml", "right", "Server/run.sh", "left out")
+	decoy := []string{"__MACOSX/mods/a.jar", "wrong", "__MACOSX/config/a.toml", "wrong"}
+	for name, entries := range map[string][]string{
+		"flat":                    {"copy/mods/a.jar", "wrong", "copy/config/a.toml", "wrong", "mods/a.jar", "right", "config/a.toml", "right"},
+		"in a folder":             append([]string{"Pack/mods/a.jar", "right", "Pack/config/a.toml", "right"}, decoy...),
+		"wrapped":                 {"readme.txt", "", "server.zip", string(inner)},
+		"wrapped after metadata":  append(slices.Clone(decoy), "server.zip", string(inner)),
+		"wrapped before metadata": append([]string{"server.zip", string(inner)}, decoy...),
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRepo(t)
+			s, dir := newSyncer(t, r)
+			b := serverZip(t, entries...)
+			spec := &runtimev1.Modpack{Format: runtimev1.ModpackServerZip, URL: r.put("server.zip", b), Checksum: "sha512:" + sha512hex(b)}
+			p, err := s.Check(t.Context(), spec, fabric, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer p.Close()
+			got := map[string]string{}
+			for name, f := range p.Embedded() {
+				rc, err := f.Open()
+				if err != nil {
+					t.Fatal(err)
+				}
+				content, err := io.ReadAll(rc)
+				if err != nil {
+					t.Fatal(err)
+				}
+				rc.Close()
+				got[name] = string(content)
+			}
+			if want := map[string]string{"mods/a.jar": "right", "config/a.toml": "right"}; !maps.Equal(got, want) {
+				t.Fatalf("embedded %q, want %q", got, want)
+			}
+			if err := s.Apply(t.Context(), p); err != nil {
+				t.Fatal(err)
+			}
+			for name, content := range got {
+				if written := read(t, filepath.Join(dir, name)); written != content {
+					t.Errorf("%s = %q, embedded %q", name, written, content)
+				}
+			}
+		})
+	}
 }
 
 func TestServerZipRejectsUnsafeOrIncompletePacks(t *testing.T) {
