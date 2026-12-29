@@ -108,7 +108,7 @@ The agent uploads only to an origin you allow: [`backupOrigin`](backups.md#live-
 With Operator, the origin and the backup's UID come from the read-only agent Secret, so upgrade Operator before you turn on managed uploads. `QUMINE_BACKUP_ORIGIN` takes precedence. Without an origin, or if Operator's Secret does not have this backup's UID yet, a live backup returns 409 and saving is not paused.
 
 1. The agent sends `save-off`, then `save-all flush` (`save-all` on [some older versions](backups.md#live-backup)), and waits until the game confirms the save.
-2. It [reads the players' files](backups.md#players-in-a-live-backup), and saves again if a player left meanwhile. Then it uploads the data directory as a tar.zst archive to the signed URLs.
+2. It [reads the players' files](backups.md#players-in-a-live-backup), and saves again if a player left meanwhile. If that happens at every attempt, the backup fails. Then it uploads the data directory as a tar.zst archive to the signed URLs.
 3. It sends `save-on`, waiting up to ten seconds per attempt and one minute in total, even if the upload failed or `save-off` got no reply. If the game does not confirm, the backup fails. If saving was already off, it stays off.
 4. On a standalone server, you [complete and verify the upload](backups.md#finish-the-upload).
 

@@ -5,7 +5,7 @@ For complete requests and Job manifests, follow the [backup guide](backups.md).
 ## Upload and archive limits
 
 - Provide 1–10,000 part URLs in order and a positive `maxBytes`. The agent uploads at most `maxBytes` or `partSize` times the number of URLs, whichever is smaller.
-- `partSize` is 5 to 512 MiB. The last part can be smaller. Parts over 16 MiB are written to `/data/.qumine/tmp` first, so keep one part's worth of space free. That file never shows up in a listing, and its space is freed even if the agent is killed. A live backup of a Java server also needs space there for a copy of the players' files, uncompressed.
+- `partSize` is 5 to 512 MiB. The last part can be smaller. Parts over 16 MiB are written to `/data/.qumine/tmp` first, so keep one part's worth of space free. That file never shows up in a listing, and its space is freed even if the agent is killed. A live backup of a Java server also needs space there for a copy of the players' files, uncompressed, and leaves 64 MiB for the game.
 - Each part gets four attempts of two minutes plus four seconds per MiB. A redirect fails the upload.
 
 ### What the archive contains

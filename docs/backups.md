@@ -122,13 +122,14 @@ HTTP 202 means the backup has started. Repeat the last two commands with your ID
 
 The game writes a player's files when they leave and every few minutes, also while saving is off. A player who takes something out of a chest and leaves during the upload would be in the archive with the item, and so would the full chest. The other way round, the item would be lost.
 
-So the agent reads the players' files right after the save, before anything else, and archives exactly those. These are the folders `players`, `playerdata`, `stats` and `advancements` in `world/`, with the files that mods add there. A player who first joins during the backup isn't in the archive.
+So the agent reads the players' files right after the save, before anything else, and archives exactly those. Whatever the game writes to them afterwards no longer matters. These are the folders `players`, `playerdata`, `stats` and `advancements` in `world/`, with the files that mods add there, also behind links to other places in the data directory. A player who first joins after the reading isn't in the archive.
 
-If a player left in the short moment between the save and the reading, their file is newer than the world's `level.dat`, which a save writes after the players. The agent then saves again, up to three times in all. If the file is still newer, it finishes the backup and logs a warning. If a player's `.dat` or `.json` file disappears, the backup fails.
+**If somebody leaves in the short moment between the save and the reading,** the agent notices and saves again. It tries up to ten times, for about two minutes, with growing pauses. If somebody left every time, the backup fails and says so: try it again. It never finishes with players that it knows don't fit the world. The backup also fails if a player's file disappears or if the save didn't write `level.dat`.
 
-**What can still differ:**
+**What can still differ from the world:**
 
-- **Mods and plugins that keep player data elsewhere,** such as balances in `plugins/`, backpacks or team chests in `world/data/`, or anything in an external database. The agent archives these files as they are when it reaches them. If a plugin writes them while players trade, its data can be newer than the world and the inventories. For such servers, make the important backups [while the server is stopped](#offline-backup).
+- **What mods and plugins store elsewhere:** balances of an economy plugin, backpacks, team chests, shops and claims, for example in `plugins/` or `world/data/`, or anything in an external database. The agent archives these files as they are when it reaches them. If someone pays, trades or fills a backpack during the backup, the money or the items can be there twice or not at all after a restore. For such servers, make the important backups [while the server is stopped](#offline-backup).
+- **A player who moves an item and leaves within a few milliseconds after the save.** From Minecraft 1.16, the agent recognizes this by the previous version of the file, which the game keeps. Before that, it can only compare file times, which are no finer than that. The same goes for files of mods in the players' folders.
 - **Volume snapshots of a running server.** The agent can only pause saving there, and a player who leaves before the snapshot is taken still gets their file written. Take the snapshot right after the pause.
 - **Archives from v0.9.4 and earlier.** They restore as before, but don't have this protection. An archive can't be corrected afterwards.
 
