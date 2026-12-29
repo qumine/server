@@ -689,7 +689,7 @@ func TestStartFailures(t *testing.T) {
 		{"EULA not accepted", `{"eulaAccepted":false,"software":{"type":"Vanilla","version":"26.3"},"game":{"maxPlayers":5},"jvm":{"garbageCollector":"G1","heapPercentage":75},"timeZone":"UTC","proxyProtocol":"None"}`, "InvalidConfig: "},
 		// Without the lists Operator set, the server would be open.
 		{"access file missing", paperServer, "InvalidConfig: the access file"},
-		{"server gives up with exit code 0", paperServer, "ServerExited: the server stopped before it accepted players (exit code 0)\n"},
+		{"server gives up with exit code 0", paperServer, "ServerExited: the server stopped before it accepted players (exit code 0)\nlast output:\n"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			h := newHarness(t, c.server)

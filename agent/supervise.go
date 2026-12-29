@@ -14,6 +14,7 @@ import (
 
 	"github.com/qumine/server/backup"
 	"github.com/qumine/server/console"
+	"github.com/qumine/server/modpack"
 )
 
 // supervisor waits for the started server and stops it on request.
@@ -26,6 +27,7 @@ type supervisor struct {
 	apiDone <-chan error
 	// unresponsive receives when the server last answered a ping.
 	unresponsive <-chan time.Time
+	software     modpack.Software
 }
 
 // wait returns the server's exit code. The first stop can wait up to a
@@ -100,15 +102,17 @@ func (s *supervisor) exited(ctx context.Context, stopping bool, apiErr error) (i
 	if stopping {
 		return code, nil
 	}
-	if code != 0 {
-		return code, fail(agentv1.ReasonServerExited, fmt.Errorf("exit code %d\n%s", code, lastLines(s.logs, 20, 3000)))
-	}
-	// Forge and NeoForge exit 0 when a mod keeps the server from starting.
 	s.state.mu.Lock()
 	wasReady := !s.state.lastPing.IsZero()
 	s.state.mu.Unlock()
-	if !wasReady && !s.console.StopAsked() {
-		return code, fail(agentv1.ReasonServerExited, fmt.Errorf("the server stopped before it accepted players (exit code 0)\n%s", lastLines(s.logs, 20, 3000)))
+	switch {
+	case code != 0 && wasReady:
+		return code, fail(agentv1.ReasonServerExited, fmt.Errorf("exit code %d\n%s", code, lastLines(s.logs, 20, 3000)))
+	case code != 0:
+		return code, fail(agentv1.ReasonServerExited, s.startFailure(fmt.Sprintf("exit code %d", code)))
+	case !wasReady && !s.console.StopAsked():
+		// Forge and NeoForge exit 0 when a mod keeps the server from starting.
+		return code, fail(agentv1.ReasonServerExited, s.startFailure("the server stopped before it accepted players (exit code 0)"))
 	}
 	return code, nil
 }
