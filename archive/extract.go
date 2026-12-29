@@ -115,7 +115,10 @@ func Extract(ctx context.Context, f *os.File, dst string, opts Options) (Result,
 	if err != nil {
 		return res, err
 	}
-	m := decideLayout(names)
+	m, err := decideLayout(names)
+	if err != nil {
+		return res, err
+	}
 	res.Layout = m.String()
 	targets, err := checkLinks(names, m)
 	if err != nil {

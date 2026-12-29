@@ -1092,28 +1092,31 @@ func TestPumpkinDowngrade(t *testing.T) {
 
 // Java worlds have none before 1.9.
 func TestUndatedWorldDowngrade(t *testing.T) {
-	d := openDir(t, t.TempDir())
-	if err := d.WriteFile("world/level.dat", []byte("level"), 0o644); err != nil {
-		t.Fatal(err)
-	}
 	for _, tc := range []struct {
-		last, next  string
-		dataVersion int32
-		ok          bool
+		world, last, next string
+		dataVersion       int32
+		ok                bool
 	}{
-		{"1.7.10", "1.6.4", 0, false},
-		{"1.10.2", "1.9.4", 0, false},
-		{"1.8.9", "1.8.8", 0, true}, // Paper only has 1.8.8
-		{"1.6.4", "1.7.10", 0, true},
-		{"1.10.2", "1.9.4", 512, true}, // CheckUpgrade compares it
-		{"", "1.6.4", 0, true},
+		{"level.dat", "1.7.10", "1.6.4", 0, false},
+		{"level.dat_old", "1.7.10", "1.6.4", 0, false}, // all that a crash left
+		{"region/r.0.0.mca", "1.7.10", "1.6.4", 0, false},
+		{"datapacks/a.zip", "1.7.10", "1.6.4", 0, true}, // no world yet
+		{"level.dat", "1.10.2", "1.9.4", 0, false},
+		{"level.dat", "1.8.9", "1.8.8", 0, true}, // Paper only has 1.8.8
+		{"level.dat", "1.6.4", "1.7.10", 0, true},
+		{"level.dat", "1.10.2", "1.9.4", 512, true}, // CheckUpgrade compares it
+		{"level.dat", "", "1.6.4", 0, true},
 	} {
+		d := openDir(t, t.TempDir())
+		if err := d.WriteFile("world/"+tc.world, []byte("level"), 0o644); err != nil {
+			t.Fatal(err)
+		}
 		if err := d.SaveState("software.json", softwareMarker{Type: runtimev1.SoftwareVanilla, Version: tc.last}); err != nil {
 			t.Fatal(err)
 		}
 		err := checkUndatedWorld(d, &config.RuntimeInfo{Type: runtimev1.SoftwarePaper, Version: tc.next}, tc.dataVersion)
 		if (err == nil) != tc.ok {
-			t.Errorf("%s to %s: %v", tc.last, tc.next, err)
+			t.Errorf("%s of %s with %s: %v", tc.world, tc.last, tc.next, err)
 		}
 	}
 }

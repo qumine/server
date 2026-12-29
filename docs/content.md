@@ -57,7 +57,7 @@ Some packs need a world type that one of their mods brings. Minecraft reads it o
 | `level-type` | A name such as `rwg2_continents` or `minecraft:normal`, up to 64 characters, with an optional namespace | `newWorld.levelType` |
 | `allow-flight` | `true` or `false` | The `allow-flight` server property |
 
-An existing world keeps its settings, whichever pack you install. If one of the two settings is malformed or set twice, or the ZIP has the file twice, the agent does not create a world and reports `ModpackInvalid`. Correct the file, or add `server.properties` to `exclude` and set what you need yourself.
+An existing world keeps its settings, whichever pack you install. If you set `allow-flight` yourself and later remove it, what the pack asked for in this world applies again. If one of the two settings is malformed or set twice, or the ZIP has the file twice, the agent does not create a world and reports `ModpackInvalid`. Correct the file, or add `server.properties` to `exclude` and set what you need yourself.
 
 If v0.9.3 or earlier installed the pack and the server has no world yet, the agent reads the ZIP once more for these settings. It changes nothing else of the installed pack.
 

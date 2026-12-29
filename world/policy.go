@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path"
+	"slices"
 
 	runtimev1 "github.com/qumine/server/api/runtime/v1"
 	"github.com/qumine/server/datadir"
@@ -56,6 +57,15 @@ func CheckPolicy(dir string, target runtimev1.SoftwareType, policy runtimev1.Wor
 	if found != "" {
 		return fmt.Errorf("worldPolicy %s: found %q instead of %s, check the volume mount and restore layout", policy, found, want)
 	}
+	if policy == runtimev1.WorldPolicyRequireNew && target != runtimev1.SoftwareBedrock {
+		save, _, err := FindSave(dir)
+		if err != nil {
+			return err
+		}
+		if save == SaveReadable {
+			return fmt.Errorf("worldPolicy RequireNew: found %s_old, a world that the game opens. Use a fresh volume, or restore a backup", want)
+		}
+	}
 	if policy == runtimev1.WorldPolicyRequireExisting {
 		return fmt.Errorf("worldPolicy RequireExisting: missing %s, check the volume mount or restore a backup", want)
 	}
@@ -75,14 +85,14 @@ func misplacedWorld(root *os.Root) (string, error) {
 		}
 		for _, entry := range entries {
 			name := entry.Name()
-			if name == "level.dat" {
+			if slices.Contains(levelFiles, name) {
 				return path.Join(parent, name), nil
 			}
 			if !entry.IsDir() || notWorld(name) {
 				continue
 			}
 			// A manually unpacked backup may still have its server folder.
-			for _, suffix := range []string{"level.dat", "world/level.dat", "worlds/world/level.dat"} {
+			for _, suffix := range []string{"level.dat", "level.dat_old", "world/level.dat", "world/level.dat_old", "worlds/world/level.dat"} {
 				file := path.Join(parent, name, suffix)
 				if _, err := root.Lstat(file); err == nil {
 					return file, nil

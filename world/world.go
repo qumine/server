@@ -80,19 +80,35 @@ func notWorld(name string) bool {
 	return top == datadir.StateDir || top == "lost+found"
 }
 
-// soleWorld returns the only top-level folder with a level.dat, leaving
-// out Bukkit's dimension folders, which have one too; "world" when there
-// is none.
-func soleWorld(root *os.Root) (string, error) {
+// javaWorlds are the top-level folders that hold a world by the level file,
+// leaving out Bukkit's dimension folders, which have one too.
+func javaWorlds(root *os.Root, level string) ([]string, error) {
 	entries, err := fs.ReadDir(root.FS(), ".")
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	var worlds []string
 	for _, e := range entries {
 		n := e.Name()
-		if e.IsDir() && !notWorld(n) && !strings.HasSuffix(n, "_nether") && !strings.HasSuffix(n, "_the_end") && exists(root, path.Join(n, "level.dat")) {
+		if e.IsDir() && !notWorld(n) && !strings.HasSuffix(n, "_nether") && !strings.HasSuffix(n, "_the_end") && exists(root, path.Join(n, level)) {
 			worlds = append(worlds, n)
+		}
+	}
+	return worlds, nil
+}
+
+// soleWorld returns the only world among the top-level folders, or "world"
+// when there is none. Those with level.dat come first: level.dat_old counts only
+// without any.
+func soleWorld(root *os.Root) (string, error) {
+	var worlds []string
+	for _, level := range levelFiles {
+		var err error
+		if worlds, err = javaWorlds(root, level); err != nil {
+			return "", err
+		}
+		if len(worlds) > 0 {
+			break
 		}
 	}
 	switch len(worlds) {
@@ -102,6 +118,25 @@ func soleWorld(root *os.Root) (string, error) {
 		return worlds[0], nil
 	}
 	return "", fmt.Errorf("there are several worlds (%s) and no level-name in server.properties to tell which one the server ran; the runtime only runs %q, so keep one of them or set level-name", strings.Join(worlds, ", "), datadir.LevelName)
+}
+
+// unclearWorld refuses data whose worlds are not where level says, or not
+// complete there. The server would start a new one beside them, or run one that
+// isn't its owner's.
+func unclearWorld(root *os.Root, level string) error {
+	if hasLevel(root, ".") {
+		return fmt.Errorf("the world's files are at the top, beside server.properties: move them into a folder named %q", datadir.LevelName)
+	}
+	for _, file := range levelFiles {
+		worlds, err := javaWorlds(root, file)
+		if err != nil {
+			return err
+		}
+		if len(worlds) > 0 {
+			return fmt.Errorf("the server's world is %q, which has no level.dat, and there are others (%s). Set level-name in server.properties to the folder of the right one. If that has only level.dat_old, rename it to level.dat", level, strings.Join(worlds, ", "))
+		}
+	}
+	return nil
 }
 
 func exists(root *os.Root, name string) bool {
@@ -296,7 +331,25 @@ func NormalizeLevelName(dataDir string) (string, error) {
 		}
 	}
 	if level == datadir.LevelName || !exists(root, path.Join(level, "level.dat")) {
-		return "", nil
+		// A world with level.dat always comes first, also a Bedrock one.
+		if exists(root, path.Join(datadir.LevelName, "level.dat")) || isBedrockWorld(root, path.Join(bedrockWorlds, datadir.LevelName)) {
+			return "", nil
+		}
+		complete, err := javaWorlds(root, "level.dat")
+		if err != nil {
+			return "", err
+		}
+		save, trace, err := findSave(root, level)
+		switch {
+		case err != nil:
+			return "", err
+		case level == datadir.LevelName && save != SaveNone:
+			return "", nil // It is where the server looks (FindSave).
+		case save == SaveNone || save == SaveReadable && len(complete) > 0:
+			return "", unclearWorld(root, level)
+		case save == SaveDamaged:
+			return "", DamagedError(level, trace)
+		}
 	}
 	if notWorld(level) {
 		return "", fmt.Errorf("level-name %q names the agent's state or lost+found, which hold no world; set level-name to the world's folder", level)
@@ -346,7 +399,7 @@ func nativeFormat(root *os.Root) runtimev1.SoftwareType {
 	if last.Native() {
 		return last
 	}
-	if last == "" && exists(root, "pumpkin.toml") && exists(root, "world/level.dat") && exists(root, "data/ops.json") {
+	if last == "" && exists(root, "pumpkin.toml") && hasLevel(root, datadir.LevelName) && exists(root, "data/ops.json") {
 		return runtimev1.SoftwarePumpkin
 	}
 	return ""
@@ -354,11 +407,10 @@ func nativeFormat(root *os.Root) runtimev1.SoftwareType {
 
 func CheckFormat(root *os.Root, target runtimev1.SoftwareType) error {
 	old := nativeFormat(root)
-	level := exists(root, "world/level.dat")
-	if level && exists(root, "worlds/world/level.dat") {
+	if exists(root, "world/level.dat") && exists(root, "worlds/world/level.dat") {
 		return errors.New("volume contains both Java and Bedrock world paths: use a separate volume per world")
 	}
-	if old != "" && old != target || old == "" && target.Native() && level {
+	if old != "" && old != target || old == "" && target.Native() && hasLevel(root, datadir.LevelName) {
 		return fmt.Errorf("existing world cannot be opened by %s: use a separate volume for each world format", target)
 	}
 	return nil
@@ -377,7 +429,7 @@ func CheckUpgrade(dir string, target runtimev1.SoftwareType, dataVersion int32) 
 	if err := CheckFormat(root, target); err != nil {
 		return 0, err
 	}
-	if target.Native() || !exists(root, "world/level.dat") && !exists(root, "world/level.dat_old") {
+	if target.Native() || !hasLevel(root, datadir.LevelName) {
 		return 0, nil
 	}
 	info, err := Inspect(dir)
