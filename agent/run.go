@@ -309,7 +309,8 @@ func run(ctx context.Context, opts Options) (int, error) {
 			})
 		})
 	}
-	s := &supervisor{opts: opts, state: st, console: con, logs: logs, backups: backups, apiDone: apiDone, unresponsive: unresponsive}
+	s := &supervisor{opts: opts, state: st, console: con, logs: logs, backups: backups, apiDone: apiDone, unresponsive: unresponsive,
+		software: modpack.Software{Type: ri.Type, Version: ri.Version, LoaderVersion: ri.LoaderVersion}}
 	return s.wait(ctx, &wg)
 }
 

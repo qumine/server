@@ -460,3 +460,36 @@ func cacheNames(st *state) map[string]bool {
 	}
 	return keep
 }
+
+// InstalledMods is what the mods folder says to the server's loader. All of it
+// are IDs from the mods' own metadata.
+type InstalledMods struct {
+	// IDs are what the mods go by, and those nested in them.
+	IDs map[string]bool
+	// Missing has the mods that others require though they aren't there, each
+	// with one that requires it.
+	Missing map[string]string
+	// LWJGL are the mods that bring a part of the library that games draw with.
+	LWJGL []string
+}
+
+// ReadInstalledMods reads the mods folder. A mod that can't be read is left out.
+func ReadInstalledMods(ctx context.Context, d *datadir.Dir, sw Software) InstalledMods {
+	s := Syncer{Dir: d}
+	scan := newModScan(ctx, sw, s.dependencyOverrides(sw.Type))
+	out := InstalledMods{IDs: map[string]bool{}, Missing: map[string]string{}}
+	for _, name := range s.installedMods() {
+		m := s.modAt(name, scan)
+		scan.use(m)
+		if m.lwjgl && len(m.ids) > 0 {
+			out.LWJGL = append(out.LWJGL, m.ids[len(m.ids)-1])
+		}
+	}
+	for id := range scan.have {
+		out.IDs[id] = !slices.Contains(loaderIDs, id)
+	}
+	for _, id := range scan.missing() {
+		out.Missing[id] = scan.required[id]
+	}
+	return out
+}

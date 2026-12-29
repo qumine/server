@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- If mods keep a server from starting, the termination message and the log name them by their IDs. [The lines](docs/runtime.md#supervision) come first, as Operator keeps only the first 1024 bytes.
+
 ## 0.9.3 · 2026-12-29
 
 More Modrinth modpacks start. Existing worlds need no migration, and game pins are unchanged. Works with every Operator that supports your current Server release.
