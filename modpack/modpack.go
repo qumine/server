@@ -94,6 +94,7 @@ type state struct {
 	LoaderVersion string        `json:"loaderVersion,omitempty"`
 	Name          string        `json:"name,omitempty"`
 	VersionID     string        `json:"versionId,omitempty"`
+	Settings      *Settings     `json:"settings,omitempty"`
 	Files         []fileRec     `json:"files,omitempty"`
 	Overrides     []overrideRec `json:"overrides,omitempty"`
 	Replaced      []replacedRec `json:"replaced,omitempty"`

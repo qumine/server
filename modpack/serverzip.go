@@ -253,7 +253,7 @@ func (p *Plan) readServerZip(ctx context.Context, r io.ReaderAt, size int64, own
 	if err != nil {
 		return invalid(err)
 	}
-	p.embedded = map[string]*zip.File{}
+	p.embedded, p.Settings = map[string]*zip.File{}, new(Settings)
 	p.LoaderVersion = p.sw.LoaderVersion
 	seen := map[string]bool{}
 	var expanded uint64
@@ -274,6 +274,13 @@ func (p *Plan) readServerZip(ctx context.Context, r io.ReaderAt, size int64, own
 			if err := p.checkServerManifest(ctx, f, buf); err != nil {
 				return err
 			}
+			continue
+		}
+		if name == settingsFile && !mrpack.Excluded(name, p.exclude) {
+			if err := p.readSettings(ctx, f, seen[name], buf); err != nil {
+				return invalid(err)
+			}
+			seen[name] = true
 			continue
 		}
 		if name == mrpack.IndexName {

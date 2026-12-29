@@ -120,7 +120,7 @@ packImport:
 
 If you host the ZIP on your own HTTPS server, replace `file` with `url: https://example.org/server.zip` and omit `packImport`. Link to the file itself, without credentials. `exclude` works as it does for Modrinth packs.
 
-[Install the chart](quickstart.md#install-the-chart) with these values. The agent installs the [supported directories](content.md#server-zip-files) and prepares the loader. It ignores root files such as `server.properties` and the pack's JVM arguments, so copy the author's memory and world settings yourself.
+[Install the chart](quickstart.md#install-the-chart) with these values. The agent installs the [supported directories](content.md#server-zip-files) and prepares the loader. A new world gets the pack's [world type and flight setting](content.md#settings-for-a-new-world). Other root files, the rest of `server.properties` and the pack's JVM arguments are ignored, so copy the author's memory settings yourself.
 
 Back up an existing world before changing mods, and check that the [pack directories](content.md#pack-destinations) on its volume are real directories, not links. To update, supply the new ZIP and checksum together. Keep the previous ZIP with its world backup, because replacing a missing mod after a restore can require the original. To remove the pack, clear both `modpack` and `packImport.existingClaim`.
 

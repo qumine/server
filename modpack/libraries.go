@@ -92,7 +92,7 @@ func (s *Syncer) AdoptLibraries(installed []runtimev1.Addon) {
 		s.Dir.LoadState(stateFile, &st) != nil || st.Pack == "" || strings.HasPrefix(st.Pack, "serverzip:") {
 		return
 	}
-	if err := s.Dir.SaveState(librariesFile, libraries{For: st.selection(installed), Done: exists(root, "world/level.dat")}); err != nil {
+	if err := s.Dir.SaveState(librariesFile, libraries{For: st.selection(installed), Done: exists(root, "world/level.dat") || exists(root, "world/level.dat_old")}); err != nil {
 		s.log().Warn("could not record the installed modpack's libraries", "err", err)
 	}
 }

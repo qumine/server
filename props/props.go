@@ -19,12 +19,18 @@ import (
 type Properties struct {
 	keys []string
 	m    map[string]string
+	// repeated are the keys a parsed file had more than once.
+	repeated map[string]bool
 }
 
 func (p *Properties) Get(key string) (string, bool) {
 	v, ok := p.m[key]
 	return v, ok
 }
+
+// Repeated reports whether the parsed file had key more than once. The last
+// value counts, as in Java.
+func (p *Properties) Repeated(key string) bool { return p.repeated[key] }
 
 // Set keeps the position of an existing key.
 func (p *Properties) Set(key, value string) {
@@ -77,7 +83,14 @@ func Parse(data []byte) *Properties {
 			line = line[:len(line)-1]
 		}
 		k, v := splitKeyValue(line)
-		p.Set(unescape(k), unescape(v))
+		k = unescape(k)
+		if _, ok := p.m[k]; ok {
+			if p.repeated == nil {
+				p.repeated = map[string]bool{}
+			}
+			p.repeated[k] = true
+		}
+		p.Set(k, unescape(v))
 	}
 	return p
 }

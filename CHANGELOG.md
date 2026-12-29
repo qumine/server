@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- A Java server no longer creates a new world in the remains of an old one. If `world/` has saved files but neither `level.dat` nor `level.dat_old`, the server doesn't start and says so. Restore a backup, or move the files away for a new world. A world that a crash left with only `level.dat_old` is found and checked like any other, also in an archive and under its own folder name, unless there is a complete world, and `newWorld` settings no longer touch it. A very first start that v0.9.3 broke off with files already saved stops too. Move those files away. An archive whose only world is in a folder that the server would not use is refused instead of starting a new world beside it. [Details](docs/runtime.md#run).
+- A new world follows the modpack. If a server ZIP's `server.properties` names a `level-type` or sets `allow-flight`, the agent uses them for a world it is about to create, such as `rwg2_continents` for GT New Horizons. Your own `newWorld.levelType` and `allow-flight` property win, and an existing world keeps what it has, also when you install or update a pack. Everything else in the pack's file stays ignored. If one of the two is malformed or set twice, a new world isn't created and the server reports `ModpackInvalid`: correct the file, or add `server.properties` to `exclude`. [Details](docs/content.md#settings-for-a-new-world).
 - If mods keep a server from starting, the termination message and the log name them by their IDs. [The lines](docs/runtime.md#supervision) come first, as Operator keeps only the first 1024 bytes.
 
 ## 0.9.3 · 2026-12-29
