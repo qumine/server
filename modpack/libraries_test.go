@@ -312,8 +312,17 @@ func TestLibrariesOfARunningServer(t *testing.T) {
 	if y.r.hits.Load() != hits {
 		t.Errorf("%d requests for a server that runs", y.r.hits.Load()-hits)
 	}
-	// An update is another choice.
+	// Nor is one brought back that its owner deleted, or anything else changed.
 	y.start(y.r.build(t, packDef{files: []pf{file("mods/chipped.jar", needs+" "), athena}}), "athena chipped")
+	if err := LibrariesWork(y.s.Dir); err != nil {
+		t.Fatal(err)
+	}
+	y.remove("mods/athena.jar")
+	write(t, filepath.Join(y.dir, "mods/mine.jar"), fabricMod(t, "mine", `,"depends":{"athena":"*"}`))
+	y.start(y.r.build(t, packDef{files: []pf{file("mods/chipped.jar", needs+" "), athena}}), "chipped mine")
+	y.remove("mods/mine.jar")
+	// An update is another choice.
+	y.start(spec, "athena chipped")
 }
 
 // A library that its owner replaced isn't fetched before the server may start.
@@ -326,13 +335,12 @@ func TestLibraryReplaced(t *testing.T) {
 	write(t, filepath.Join(y.dir, "mods/mine.jar"), fabricMod(t, "athena", ""))
 	y.offline(func() { y.start(spec, "chipped mine") })
 	y.start(spec, "chipped mine")
+	// The next choice counts it as there.
+	next := y.r.build(t, packDef{files: []pf{file("mods/chipped.jar", fabricMod(t, "chipped", `,"name":"v2","depends":{"athena":"*"}`)), client("mods/athena.jar", fabricMod(t, "athena", ""))}})
+	y.start(next, "chipped mine")
 	if libs := loadLibraries(t, y.dir); len(libs.Added) != 0 || !libs.Done {
 		t.Errorf("journal = %+v", libs)
 	}
-	// Without the replacement, it comes back.
-	y.remove("mods/mine.jar")
-	y.remove(".qumine/" + librariesFile)
-	y.start(spec, "athena chipped")
 }
 
 // Every file of ours is in the journal before it is placed.
@@ -461,6 +469,13 @@ func TestLibrariesOfAnOlderInstallation(t *testing.T) {
 	y.start(spec, "chipped")
 	if y.r.hits.Load() != hits {
 		t.Errorf("%d requests for a server that runs", y.r.hits.Load()-hits)
+	}
+	// A record that can't be read says as little as none.
+	write(t, filepath.Join(y.dir, ".qumine", librariesFile), "{")
+	y.s.AdoptLibraries(nil)
+	y.start(spec, "chipped")
+	if y.r.hits.Load() != hits {
+		t.Errorf("%d requests for a server that runs, with a broken record", y.r.hits.Load()-hits)
 	}
 	// If not, the start completes the pack and leaves the rest alone. Offline
 	// it starts as it did.

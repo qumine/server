@@ -80,12 +80,12 @@ func (st *state) selection(addons []runtimev1.Addon) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// AdoptLibraries takes over a pack that an agent up to v0.9.2 installed, with
-// the mod addons installed then. If the server has saved its world since, its
+// AdoptLibraries takes over a pack whose libraries have no readable record, as
+// an agent up to v0.9.2 leaves it, with the mod addons installed then. If the server has saved its world since, its
 // loader has taken these mods as they are.
 func (s *Syncer) AdoptLibraries(installed []runtimev1.Addon) {
 	var st state
-	if exists(s.Dir.Root(), datadir.StateDir+"/"+librariesFile) || s.Dir.LoadState(stateFile, &st) != nil || st.Pack == "" || strings.HasPrefix(st.Pack, "serverzip:") {
+	if s.loadLibraries().For != "" || s.Dir.LoadState(stateFile, &st) != nil || st.Pack == "" || strings.HasPrefix(st.Pack, "serverzip:") {
 		return
 	}
 	record, err := s.Dir.Root().Lstat(datadir.StateDir + "/" + stateFile)
@@ -97,17 +97,16 @@ func (s *Syncer) AdoptLibraries(installed []runtimev1.Addon) {
 }
 
 // LibrariesWork records that the server was ready: from then on only another
-// selection changes its libraries. One that is gone wasn't needed.
+// selection changes its libraries.
 func LibrariesWork(d *datadir.Dir) error {
 	var libs libraries
 	if err := d.LoadState(librariesFile, &libs); err != nil || libs.For == "" {
 		return err
 	}
-	there := slices.DeleteFunc(slices.Clone(libs.Added), func(l library) bool { return !exists(d.Root(), l.Path) })
-	if libs.Done && len(there) == len(libs.Added) {
+	if libs.Done {
 		return nil
 	}
-	libs.Done, libs.Added = true, there
+	libs.Done = true
 	return d.SaveState(librariesFile, libs)
 }
 
@@ -135,8 +134,7 @@ func (s *Syncer) addLibraries(ctx context.Context, p *Plan, addons []runtimev1.A
 	}
 	libs := s.loadLibraries()
 	selection := st.selection(addons)
-	gone := slices.ContainsFunc(libs.Added, func(l library) bool { return !exists(s.Dir.Root(), l.Path) })
-	if libs.For == selection && libs.Done && !gone {
+	if libs.For == selection && libs.Done {
 		return nil
 	}
 	// Until this is decided, the next start decides.
