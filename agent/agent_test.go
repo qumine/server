@@ -689,11 +689,15 @@ func TestStartFailures(t *testing.T) {
 		{"EULA not accepted", `{"eulaAccepted":false,"software":{"type":"Vanilla","version":"26.3"},"game":{"maxPlayers":5},"jvm":{"garbageCollector":"G1","heapPercentage":75},"timeZone":"UTC","proxyProtocol":"None"}`, "InvalidConfig: "},
 		// Without the lists Operator set, the server would be open.
 		{"access file missing", paperServer, "InvalidConfig: the access file"},
+		{"server gives up with exit code 0", paperServer, "ServerExited: the server stopped before it accepted players (exit code 0)\n"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			h := newHarness(t, c.server)
 			if c.name == "access file missing" {
 				h.opts.Paths.Access, h.opts.Paths.AccessNamed = h.access+".gone", true
+			}
+			if c.name == "server gives up with exit code 0" {
+				t.Setenv("FAKE_START_FAILS", "1")
 			}
 			h.start()
 			if code := h.wait(); code != 1 {
@@ -706,12 +710,51 @@ func TestStartFailures(t *testing.T) {
 			if c.name == "mod not a jar" && !strings.Contains(string(msg), "jar files for Fabric") {
 				t.Errorf("termination message = %q, want the server's loader", msg)
 			}
+			if c.name == "server gives up with exit code 0" && !strings.Contains(string(msg), "Failed to start the minecraft server") {
+				t.Errorf("termination message = %q, want the server's last lines", msg)
+			}
 			if c.name == "EULA not accepted" {
 				if _, err := os.Stat(filepath.Join(h.dataDir, "eula.txt")); !errors.Is(err, os.ErrNotExist) {
 					t.Errorf("eula.txt written: %v", err)
 				}
 			}
 		})
+	}
+}
+
+// Being ready once settles what a server's libraries are.
+func TestReadyServerKeepsItsLibraries(t *testing.T) {
+	h := newHarness(t, vanillaServer)
+	journal := filepath.Join(h.dataDir, ".qumine/libraries.json")
+	if err := os.MkdirAll(filepath.Dir(journal), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(journal, []byte(`{"for":"a pack"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	h.start()
+	h.waitReady()
+	if b, _ := os.ReadFile(journal); !strings.Contains(string(b), `"done": true`) {
+		t.Errorf("journal = %s", b)
+	}
+	h.cancel()
+	h.wait()
+}
+
+// A stop that somebody asked for is no failure, also before the server is ready.
+func TestStopCommandWhileStarting(t *testing.T) {
+	h := newHarness(t, vanillaServer)
+	t.Setenv("FAKE_START_FAILS", "asked")
+	h.start()
+	h.waitOutput("Loading")
+	if code, _ := h.request("POST", "/v1/console", agentv1.ConsoleRequest{Command: "stop"}); code != 204 {
+		t.Fatalf("console %d", code)
+	}
+	if code := h.wait(); code != 0 {
+		t.Fatalf("exit code %d after stop", code)
+	}
+	if msg, _ := os.ReadFile(h.opts.Paths.Termination); len(msg) != 0 {
+		t.Errorf("termination message = %q", msg)
 	}
 }
 

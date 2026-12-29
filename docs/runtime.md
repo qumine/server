@@ -154,7 +154,7 @@ The agent is PID 1 and reaps orphaned processes. It sends console commands to th
 
 - Counting starts after the first successful ping. Any success, live backup or save pause starts it over. An unconfirmed `save-on` blocks the stop.
 - The agent does not kill the process or start it again, so a hung game may still need you.
-- After a clean stop the exit code is 0, so an on-failure restart policy can leave the server down. Set the policy in your container supervisor or Operator.
+- After a clean stop of a server that accepted players the exit code is 0, so an on-failure restart policy can leave the server down. Set the policy in your container supervisor or Operator.
 
 **Stopping.**
 
@@ -162,7 +162,7 @@ The agent is PID 1 and reaps orphaned processes. It sends console commands to th
 - A second signal sends SIGTERM to the game and a third SIGKILL, even while the first still waits for a backup.
 - New backups and save pauses get 409 from then on.
 - A clean `/stop` in game and a stop after SIGTERM both exit 0.
-- After a crash, the agent exits with the server's code and writes `ServerExited` with the last log lines.
+- After a crash, the agent exits with the server's code and writes `ServerExited` with the last log lines. If the server stops with code 0 before it ever accepted players, as Forge and NeoForge do when a mod fails to load, the agent exits 1 and writes `ServerExited` too, unless someone sent it `stop`.
 - If the API fails, the agent stops the server as on SIGTERM, exits 1 and writes `AgentAPIFailed`. `serve --no-server` also exits 1, without a termination message.
 - A running backup is always cancelled, and its temporary file removed, before the agent exits.
 
@@ -232,7 +232,7 @@ Read the report before you upgrade.
 - **World:** compare `savedDataVersion` with `runtime.dataVersion`. If the new one is higher, the game may convert the save, so back up first. A known downgrade fails the check. `savedDataVersion` is missing if the world does not record one.
 - **Modpack changes:** `modpackChanges` lists the paths the upgrade adds, replaces, removes or preserves, including your edits. `saveOriginal` means the old file is kept aside. Unchanged files are not listed. Without a snapshot, the plan assumes an empty volume. An override you deleted stays deleted when the server restarts with the same pack.
 - **Downloads and space:** `modpack.downloadBytes` is the size of the indexed files selected for the server. `modpackChanges.downloadBytes` estimates which of them still have to be downloaded, and `stagingBytes` adds bundled files that are not cached and temporary overrides. The estimates leave out the pack archive, the game, addons, world growth and file system overhead.
-- **Fabric:** `fabric.inspected` counts the mods whose metadata it could read. `fabric.incomplete` and `fabric.unchecked` name the gaps, such as files that are not downloaded yet. It warns about client-only mods, duplicate IDs and missing required mods, but these warnings do not fail the check. It does not look at nested JARs, mods you manage yourself or version ranges between mods.
+- **Fabric:** `fabric.inspected` counts the mods whose metadata it could read. `fabric.incomplete` and `fabric.unchecked` name the gaps, such as files that are not downloaded yet. It can't tell which [mods marked as client-only](content.md#required-mods) the start will add. It warns about client-only mods, duplicate IDs and missing required mods, but these warnings do not fail the check. It does not look at nested JARs, mods you manage yourself or version ranges between mods.
 
 **What it downloads.** The check reads the selected files of a server ZIP, the archives of Bedrock packs, and each addon, one at a time. Of a Modrinth pack it reads the index and requests one byte of each required file. Startup verifies the full checksums. With `--data`, an addon fails with `AddonConflict` if a different file at its destination is not the agent's own or was edited.
 

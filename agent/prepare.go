@@ -119,6 +119,11 @@ func prepare(ctx context.Context, opts Options, cfg *runtimev1.Config, acc *runt
 	}
 	// Fetch and verify the pack before writing any game settings.
 	// Removing a pack frees its paths for individual addons.
+	installed, err := addons.Installed(d)
+	if err != nil {
+		return false, fail(agentv1.ReasonPrepareFailed, err)
+	}
+	packs.AdoptLibraries(installed)
 	if err := packs.Apply(ctx, packPlan); err != nil {
 		return false, packFailure(err)
 	}
@@ -127,6 +132,10 @@ func prepare(ctx context.Context, opts Options, cfg *runtimev1.Config, acc *runt
 	}
 	if err := applyJava(ctx, opts, srv, acc, ri, d); err != nil {
 		return false, err
+	}
+	// It reads the mods the server will run, so it comes after the addons.
+	if err := packs.AddLibraries(ctx, packPlan, srv.Addons); err != nil {
+		return false, packFailure(err)
 	}
 	d.Thaw()
 	retry, err := am.Prepare(ctx, acc)

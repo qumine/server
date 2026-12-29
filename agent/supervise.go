@@ -97,8 +97,18 @@ func (s *supervisor) exited(ctx context.Context, stopping bool, apiErr error) (i
 	if apiErr != nil {
 		return code, apiErr
 	}
-	if code != 0 && !stopping {
+	if stopping {
+		return code, nil
+	}
+	if code != 0 {
 		return code, fail(agentv1.ReasonServerExited, fmt.Errorf("exit code %d\n%s", code, lastLines(s.logs, 20, 3000)))
+	}
+	// Forge and NeoForge exit 0 when a mod keeps the server from starting.
+	s.state.mu.Lock()
+	wasReady := !s.state.lastPing.IsZero()
+	s.state.mu.Unlock()
+	if !wasReady && !s.console.StopAsked() {
+		return code, fail(agentv1.ReasonServerExited, fmt.Errorf("the server stopped before it accepted players (exit code 0)\n%s", lastLines(s.logs, 20, 3000)))
 	}
 	return code, nil
 }

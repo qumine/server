@@ -174,10 +174,11 @@ func (d *Downloader) request(ctx context.Context, rawURL string, firstByte bool)
 	return resp, nil
 }
 
-// Available requests the first byte of a required file. Some CDNs don't
-// support HEAD or ignore Range. Close the response without streaming the
-// rest. The actual installation must still verify the full checksum.
-func (d *Downloader) Available(ctx context.Context, rawURL string, size int64) error {
+// Available requests the first byte of a required file of about size bytes and
+// maxBytes at most. Some CDNs don't support HEAD or ignore Range. Close the
+// response without streaming the rest. The actual installation must still
+// verify the full checksum.
+func (d *Downloader) Available(ctx context.Context, rawURL string, size, maxBytes int64) error {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	resp, err := d.request(ctx, rawURL, size > 0)
@@ -188,8 +189,8 @@ func (d *Downloader) Available(ctx context.Context, rawURL string, size int64) e
 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusPartialContent {
 		return &HTTPError{Status: resp.StatusCode}
 	}
-	if resp.StatusCode == http.StatusOK && resp.ContentLength >= 0 && resp.ContentLength != size {
-		return fmt.Errorf("file has %d bytes, expected %d", resp.ContentLength, size)
+	if resp.StatusCode == http.StatusOK && resp.ContentLength > maxBytes {
+		return fmt.Errorf("file has %d bytes: it %w of %d bytes", resp.ContentLength, ErrTooLarge, maxBytes)
 	}
 	if size == 0 {
 		return nil

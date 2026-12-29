@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	agentv1 "github.com/qumine/server/api/agent/v1"
 	runtimev1 "github.com/qumine/server/api/runtime/v1"
@@ -31,6 +32,8 @@ type packHost struct {
 	mu       sync.Mutex
 	files    map[string][]byte
 	requests map[string]int
+	// clientOnly are files that packs mark as not for servers.
+	clientOnly map[string]bool
 }
 
 func newPackHost(t *testing.T) *packHost {
@@ -72,7 +75,11 @@ func (h *packHost) pack(t *testing.T, files, overrides map[string][]byte) *runti
 	t.Helper()
 	entries := []map[string]any{}
 	for p, b := range files {
-		entries = append(entries, map[string]any{"path": p, "hashes": map[string]string{"sha512": sha512Hex(b)},
+		server := "required"
+		if h.clientOnly[p] {
+			server = "unsupported"
+		}
+		entries = append(entries, map[string]any{"path": p, "env": map[string]string{"client": "required", "server": server}, "hashes": map[string]string{"sha512": sha512Hex(b)},
 			"downloads": []string{h.put(b)}, "fileSize": len(b)})
 	}
 	ix, err := json.Marshal(map[string]any{"formatVersion": 1, "game": "minecraft", "versionId": "1", "name": "Pack",
@@ -390,4 +397,55 @@ func TestCheckModpackUpgrade(t *testing.T) {
 	if m.read("config/local") != "my edit" || m.read("config/update") != "v2" || m.read("mods/old.jar") != "<missing>" || m.read("mods/client.jar") == "<missing>" {
 		t.Fatal("applied changes differ from preview")
 	}
+}
+
+// A library that the pack marks as not for servers comes once the addons are
+// in place, as they may bring it, require it or go.
+func TestLibrariesAfterAddons(t *testing.T) {
+	needs := fabricMetadata(t, `{"id":"chipped","depends":{"athena":"*"}}`)
+	athena, provider := fabricJar(t, "athena"), fabricMetadata(t, `{"id":"athena","version":"9"}`)
+	pack := func(m *moddedServer, mod []byte) *runtimev1.Modpack {
+		m.host.clientOnly = map[string]bool{"mods/athena.jar": true}
+		return m.host.pack(t, map[string][]byte{"mods/pack.jar": mod, "mods/athena.jar": athena}, nil)
+	}
+	step := func(m *moddedServer, pack *runtimev1.Modpack, want []byte, list ...runtimev1.Addon) {
+		t.Helper()
+		if reason, err := m.prepare(pack, list...); reason != "" || err != nil {
+			t.Fatal(reason, err)
+		}
+		if got := m.read("mods/athena.jar"); want == nil && got != "<missing>" || want != nil && got != string(want) {
+			t.Errorf("with %d addons, mods/athena.jar has %d bytes, want %d", len(list), len(got), len(want))
+		}
+	}
+	m := newModdedServer(t)
+	p := pack(m, needs)
+	step(m, p, nil, m.host.addon("other-name", provider))
+	step(m, p, athena)
+	// An addon at its very path, which goes again.
+	step(m, p, provider, m.host.addon("athena", provider))
+	step(m, p, athena)
+
+	// An addon at its path that can't be had, which goes again.
+	missing := m.host.addon("athena", provider)
+	missing.URL += ".gone"
+	if reason, err := m.prepare(p, missing); err == nil {
+		t.Fatal("the addon was installed", reason)
+	}
+	step(m, p, athena)
+
+	// The first start after v0.9.2, of a server that ran, brings an addon.
+	m = newModdedServer(t)
+	p = pack(m, fabricJar(t, "plain"))
+	step(m, p, nil)
+	if err := os.Remove(filepath.Join(m.dir, ".qumine/libraries.json")); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.d.WriteFile("world/level.dat", levelDat(t), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	at := time.Now().Add(time.Hour)
+	if err := os.Chtimes(filepath.Join(m.dir, "world/level.dat"), at, at); err != nil {
+		t.Fatal(err)
+	}
+	step(m, p, athena, m.host.addon("needs-it", needs))
 }

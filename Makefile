@@ -23,6 +23,7 @@ fuzz:
 	go test -run='^$$' -fuzz='^FuzzParse$$' -fuzztime=$(FUZZTIME) ./props
 	go test -run='^$$' -fuzz='^FuzzDataVersion$$' -fuzztime=$(FUZZTIME) ./world
 	go test -run='^$$' -fuzz='^FuzzMinimumVersion$$' -fuzztime=$(FUZZTIME) ./world
+	go test -run='^$$' -fuzz='^FuzzReadMod$$' -fuzztime=$(FUZZTIME) ./modpack
 
 server-build:
 	go build -o bin/ ./cmd/...

@@ -27,22 +27,30 @@ func (s *Syncer) Apply(ctx context.Context, p *Plan) error {
 		return err
 	}
 	if p == nil {
-		if st.empty() {
-			return nil
+		if !st.empty() {
+			if err := s.uninstall(ctx, st); err != nil {
+				return err
+			}
 		}
-		return s.uninstall(ctx, st)
+		s.settleLibraries(st, nil, false)
+		return nil
 	}
 	if p.cached {
 		if st.Pack != p.identity || st.Software != p.sw.key() || st.LoaderVersion != p.sw.LoaderVersion || !slices.Equal(st.Exclude, p.exclude) {
 			return modpackError(agentv1.ReasonModpackConflict, "", "the installed pack changed during preparation")
 		}
-		return s.fastPath(ctx, st, p)
+		if err := s.fastPath(ctx, st, p); err != nil {
+			return err
+		}
+		s.settleLibraries(st, p, false)
+		return nil
 	}
 	files, overrides := p.files, p.overrides
-	overrideBytes, err := s.checkSpace(st, files, overrides)
+	overrideBytes, spare, err := s.checkSpace(st, files, overrides)
 	if err != nil {
 		return err
 	}
+	p.spare = spare
 	// With only mods, installFiles records this before staging any.
 	st.Staging = p.dirs()
 	if len(overrides) > 0 {
@@ -77,6 +85,7 @@ func (s *Syncer) Apply(ctx context.Context, p *Plan) error {
 	if err := s.Dir.SaveState(stateFile, st); err != nil {
 		return err
 	}
+	s.settleLibraries(st, p, false)
 	keep := map[string]bool{}
 	for _, f := range files {
 		keep[sha512Sum(f.SHA512).FileName()] = true
@@ -214,13 +223,13 @@ func (s *Syncer) checkDestinations(st *state, p *Plan) error {
 // checkSpace refuses a pack whose new bytes do not fit the volume's free
 // space less 5%: files neither cached nor installed already, and every
 // override as declared. It returns the overrides' declared total, which
-// caps what applying them writes.
-func (s *Syncer) checkSpace(st *state, files []mrpack.File, overrides []override) (int64, error) {
+// caps what applying them writes, and what is left for more.
+func (s *Syncer) checkSpace(st *state, files []mrpack.File, overrides []override) (overrideBytes, spare int64, err error) {
 	installed := map[string]string{}
 	for _, rec := range st.Files {
 		installed[rec.Path] = rec.SHA512
 	}
-	var need, overrideBytes int64
+	var need int64
 	for _, f := range files {
 		if installed[f.Path] == f.SHA512 || exists(s.Dir.Root(), s.cachePath(sha512Sum(f.SHA512))) {
 			continue
@@ -231,10 +240,11 @@ func (s *Syncer) checkSpace(st *state, files []mrpack.File, overrides []override
 		overrideBytes += int64(min(o.f.UncompressedSize64, mrpack.MaxFileBytes+1))
 	}
 	need += overrideBytes
-	if free := s.freeBytes(); need > free-free/20 {
-		return 0, modpackError(agentv1.ReasonModpackInvalid, "", "the pack needs %d bytes, the volume has %d free (less 5%%)", need, free)
+	free := s.freeBytes()
+	if need > free-free/20 {
+		return 0, 0, modpackError(agentv1.ReasonModpackInvalid, "", "the pack needs %d bytes, the volume has %d free (less 5%%)", need, free)
 	}
-	return overrideBytes, nil
+	return overrideBytes, free - free/20 - need, nil
 }
 
 // pending is one file of the index to install. replace is set when the
@@ -285,6 +295,8 @@ func (s *Syncer) requiredFiles(st *state, files []mrpack.File) ([]pending, error
 			unchanged = func() bool { return s.fileUnchanged(rec) }
 		} else if rec, ok := oldOverrides[f.Path]; ok {
 			unchanged = func() bool { return s.overrideUnchanged(rec, nil) }
+		} else if lib, ok := s.libraryAt(f.Path); ok {
+			unchanged = func() bool { return s.isLibrary(lib) }
 		} else {
 			return nil, modpackError(agentv1.ReasonModpackConflict, f.Path, "exists and was not installed by the runtime; remove it or add an exclude")
 		}
@@ -301,10 +313,14 @@ func (s *Syncer) installFiles(ctx context.Context, st *state, p *Plan) error {
 	if err != nil {
 		return err
 	}
-	if err := forDownloads(ctx, need, func(in pending) error {
-		return s.stageFile(ctx, p, in.f.Path, in.f.Downloads, in.sum, in.f.Size)
-	}); err != nil {
+	failed := s.stage(ctx, p, need)
+	if err := ctx.Err(); err != nil {
 		return err
+	}
+	for _, in := range need {
+		if err := failed[in.f.SHA512]; err != nil {
+			return err
+		}
 	}
 
 	// Only now can we invalidate a successful install. A failed download
@@ -313,6 +329,7 @@ func (s *Syncer) installFiles(ctx context.Context, st *state, p *Plan) error {
 	if err := s.checkpoint(st); err != nil {
 		return err
 	}
+	s.settleLibraries(st, p, true)
 	for _, in := range need {
 		if err := ctx.Err(); err != nil {
 			return err

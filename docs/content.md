@@ -55,8 +55,8 @@ Unsafe paths, symbolic links, duplicate destinations and client manifests fail b
 
 1. **Check the versions.** The pack must name your exact game version and one exact loader: `fabric-loader`, `quilt-loader`, `forge` or `neoforge`. On a mismatch, the server does not start and reports `ModpackIncompatible`.
 2. **Reuse what is installed.** If the checksum, exclusions, software and loader are unchanged, the agent only repairs missing files, from the cache or their original URLs. Your edits to overrides stay. The server does not start if a mod was changed.
-3. **Select server files.** Client-only, excluded and [reserved paths](../modpack/mrpack/mrpack.go) are skipped, among them agent state and world data outside `world/datapacks` and `world/serverconfig`. If an addon already owns a path, remove the addon or exclude the path.
-4. **Download first.** The agent checks that enough space is free and keeps 5% in reserve. It downloads missing files into `cache/qumine/modpack/`, four at a time, trying the mirrors in order, and verifies each SHA-512. If a required download fails, the installed pack stays recorded.
+3. **Select server files.** Client-only, excluded and [reserved paths](../modpack/mrpack/mrpack.go) are skipped, among them agent state and world data outside `world/datapacks` and `world/serverconfig`. If an addon already owns a path, remove the addon or exclude the path. [Mods that a server mod requires](#required-mods) are installed even if the pack marks them as client-only.
+4. **Download first.** The agent checks that enough space is free and keeps 5% in reserve. It downloads missing files into `cache/qumine/modpack/`, four at a time, trying the mirrors in order, and verifies each SHA-512. A file with the right SHA-512 may be up to 64 KiB larger than its `fileSize`, if the volume has space for it. If a required download fails, the installed pack stays recorded.
 5. **Install.** The agent replaces only files it installed and that are unchanged, and adopts identical ones. Another mod at the same path fails with `ModpackConflict`. `server-overrides/` wins over `overrides/`, and overrides you edited stay. Originals of replaced files are kept in `.qumine/modpack-replaced/`, in one folder per pack. If installing the same pack again replaces a different file, that copy goes to a numbered folder such as `<pack>-2/`.
 6. **Remove.** If you remove the pack or exclude a file, the agent removes what it installed, unless it changed since.
 
@@ -64,7 +64,19 @@ The agent records every file in `.qumine/modpack.json`, so an interrupted instal
 
 To update a pack, change `url` and `checksum`. To remove it, delete `modpack`.
 
-Operator holds back content that does not fit. If you configured a `BeforeUpdate` backup, it protects changes to the software, build, loader, addons and pack. To go back to those versions together, use versioned recovery with a saved manifest. A world-only restore keeps the current selection.
+#### Required mods
+
+Some packs mark a library as `"server": "unsupported"` though one of their server mods requires it, and the loader then refuses to start. Once the pack, its overrides and the addons are in place, the agent reads what the mods in `mods/` require. If one is missing that the pack marks this way, the agent installs it and logs `a server mod requires a mod that the modpack marks as not for servers`.
+
+- **Source:** only the pack's own list, with its SHA-512, and only from the hosts Modrinth allows for packs or those that serve this pack and its server files.
+- **Loaders:** Fabric, Quilt, NeoForge, and Forge for Minecraft 1.13 and later. Older Forge mods don't name what they require in a file. The loader's own [dependency overrides](https://docs.fabricmc.net/players/troubleshooting/dependency-overrides) count, also in NeoForge's `config/fml.toml`.
+- **When:** the agent decides once for each selection of pack, loader, `exclude` and mod addons. A library that the new selection doesn't need is removed. Files you change by hand don't start another search, and a library you delete isn't brought back: any change of these settings decides anew.
+- **Never a reason not to start:** the search takes two minutes at most, and everything is downloaded and checked before a file is placed. If something can't be downloaded, the next start tries again, but only until the server has accepted players once. A pack that an agent up to v0.9.2 installed is left alone if the server has a world, and otherwise completed at its next start.
+- **Undo:** add the file to `exclude`, such as `mods/athena-*.jar`. It is removed at the next start.
+
+`.qumine/libraries.json` records which files the agent added. v0.9.2 and earlier don't know it: they run with these files, and never update or remove them. **If you want them gone, exclude them and start once before you go back.**
+
+It doesn't compare versions, and it doesn't find client-only mods that a pack wrongly sends to servers: exclude those.
 
 ### Limits
 
@@ -99,7 +111,7 @@ If a start fails on an addon or pack, it ends with one of these reasons. Operato
 | `AddonConflict` | An addon's path belongs to the modpack, or holds a [file the agent did not install or one changed since](runtime.md#run). |
 | `ModpackDownloadFailed` | The pack, or one of its files from every URL, cannot be downloaded. |
 | `ModpackChecksumMismatch` | The pack or one of its files does not match its checksum. |
-| `ModpackInvalid` | A bad index, an unsafe path, a symbolic link, a file without a SHA-512, a limit exceeded, or not enough space. |
+| `ModpackInvalid` | A bad index, an unsafe path, two different files at one path, a symbolic link, a file without a SHA-512, a limit exceeded, or not enough space. |
 | `ModpackIncompatible` | The pack needs another game version, loader family or loader version. |
 | `ModpackConflict` | A pack's path belongs to an addon, or holds a file the agent did not install or one changed since. |
 | `BedrockPackFailed` | A Bedrock pack failed its download, verification, dependency check or activation. |

@@ -83,6 +83,13 @@ func file(path string) map[string]any {
 	}
 }
 
+// other is file with other content.
+func other(path string) map[string]any {
+	f := file(path)
+	f["hashes"] = map[string]any{"sha512": strings.Repeat("cd", 64)}
+	return f
+}
+
 func index(loader, version string, files ...map[string]any) map[string]any {
 	if files == nil {
 		files = []map[string]any{}
@@ -179,7 +186,14 @@ func TestOpenRefusesBadIndexes(t *testing.T) {
 		{"fileSize over 1 GiB", mutate(func(_, f map[string]any) { f["fileSize"] = MaxFileBytes + 1 })},
 		{"bad env", mutate(func(_, f map[string]any) { f["env"] = map[string]any{"server": "maybe"} })},
 		{"unsafe path", mutate(func(_, f map[string]any) { f["path"] = "../escape.jar" })},
-		{"duplicate path", index("fabric-loader", "1", file("mods/a.jar"), file("mods/a.jar"))},
+		{"backslash traversal", mutate(func(_, f map[string]any) { f["path"] = `mods\..\..\escape.jar` })},
+		{"mixed traversal", mutate(func(_, f map[string]any) { f["path"] = `mods/..\../escape.jar` })},
+		{"leading backslash", mutate(func(_, f map[string]any) { f["path"] = `\escape.jar` })},
+		{"network share", mutate(func(_, f map[string]any) { f["path"] = `\\host\share\a.jar` })},
+		{"drive letter", mutate(func(_, f map[string]any) { f["path"] = `C:\mods\a.jar` })},
+		{"empty segment", mutate(func(_, f map[string]any) { f["path"] = `mods\\a.jar` })},
+		{"other content at the same path", index("fabric-loader", "1", file("mods/a.jar"), other("mods/a.jar"))},
+		{"other content at the same path, in both notations", index("fabric-loader", "1", file("mods/a.jar"), other(`mods\a.jar`))},
 		{"file and directory", index("fabric-loader", "1", file("config/x"), file("config/x/y.toml"))},
 		{"invalid UTF-8", []byte("{\"formatVersion\":1,\"game\":\"minecraft\",\"name\":\"\xff\",\"files\":[]}")},
 		{"data after the object", []byte(`{"formatVersion":1,"game":"minecraft","files":[]} {}`)},
@@ -218,7 +232,15 @@ func TestOpenRefusesBadZips(t *testing.T) {
 		{"symlink override", buildZip(t, ix, entry{name: "overrides/mods", body: "/etc", mode: fs.ModeSymlink | 0o777})},
 		{"duplicate entry", buildZip(t, ix, entry{name: "overrides/a.txt"}, entry{name: "overrides/a.txt"})},
 		{"escaping entry", buildZip(t, ix, entry{name: "overrides/../../x"})},
-		{"backslash entry", buildZip(t, ix, entry{name: `overrides\x`})},
+		{"backslash traversal", buildZip(t, ix, entry{name: `overrides\..\..\x`})},
+		{"mixed traversal", buildZip(t, ix, entry{name: `overrides/..\../x`})},
+		{"backslash traversal outside the overrides", buildZip(t, ix, entry{name: `..\x`})},
+		{"leading backslash", buildZip(t, ix, entry{name: `\x`})},
+		{"drive letter override", buildZip(t, ix, entry{name: `overrides\C:\x`})},
+		{"empty segment", buildZip(t, ix, entry{name: `overrides\a\\b`})},
+		{"duplicate entry in both notations", buildZip(t, ix, entry{name: "overrides/a.txt"}, entry{name: `overrides\a.txt`})},
+		{"backslash symlink", buildZip(t, ix, entry{name: `overrides\mods`, body: "/etc", mode: fs.ModeSymlink | 0o777})},
+		{"index in both notations", buildZip(t, index("fabric-loader", "1", file("config/a.toml")), entry{name: `overrides\config\a.toml`})},
 		{"unsafe override", buildZip(t, ix, entry{name: "overrides/a//b"})},
 		{"override and file", buildZip(t, index("fabric-loader", "1", file("config/a.toml")), entry{name: "server-overrides/config/a.toml"})},
 		{"override over a file's directory", buildZip(t, index("fabric-loader", "1", file("config/a/b.toml")), entry{name: "overrides/config/a"})},
@@ -228,6 +250,45 @@ func TestOpenRefusesBadZips(t *testing.T) {
 				t.Fatalf("err = %v, want ErrInvalid", err)
 			}
 		})
+	}
+}
+
+// Packs that harmless mistakes of the tools that made them left odd.
+func TestOpenTolerates(t *testing.T) {
+	// The Farm 2.0.0 was zipped on Windows. The names are taken as paths once,
+	// never decoded: these two are odd file names, not a way out.
+	twice := file("mods/twice.jar")
+	twice["env"], twice["fileSize"] = map[string]any{"server": "unsupported"}, 4
+	ix := index("forge", "1.21.1-52.0.1-1.21.1", file(`mods\a.jar`), twice, file("mods/twice.jar"), file("mods/%2e%2e%2fb.jar"), file("mods/..%5cc.jar"))
+	p, err := open(buildZip(t, ix,
+		entry{name: `overrides\`},
+		entry{name: `overrides\config\`},
+		entry{name: `overrides\config\c.toml`, body: "c"},
+		entry{name: `client-overrides\options.txt`, body: "client only"},
+		entry{name: `server-overrides/config\d.toml`, body: "d"},
+	))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, f := range p.Index().Files {
+		got = append(got, fmt.Sprintf("%s %s %d", f.Path, f.Server, f.Size))
+	}
+	// A server needs a file listed twice if either entry says so.
+	if want := []string{"mods/a.jar required 5", "mods/twice.jar required 5", "mods/%2e%2e%2fb.jar required 5", "mods/..%5cc.jar required 5"}; !slices.Equal(got, want) {
+		t.Errorf("files = %q, want %q", got, want)
+	}
+	var rels []string
+	_ = p.Overrides(func(rel string, _ *zip.File) error { rels = append(rels, rel); return nil })
+	if !slices.Equal(rels, []string{"config/c.toml", "config/d.toml"}) {
+		t.Errorf("overrides = %q", rels)
+	}
+	// HeroPack-Verse names Forge as Maven does.
+	for version, want := range map[string]string{"1.21.1-52.0.1-1.21.1": "52.0.1", "1.21.1-52.0.1": "52.0.1", "52.0.1": "52.0.1", "1.20.1-52.0.1": "1.20.1-52.0.1"} {
+		ix := &Index{Dependencies: map[string]string{"minecraft": "1.21.1", "forge": version}}
+		if _, v, err := ix.Loader(); err != nil || v != want {
+			t.Errorf("Forge %q = %q, %v, want %q", version, v, err, want)
+		}
 	}
 }
 

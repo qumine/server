@@ -74,7 +74,7 @@ func (s *Syncer) Preview(ctx context.Context, p *Plan, scan *addons.FabricScan) 
 		}
 	} else {
 		if !cached && p.identity != "" {
-			if _, err := s.checkSpace(&st, p.files, p.overrides); err != nil {
+			if _, _, err := s.checkSpace(&st, p.files, p.overrides); err != nil {
 				return nil, err
 			}
 		}

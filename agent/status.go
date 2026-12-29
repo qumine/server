@@ -18,14 +18,17 @@ import (
 
 // state is shared by the API, the monitor and the main loop.
 type state struct {
-	voice        *voice.Bridge
-	mu           sync.Mutex
-	preparing    bool
-	proc         *console.Console // once started
-	stopping     bool
-	ready        bool
-	failures     int
-	lastPing     time.Time
+	voice     *voice.Bridge
+	mu        sync.Mutex
+	preparing bool
+	proc      *console.Console // once started
+	stopping  bool
+	ready     bool
+	failures  int
+	lastPing  time.Time
+	// onReady runs when the server answers for the first time, before it counts
+	// as ready, and after each answer until it returns nil.
+	onReady      func() error
 	failingSince time.Time
 	players      agentv1.Players
 	ticks        *agentv1.Ticks
@@ -206,6 +209,10 @@ func monitor(ctx context.Context, st *state, pingServer func(context.Context, st
 		pctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		status, err := pingServer(pctx, addr, proxy)
 		cancel()
+		// Saved before anybody hears of it, and again if that fails.
+		if err == nil && st.onReady != nil && st.onReady() == nil {
+			st.onReady = nil
+		}
 		st.mu.Lock()
 		was := st.ready
 		at := time.Now()

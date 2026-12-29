@@ -11,11 +11,13 @@ import (
 	"path"
 	"regexp"
 	"slices"
+	"sync"
 	"syscall"
 
 	agentv1 "github.com/qumine/server/api/agent/v1"
 
 	"github.com/qumine/server/fetch"
+	"github.com/qumine/server/modpack/mrpack"
 )
 
 // forDownloads calls fn once for each distinct content, even one needed at
@@ -42,7 +44,7 @@ func (s *Syncer) checkDownloads(ctx context.Context, need []pending) error {
 	return forDownloads(ctx, need, func(in pending) error {
 		var errs []error
 		for _, u := range in.f.Downloads {
-			err := s.Downloader.Available(ctx, u, in.f.Size)
+			err := s.Downloader.Available(ctx, u, in.f.Size, slackSize(in.f.Size))
 			if err == nil {
 				return nil
 			}
@@ -84,19 +86,7 @@ func (s *Syncer) stageFile(ctx context.Context, plan *Plan, p string, urls []str
 	}
 	var errs []error
 	for _, u := range urls {
-		var name string
-		err := fetch.Retry(ctx, 3, func() error {
-			f, n, err := s.Dir.CreateTemp(cacheDir, ".download-")
-			if err != nil {
-				return err
-			}
-			if _, err := s.Downloader.FetchTo(ctx, u, f, sum, size); err != nil {
-				_ = root.Remove(n)
-				return err
-			}
-			name = n
-			return nil
-		})
+		name, err := s.download(ctx, u, sum, size)
 		if err == nil {
 			// Installed files are hard links of the cache.
 			err = root.Chmod(name, 0o644)
@@ -120,6 +110,67 @@ func (s *Syncer) stageFile(ctx context.Context, plan *Plan, p string, urls []str
 		err = errors.New("no download URL")
 	}
 	return downloadError(err, p)
+}
+
+// slackSize is the most a file may have whose index gives it size bytes.
+func slackSize(size int64) int64 { return min(size+mrpack.SizeSlack, mrpack.MaxFileBytes) }
+
+// download fetches a file of at most limit bytes with the checksum into the
+// cache's folder, and returns its temporary name there.
+func (s *Syncer) download(ctx context.Context, u string, sum fetch.Checksum, limit int64) (string, error) {
+	var name string
+	err := fetch.Retry(ctx, 3, func() error {
+		f, n, err := s.Dir.CreateTemp(cacheDir, ".download-")
+		if err != nil {
+			return err
+		}
+		if _, err := s.Downloader.FetchTo(ctx, u, f, sum, limit); err != nil {
+			_ = s.Dir.Root().Remove(n)
+			return err
+		}
+		name = n
+		return nil
+	})
+	return name, err
+}
+
+// stage puts the content of the files into the cache, and returns why for each
+// that it couldn't, by SHA-512. Those larger than the index says come last,
+// once it's known what the others took of the volume's space.
+func (s *Syncer) stage(ctx context.Context, p *Plan, need []pending) map[string]error {
+	var mu sync.Mutex
+	failed := map[string]error{}
+	var larger []pending
+	try := func(in pending, limit int64) error {
+		cached := exists(s.Dir.Root(), s.cachePath(in.sum))
+		err := s.stageFile(ctx, p, in.f.Path, in.f.Downloads, in.sum, limit)
+		if err == nil && !cached {
+			// checkSpace counted the size that the index gives.
+			if fi, err := s.Dir.Root().Lstat(s.cachePath(in.sum)); err == nil {
+				mu.Lock()
+				p.spare += in.f.Size - fi.Size()
+				mu.Unlock()
+			}
+		}
+		return err
+	}
+	_ = forDownloads(ctx, need, func(in pending) error {
+		err := try(in, in.f.Size)
+		mu.Lock()
+		defer mu.Unlock()
+		if errors.Is(err, fetch.ErrTooLarge) && in.f.Size < slackSize(in.f.Size) {
+			larger = append(larger, in)
+		} else if err != nil {
+			failed[in.f.SHA512] = err
+		}
+		return nil
+	})
+	for _, in := range larger {
+		if err := try(in, min(slackSize(in.f.Size), in.f.Size+max(0, p.spare))); err != nil {
+			failed[in.f.SHA512] = err
+		}
+	}
+	return failed
 }
 
 // install puts the cached content at p and returns what it installed.

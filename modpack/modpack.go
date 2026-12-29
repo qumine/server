@@ -109,6 +109,8 @@ type Syncer struct {
 	Log        *slog.Logger
 	// FreeBytes returns the volume's free bytes; nil asks the file system.
 	FreeBytes func() int64
+	// LibrariesBudget bounds the search of AddLibraries; 0 is 2 minutes.
+	LibrariesBudget time.Duration
 }
 
 func (s *Syncer) log() *slog.Logger {
