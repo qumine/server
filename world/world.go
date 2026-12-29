@@ -36,6 +36,9 @@ func Inspect(dataDir string) (agentv1.WorldInfo, error) {
 		return info, nil
 	}
 	f, _, err := datadir.OpenRegular(root, path.Join(datadir.LevelName, "level.dat"))
+	if errors.Is(err, fs.ErrNotExist) {
+		f, _, err = datadir.OpenRegular(root, path.Join(datadir.LevelName, "level.dat_old"))
+	}
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 	case err != nil:
@@ -374,7 +377,7 @@ func CheckUpgrade(dir string, target runtimev1.SoftwareType, dataVersion int32) 
 	if err := CheckFormat(root, target); err != nil {
 		return 0, err
 	}
-	if target.Native() || !exists(root, "world/level.dat") {
+	if target.Native() || !exists(root, "world/level.dat") && !exists(root, "world/level.dat_old") {
 		return 0, nil
 	}
 	info, err := Inspect(dir)

@@ -5,11 +5,14 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"os"
 	"regexp"
 	"strings"
 
 	agentv1 "github.com/qumine/server/api/agent/v1"
+	runtimev1 "github.com/qumine/server/api/runtime/v1"
 
+	"github.com/qumine/server/modpack/mrpack"
 	"github.com/qumine/server/props"
 )
 
@@ -40,6 +43,67 @@ func (s *Settings) Check() error {
 // A world type's name. The mod that brings it decides whether it exists.
 var levelType = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,64}(?::[A-Za-z0-9_./-]{1,64})?$`)
 
+// WorldSettings returns what the pack asks for in a new world, nil for a pack
+// that isn't a server ZIP. A pack that an earlier release installed is opened
+// once more for it. Its installed files and overrides stay as they are.
+func (s *Syncer) WorldSettings(ctx context.Context, spec *runtimev1.Modpack, p *Plan) (*Settings, error) {
+	if spec == nil || p == nil || spec.Format != runtimev1.ModpackServerZip {
+		return nil, nil
+	}
+	if p.Settings == nil {
+		var err error
+		if p.Settings, err = s.readAgain(ctx, spec, p); err != nil {
+			return nil, err
+		}
+	}
+	if !p.cached {
+		return p.Settings, nil // Apply saves them.
+	}
+	var st state
+	if err := s.Dir.LoadState(stateFile, &st); err != nil {
+		return nil, err
+	}
+	if st.Settings == nil && st.Pack == p.identity {
+		st.Settings = p.Settings
+		if err := s.Dir.Update(func() error { return s.Dir.SaveState(stateFile, &st) }); err != nil {
+			return nil, err
+		}
+	}
+	return p.Settings, nil
+}
+
+func (s *Syncer) readAgain(ctx context.Context, spec *runtimev1.Modpack, p *Plan) (*Settings, error) {
+	name, err := s.fetchArchive(ctx, spec, p.sum)
+	if err != nil {
+		return nil, downloadError(err, "")
+	}
+	defer os.Remove(name)
+	q := &Plan{exclude: p.exclude, Settings: new(Settings)}
+	defer q.Close()
+	if q.archive, err = os.Open(name); err != nil {
+		return nil, err
+	}
+	fi, err := q.archive.Stat()
+	if err != nil {
+		return nil, err
+	}
+	files, root, err := q.serverEntries(ctx, q.archive, fi.Size())
+	if err != nil {
+		return nil, &Error{Reason: agentv1.ReasonModpackInvalid, Err: err}
+	}
+	found := false
+	for _, f := range files {
+		if strings.TrimPrefix(f.Name, root) != settingsFile || mrpack.Excluded(settingsFile, p.exclude) {
+			continue
+		}
+		if err := q.readSettings(ctx, f, found, make([]byte, 32<<10)); err != nil {
+			return nil, &Error{Reason: agentv1.ReasonModpackInvalid, Err: err}
+		}
+		found = true
+	}
+	return q.Settings, nil
+}
+
 // readSettings fails only if the archive can't be read.
 func (p *Plan) readSettings(ctx context.Context, f *zip.File, again bool, buf []byte) error {
 	switch {
@@ -58,9 +122,7 @@ func (p *Plan) readSettings(ctx context.Context, f *zip.File, again bool, buf []
 	if err := s.parse(data.Bytes()); err != nil {
 		s = &Settings{Problem: err.Error()}
 	}
-	if *s != (Settings{}) {
-		p.Settings = s
-	}
+	p.Settings = s
 	return nil
 }
 

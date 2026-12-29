@@ -22,14 +22,13 @@ import (
 )
 
 type PropertiesInput struct {
-	Server      runtimev1.ServerConfig
-	Access      *runtimev1.Access
-	Version     string
+	Server  runtimev1.ServerConfig
+	Access  *runtimev1.Access
+	Version string
+	// WorldExists is false only if the server is about to create its world.
 	WorldExists bool
-	// NewWorld says that no trace of a world is there (NoWorld). Only then do
-	// PackLevelType and PackAllowFlight count, which a modpack asks for and
-	// the configuration overrides.
-	NewWorld        bool
+	// PackLevelType and PackAllowFlight are what a modpack asks for in a new
+	// world. The configuration overrides them.
 	PackLevelType   string
 	PackAllowFlight *bool
 	// fromPack are the values a pack set for the current world.
@@ -112,7 +111,7 @@ func render(p *props.Properties, in PropertiesInput) PropertiesResult {
 		setNewWorld(p, in.Version, in.Server.Bootstrap.NewWorld)
 	}
 	res.FromPack = in.fromPack
-	if in.NewWorld {
+	if !in.WorldExists {
 		res.FromPack = setFromPack(p, in, managed)
 	}
 
@@ -283,17 +282,6 @@ func WriteEULA(d *datadir.Dir) error {
 
 func WorldExists(dataDir string) bool {
 	return datadir.Exists(filepath.Join(dataDir, datadir.LevelName, "level.dat")) || datadir.Exists(filepath.Join(dataDir, "worlds", datadir.LevelName, "level.dat"))
-}
-
-// NoWorld reports that dataDir holds no trace of a Java world. A damaged one,
-// or one that can't be read, counts as a world.
-func NoWorld(dataDir string) bool {
-	for _, name := range []string{"level.dat", "level.dat_old", "region"} {
-		if _, err := os.Lstat(filepath.Join(dataDir, datadir.LevelName, name)); !errors.Is(err, os.ErrNotExist) {
-			return false
-		}
-	}
-	return true
 }
 
 // OpPermissionLevel returns op-permission-level from server.properties

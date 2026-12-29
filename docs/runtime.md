@@ -64,6 +64,8 @@ kubectl -n games get configmap survival-server -o jsonpath='{.data.access\.json}
 
 Both reject an unfinished restore and a world in the wrong folder. Neither can tell whether it is the *right* world. See [when to use each policy](helm.md#world-policy).
 
+**Damaged worlds.** Before the agent installs anything, it looks for a Java world. `world/level.dat` or `world/level.dat_old` is a world the game can open. If neither is there but `world/` has other saved files, such as regions, players or data of a mod, the server doesn't start and reports `InvalidConfig`: the game would create a new world in the remains of the old one. Restore a backup or put `level.dat` back. For a new world, move the files away. Datapacks, `serverconfig/`, `paper-world.yml`, `resources.zip`, `icon.png` and `session.lock` don't count. A first start that ended before its world was saved can go on, which `.qumine/new-world.json` records.
+
 **Failures.** The API then starts (`/healthz` 200, `/readyz` 503, status `Starting`) and the agent prepares the volume. If that fails, it exits 1 and writes `<Reason>: <message>` to the termination log. Operator can show the reason in the `Ready` condition. The reasons are `InvalidConfig`, `BootstrapFailed`, `PrepareFailed`, `ConfigFailed` ([managed configuration](#managed-configuration)), `ServerExited`, `AgentAPIFailed`, and those of [addons and packs](content.md#reasons).
 
 **Files.** Links on the volume must be relative and stay inside `/data`, or the start can fail. Each game or plugin configuration file the agent edits can have up to 4 MiB, and each operator or allowlist file 16 MiB. The status report reads only 1 MiB of those lists.
