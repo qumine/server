@@ -1,6 +1,8 @@
 package jvm
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -195,25 +197,55 @@ func TestArgsJndiGuard(t *testing.T) {
 	}
 }
 
+// property is the value of a system property that counts in the end: the JVM
+// takes the last, and puts an argument file's in the file's place.
+func property(t *testing.T, args []string, name string) string {
+	t.Helper()
+	value := ""
+	for _, a := range args {
+		if file, ok := strings.CutPrefix(a, "@"); ok {
+			b, err := os.ReadFile(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if v := property(t, strings.Fields(string(b)), name); v != "" {
+				value = v
+			}
+		} else if v, ok := strings.CutPrefix(a, "-D"+name+"="); ok {
+			value = v
+		}
+	}
+	return value
+}
+
 // Only the packs that need it get the longer limit, since a player who loses
-// the connection stays in the world as long.
+// the connection stays in the world as long. The owner's own value always wins.
 func TestLongJoin(t *testing.T) {
-	const long = "-Dfml.readTimeout=180"
+	argFile := filepath.Join(t.TempDir(), "args.txt")
+	if err := os.WriteFile(argFile, []byte("-Djava.system.class.loader=Loader -jar /launcher.jar"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	for _, tc := range []struct {
 		software runtimev1.SoftwareType
 		version  string
 		mods     int
-		want     bool
+		want     string
 	}{
-		{runtimev1.SoftwareForge, "1.7.10", 217, true}, {runtimev1.SoftwareForge, "1.7.10", 149, false}, {runtimev1.SoftwareForge, "1.7.10", 0, false},
-		{runtimev1.SoftwareForge, "1.12.2", 300, false}, {runtimev1.SoftwareFabric, "1.7.10", 300, false},
+		{runtimev1.SoftwareForge, "1.7.10", 217, "180"}, {runtimev1.SoftwareForge, "1.7.10", 150, "180"}, {runtimev1.SoftwareForge, "1.7.10", 149, ""}, {runtimev1.SoftwareForge, "1.7.10", 0, ""},
+		{runtimev1.SoftwareForge, "1.12.2", 300, ""}, {runtimev1.SoftwareFabric, "1.7.10", 300, ""},
 	} {
-		in := Input{Runtime: &config.RuntimeInfo{Type: tc.software, Version: tc.version, JavaMajor: 8, ServerJar: "/server.jar"}, PackMods: tc.mods,
-			JVM: runtimev1.JVM{HeapPercentage: 75, SystemProperties: []runtimev1.SystemProperty{{Name: "fml.readTimeout", Value: "60"}}}}
-		args, _ := Args(in)
-		at, own := slices.Index(args, long), slices.Index(args, "-Dfml.readTimeout=60")
-		if (at >= 0) != tc.want || own < at {
-			t.Errorf("%s %s with %d mods: %v", tc.software, tc.version, tc.mods, args)
+		for _, launch := range []config.RuntimeInfo{{JavaMajor: 8, ServerJar: "/server.jar"}, {JavaMajor: 21, ArgFile: argFile}} {
+			launch.Type, launch.Version = tc.software, tc.version
+			in := Input{Runtime: &launch, PackMods: tc.mods, JVM: runtimev1.JVM{HeapPercentage: 75}}
+			args, _ := Args(in)
+			if got := property(t, args, "fml.readTimeout"); got != tc.want {
+				t.Errorf("%s %s with %d mods on Java %d: %q, want %q", tc.software, tc.version, tc.mods, launch.JavaMajor, got, tc.want)
+			}
+			in.JVM.SystemProperties = []runtimev1.SystemProperty{{Name: "fml.readTimeout", Value: "60"}}
+			args, _ = Args(in)
+			if got := property(t, args, "fml.readTimeout"); got != "60" {
+				t.Errorf("%s %s with %d mods on Java %d: %q instead of the owner's 60", tc.software, tc.version, tc.mods, launch.JavaMajor, got)
+			}
 		}
 	}
 }

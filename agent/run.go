@@ -229,11 +229,11 @@ func run(ctx context.Context, opts Options) (int, error) {
 	if ri, err = withQueuedLogging(ri); err != nil {
 		return 1, err
 	}
-	mods, err := modpack.IndexPaths(d)
+	mods, err := modpack.CountMods(d)
 	if err != nil {
 		return 1, fail(agentv1.ReasonPrepareFailed, err)
 	}
-	spec := launchSpec(opts, cfg, ri, len(mods))
+	spec := launchSpec(opts, cfg, ri, mods)
 	var measurements *os.File
 	var native *nativeMetrics
 	if ri.Type.Native() {
