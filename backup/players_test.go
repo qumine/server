@@ -311,6 +311,125 @@ func TestLiveBackupNeedsANewLevel(t *testing.T) {
 	})
 }
 
+// Also without any player: a world without level.dat is no backup.
+func TestLiveBackupNeedsANewLevelWithoutPlayers(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := newSavingServer(t, "world/playerdata/a.dat")
+		if err := errors.Join(os.Remove(filepath.Join(s.dir, s.player)), os.Remove(filepath.Join(s.dir, "world/level.dat"))); err != nil {
+			t.Fatal(err)
+		}
+		m := &Manager{DataDir: s.dir, Console: &fakeConsole{}}
+		players := &playerFiles{dir: s.dir, log: m.log()}
+		defer players.close()
+		if _, err := m.saveOffAndFlush(t.Context(), m.log(), players); err == nil || !strings.Contains(err.Error(), "level.dat") {
+			t.Errorf("err = %v", err)
+		}
+	})
+}
+
+// onErr calls f when the context is asked the nth time whether it is done,
+// which Freeze does for every file it lists.
+type onErr struct {
+	context.Context
+	n int
+	f func()
+}
+
+func (c *onErr) Err() error {
+	if c.n--; c.n == 0 {
+		c.f()
+	}
+	return c.Context.Err()
+}
+
+// A player on their first visit has no previous version yet when the folder is
+// listed. They take the diamonds and leave while the statistics are listed,
+// and all of that within one tick of the clock.
+func TestLiveBackupSeesAFirstVisitEndWhileItLists(t *testing.T) {
+	const player = "world/playerdata/8667ba71-b85a-4004-af54-457a9734eed7.dat"
+	s := newSavingServer(t, player)
+	s.write("world/stats/other.json", "{}")
+	if err := os.Remove(filepath.Join(s.dir, player)); err != nil {
+		t.Fatal(err)
+	}
+	s.keepOld = true
+	p := &playerFiles{dir: s.dir, log: slog.New(slog.DiscardHandler)}
+	defer p.close()
+	if err := p.expect(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.WaitForLine(t.Context(), "save-all flush", func(string) bool { return true }); err != nil {
+		t.Fatal(err)
+	}
+	s.frozen = true
+	left := false
+	// Listed are playerdata, the player, then stats.
+	again, err := p.read(&onErr{Context: t.Context(), n: 3, f: func() { left = true; s.takeAndLeave() }})
+	if err != nil || !left || !again {
+		t.Errorf("again = %v, err = %v, left = %v", again, err, left)
+	}
+}
+
+// The same visit, but the file stays away after it was listed.
+func TestLiveBackupNeedsAFileThatItListed(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const player = "world/playerdata/8667ba71-b85a-4004-af54-457a9734eed7.dat"
+		s := newSavingServer(t, player)
+		s.write("world/stats/other.json", "{}")
+		file := filepath.Join(s.dir, player)
+		if err := os.Remove(file); err != nil {
+			t.Fatal(err)
+		}
+		p := &playerFiles{dir: s.dir, log: slog.New(slog.DiscardHandler)}
+		defer p.close()
+		if err := p.expect(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := s.WaitForLine(t.Context(), "save-all flush", func(string) bool { return true }); err != nil {
+			t.Fatal(err)
+		}
+		_, err := p.read(&onErr{Context: t.Context(), n: 3, f: func() {
+			if err := os.Rename(file, file+"_old"); err != nil {
+				t.Error(err)
+			}
+		}})
+		if err == nil || !strings.Contains(err.Error(), player) {
+			t.Errorf("err = %v", err)
+		}
+	})
+}
+
+// Restores and imports keep file times, and a clock can have been wrong. A
+// file that this save didn't touch says nothing about it.
+func TestLiveBackupIgnoresOldFilesFromTheFuture(t *testing.T) {
+	for _, name := range []string{"world/stats/other.json", "world/playerdata/other.dat", "world/playerdata/other.dat_old"} {
+		s := newSavingServer(t, "world/playerdata/a.dat")
+		s.write(name, "{}")
+		future := time.Now().Add(24 * time.Hour)
+		if err := os.Chtimes(filepath.Join(s.dir, name), future, future); err != nil {
+			t.Fatal(err)
+		}
+		if op, files := s.backup(nil); op.Phase != agentv1.PhaseSucceeded || s.saves != 1 || files[name] != "{}" {
+			t.Errorf("%s: %d saves, op = %+v", name, s.saves, op)
+		}
+	}
+}
+
+// Some mods copy the previous version instead of renaming it. That alone must
+// not make every backup fail.
+func TestLiveBackupWithCopiedPreviousVersions(t *testing.T) {
+	s := newSavingServer(t, "world/playerdata/a.dat")
+	s.after = func(int) {
+		now := s.clock
+		s.clock = s.clock.Add(-2 * time.Second) // written with the player, before level.dat
+		s.write(s.player+"_old", "a copy")
+		s.clock = now
+	}
+	if op, _ := s.backup(nil); op.Phase != agentv1.PhaseSucceeded || s.saves != 1 {
+		t.Errorf("%d saves, op = %+v", s.saves, op)
+	}
+}
+
 func TestLiveBackupStopsWhileItListsPlayers(t *testing.T) {
 	s := newSavingServer(t, "world/playerdata/a.dat")
 	ctx, cancel := context.WithCancel(t.Context())

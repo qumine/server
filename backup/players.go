@@ -200,7 +200,10 @@ func (p *playerFiles) read(ctx context.Context) (again bool, err error) {
 		return false, nil
 	}
 	p.saves++
-	level, levelErr := p.levelInfo()
+	level, err := p.newLevel(ctx)
+	if err != nil {
+		return false, err
+	}
 	if p.spool == nil {
 		if err := datadir.CheckStateDir(p.dir); err != nil {
 			return false, err
@@ -227,20 +230,12 @@ func (p *playerFiles) read(ctx context.Context) (again bool, err error) {
 			return false, err
 		}
 	}
-	reason := errPlayersLeft
-	var late string
-	switch {
-	case !p.any():
+	late := p.late(level)
+	if late == "" {
 		return false, nil
-	case levelErr != nil || archive.VersionOf(level) == p.level:
-		reason, late = errNoLevel, datadir.LevelName+"/level.dat"
-	default:
-		if late = p.late(level.ModTime()); late == "" {
-			return false, nil
-		}
 	}
 	if p.saves == maxPlayerSaves || time.Since(p.since) > playerSaveLimit {
-		return false, fmt.Errorf("%w (%d saves, last because of %s)", reason, p.saves, late)
+		return false, fmt.Errorf("%w (%d saves, last because of %s)", errPlayersLeft, p.saves, late)
 	}
 	p.log.Info("the players' files don't belong to the save, saving again", "path", late, "saves", p.saves)
 	return true, sleep(ctx, min(100*time.Millisecond<<(p.saves-1), 5*time.Second))
@@ -251,27 +246,22 @@ var (
 	errNoLevel     = errors.New("the server confirmed the save but did not write world/level.dat, so the save may be incomplete: check the server's log and the free space")
 )
 
-func (p *playerFiles) any() bool {
-	for range p.frozen.Files() {
-		return true
-	}
-	return false
-}
-
 // missing returns a player's file that isn't there, although it was before
-// the save or its previous version is.
+// the save, when the folder was listed, or its previous version is.
 func (p *playerFiles) missing() string {
 	for name := range p.before {
-		if ext := path.Ext(name); ext != ".dat" && ext != ".json" || playerTemp.MatchString(path.Base(name)) {
-			continue
+		if _, ok := p.frozen.Version(name); !ok && required(name) {
+			return name
 		}
-		if _, ok := p.frozen.Version(name); !ok {
+	}
+	for _, name := range p.frozen.Gone() {
+		if required(name) {
 			return name
 		}
 	}
 	for old := range p.frozen.Files() {
-		name, ok := strings.CutSuffix(old, "_old")
-		if !ok || path.Ext(name) != ".dat" {
+		name, ok := strings.CutSuffix(old, archive.PreviousSuffix)
+		if !ok || !required(name) {
 			continue
 		}
 		_, there := p.frozen.Version(name)
@@ -282,31 +272,51 @@ func (p *playerFiles) missing() string {
 	return ""
 }
 
+func required(name string) bool {
+	ext := path.Ext(name)
+	return (ext == ".dat" || ext == ".json") && !playerTemp.MatchString(path.Base(name))
+}
+
 // late returns a player's file that was written after the save, if there is
-// one. Two signs show it:
+// one. Only files that changed since right before the save can be: a restored
+// or imported one can have any time.
 //
-//   - It is newer than level.dat. In a save, the game writes that after the
-//     players, and nobody leaves before the save is done. File times are only
-//     as fine as the kernel's clock tick, so the same time proves nothing.
-//   - It was replaced twice since right before the save. From 1.16, the game
-//     keeps the version before the last as .dat_old. The save writes everyone
-//     online once.
+// In a save, the game writes level.dat after the players, and nobody leaves
+// before the save is done. So a newer file is late. File times are only as
+// fine as the kernel's clock tick, though. With the same time, the file is late
+// if it was replaced twice since right before the save, because the save
+// writes everyone online once. From 1.16 that shows in the previous version,
+// which the game keeps. Before that, it doesn't show.
 func (p *playerFiles) late(level time.Time) string {
 	for name, written := range p.frozen.Files() {
+		if v, _ := p.frozen.Version(name); v == p.before[name] || written.Before(level) {
+			continue
+		}
 		if written.After(level) {
 			return name
 		}
-		old, ok := p.frozen.Version(name + "_old")
-		if !ok || path.Ext(name) != ".dat" || old == p.before[name+"_old"] || old == p.before[name] {
-			continue
+		previous := p.frozen.Previous(name)
+		if previous != p.before[name] && previous != p.before[name+archive.PreviousSuffix] {
+			return name
 		}
-		// It was replaced once more after it was read.
-		if v, _ := p.frozen.Version(name); v == old {
-			continue
-		}
-		return name
 	}
 	return ""
+}
+
+// newLevel returns when the save wrote level.dat. The game replaces it by
+// renaming two others too, so it can be away for a moment.
+func (p *playerFiles) newLevel(ctx context.Context) (time.Time, error) {
+	for start := time.Now(); ; {
+		if fi, err := p.levelInfo(); err == nil && archive.VersionOf(fi) != p.level {
+			return fi.ModTime(), nil
+		}
+		if time.Since(start) > playerFileGap {
+			return time.Time{}, errNoLevel
+		}
+		if err := sleep(ctx, 50*time.Millisecond); err != nil {
+			return time.Time{}, err
+		}
+	}
 }
 
 func (p *playerFiles) levelInfo() (fs.FileInfo, error) {

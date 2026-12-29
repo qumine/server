@@ -22,6 +22,7 @@ import (
 type Frozen struct {
 	paths   []string // also those that didn't exist
 	entries []frozenEntry
+	gone    []string // listed, but no longer there to be read
 	spool   *os.File
 }
 
@@ -31,8 +32,13 @@ type frozenEntry struct {
 	mode         fs.FileMode
 	mtime        time.Time
 	inode        uint64
+	previous     Version // of name + PreviousSuffix, right after the file was read
 	offset, size int64
 }
+
+// PreviousSuffix is what the game adds to the name of a .dat file when it
+// puts a new version in its place.
+const PreviousSuffix = "_old"
 
 // Version tells one version of a file from the next, if a program replaces
 // the file instead of writing into it. A new name doesn't change it.
@@ -56,7 +62,7 @@ const unsteadyReads = 5
 // Freeze copies the files at paths, and in folders there, to spool. Those
 // written last come first, since they are the likeliest to be written again.
 // No path may lead through a symbolic link. Links in a folder are kept as
-// links. A file that is gone by the time it is read is left out: check Version.
+// links. A file that is gone by the time it is read is left out: see Gone.
 func Freeze(ctx context.Context, dir string, paths []string, spool *os.File) (*Frozen, error) {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
@@ -106,9 +112,15 @@ func Freeze(ctx context.Context, dir string, paths []string, spool *os.File) (*F
 		if e.mode.IsRegular() {
 			e.offset = offset
 			if err := e.read(ctx, root, spool, buf); errors.Is(err, fs.ErrNotExist) {
+				z.gone = append(z.gone, e.name)
 				continue
 			} else if err != nil {
 				return nil, fmt.Errorf("reading %s: %w", e.name, err)
+			}
+			if strings.HasSuffix(e.name, ".dat") {
+				if fi, err := root.Lstat(e.name + PreviousSuffix); err == nil {
+					e.previous = VersionOf(fi)
+				}
 			}
 			offset += e.size
 		}
@@ -168,6 +180,19 @@ func (z *Frozen) Version(name string) (Version, bool) {
 	}
 	return Version{inode: z.entries[i].inode, modified: z.entries[i].mtime.UnixNano()}, true
 }
+
+// Previous returns the previous version of a .dat file, as it was right after
+// the file was read, not when the folder was listed. It is zero without one.
+func (z *Frozen) Previous(name string) Version {
+	i, ok := slices.BinarySearchFunc(z.entries, name, func(e frozenEntry, name string) int { return cmp.Compare(e.name, name) })
+	if !ok {
+		return Version{}
+	}
+	return z.entries[i].previous
+}
+
+// Gone returns the files that disappeared before they could be read.
+func (z *Frozen) Gone() []string { return z.gone }
 
 // Files returns the names of the files that were read, and when each was
 // written.
