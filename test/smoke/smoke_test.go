@@ -208,7 +208,7 @@ func runImage(t *testing.T, key, image string) {
 		checkRestart(t, pin, image, dir, dataDir)
 		return
 	}
-	// Only Paper and its forks have a PROXY protocol setting, since 1.18.
+	// Only Paper and its forks have a PROXY protocol setting, since 1.18.2.
 	proxy := (runtimev1.Software{Type: pin.Software.Type(), Version: version}).SupportsProxyV2()
 	proxyProtocol := "None"
 	if proxy {

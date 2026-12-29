@@ -18,35 +18,42 @@ import (
 	"github.com/qumine/server/datadir"
 )
 
-// paperGlobalConfig is Paper's global configuration file (1.19+).
+// paperGlobalConfig is Paper's global configuration file since 1.19.
 const paperGlobalConfig = "config/paper-global.yml"
 
-// legacyPaperConfig is the pre-1.19 file Paper migrates from when
-// config/paper-global.yml does not exist yet.
+// legacyPaperConfig is the file Paper reads before 1.19. Later versions move
+// one they find into paperGlobalConfig.
 const legacyPaperConfig = "paper.yml"
 
-// ConfigurePaper sets proxies.proxy-protocol and turns off Velocity and
-// BungeeCord forwarding: both trust identities a proxy forwards, which
-// would defeat online-mode, and the gateway is not such a proxy. With only
-// a legacy paper.yml (a pre-1.19 import) the settings go there, so Paper's
-// migration carries them over.
-func ConfigurePaper(d *datadir.Dir, proxyProtocol bool) error {
-	return d.Update(func() error { return configurePaper(d, proxyProtocol) })
+// ConfigurePaper sets proxy-protocol in the file that version reads, and
+// turns off Velocity and BungeeCord forwarding: both trust identities a proxy
+// forwards, which would defeat online-mode, and the gateway is not such a
+// proxy. Since 1.19 an older paper.yml, from an import or an upgrade, gets the
+// settings too, so Paper's migration carries them over.
+func ConfigurePaper(d *datadir.Dir, version string, proxyProtocol bool) error {
+	return d.Update(func() error { return configurePaper(d, version, proxyProtocol) })
 }
 
-func configurePaper(d *datadir.Dir, proxyProtocol bool) error {
-	if !datadir.Exists(filepath.Join(d.Path, paperGlobalConfig)) && datadir.Exists(filepath.Join(d.Path, legacyPaperConfig)) {
+func configurePaper(d *datadir.Dir, version string, proxyProtocol bool) error {
+	current := atLeast(version, 19, 0)
+	legacy := datadir.Exists(filepath.Join(d.Path, legacyPaperConfig))
+	// Paper creates a missing file with everything off.
+	if legacy || !current && proxyProtocol {
 		if err := mergeYAML(d, legacyPaperConfig, []yamlValue{
 			yamlScalar("settings.proxy-protocol", strconv.FormatBool(proxyProtocol)),
 			yamlScalar("settings.velocity-support.enabled", "false"),
 		}); err != nil {
 			return err
 		}
-	} else if err := mergeYAML(d, paperGlobalConfig, []yamlValue{
-		yamlScalar("proxies.proxy-protocol", strconv.FormatBool(proxyProtocol)),
-		yamlScalar("proxies.velocity.enabled", "false"),
-	}); err != nil {
-		return err
+	}
+	// Beside a paper.yml still to migrate, Paper creates the new file itself.
+	if current && (!legacy || datadir.Exists(filepath.Join(d.Path, paperGlobalConfig))) {
+		if err := mergeYAML(d, paperGlobalConfig, []yamlValue{
+			yamlScalar("proxies.proxy-protocol", strconv.FormatBool(proxyProtocol)),
+			yamlScalar("proxies.velocity.enabled", "false"),
+		}); err != nil {
+			return err
+		}
 	}
 	// spigot.yml defaults to bungeecord: false; only fix an existing file.
 	if datadir.Exists(filepath.Join(d.Path, "spigot.yml")) {

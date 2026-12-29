@@ -196,6 +196,19 @@ func validateNative(s *runtimev1.ServerConfig) []error {
 	return errs
 }
 
+// CheckProxyV2 says what to do about software that can't read a PROXY v2
+// header, or returns nil.
+func CheckProxyV2(sw runtimev1.Software) error {
+	if sw.SupportsProxyV2() {
+		return nil
+	}
+	got := fmt.Sprintf("%s %s", sw.Type, sw.Version)
+	if sw.Build != "" {
+		got += " build " + sw.Build
+	}
+	return fmt.Errorf("server.proxyProtocol V2 needs Paper from 1.18.2 build 360, Purpur from 1.18.2 build 1630, Leaf, Folia, or Pumpkin from 26.4, got %s: choose a newer version or build, or set proxyProtocol to None", got)
+}
+
 func validateNetwork(s *runtimev1.ServerConfig) []error {
 	var errs []error
 	if s.Bedrock && s.Software.Type != runtimev1.SoftwarePumpkin {
@@ -207,8 +220,8 @@ func validateNetwork(s *runtimev1.ServerConfig) []error {
 	switch s.ProxyProtocol {
 	case runtimev1.ProxyProtocolNone:
 	case runtimev1.ProxyProtocolV2:
-		if !s.Software.SupportsProxyV2() {
-			errs = append(errs, fmt.Errorf("server.proxyProtocol V2 needs Paper, Purpur, Leaf, Folia or Pumpkin with PROXY support, got %s %s", s.Software.Type, s.Software.Version))
+		if err := CheckProxyV2(s.Software); err != nil {
+			errs = append(errs, err)
 		}
 	default:
 		errs = append(errs, fmt.Errorf("server.proxyProtocol %q is unknown", s.ProxyProtocol))
