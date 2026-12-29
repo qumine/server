@@ -32,7 +32,7 @@ func (s *Syncer) Apply(ctx context.Context, p *Plan) error {
 				return err
 			}
 		}
-		s.settleLibraries(nil)
+		s.settleLibraries(st, nil, false)
 		return nil
 	}
 	if p.cached {
@@ -42,7 +42,7 @@ func (s *Syncer) Apply(ctx context.Context, p *Plan) error {
 		if err := s.fastPath(ctx, st, p); err != nil {
 			return err
 		}
-		s.settleLibraries(p)
+		s.settleLibraries(st, p, false)
 		return nil
 	}
 	files, overrides := p.files, p.overrides
@@ -85,6 +85,7 @@ func (s *Syncer) Apply(ctx context.Context, p *Plan) error {
 	if err := s.Dir.SaveState(stateFile, st); err != nil {
 		return err
 	}
+	s.settleLibraries(st, p, false)
 	keep := map[string]bool{}
 	for _, f := range files {
 		keep[sha512Sum(f.SHA512).FileName()] = true
@@ -328,7 +329,7 @@ func (s *Syncer) installFiles(ctx context.Context, st *state, p *Plan) error {
 	if err := s.checkpoint(st); err != nil {
 		return err
 	}
-	s.settleLibraries(p)
+	s.settleLibraries(st, p, true)
 	for _, in := range need {
 		if err := ctx.Err(); err != nil {
 			return err

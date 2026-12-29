@@ -425,6 +425,14 @@ func TestLibrariesAfterAddons(t *testing.T) {
 	step(m, p, provider, m.host.addon("athena", provider))
 	step(m, p, athena)
 
+	// An addon at its path that can't be had, which goes again.
+	missing := m.host.addon("athena", provider)
+	missing.URL += ".gone"
+	if reason, err := m.prepare(p, missing); err == nil {
+		t.Fatal("the addon was installed", reason)
+	}
+	step(m, p, athena)
+
 	// The first start after v0.9.2, of a server that ran, brings an addon.
 	m = newModdedServer(t)
 	p = pack(m, fabricJar(t, "plain"))

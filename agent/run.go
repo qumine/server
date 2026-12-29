@@ -174,10 +174,14 @@ func run(ctx context.Context, opts Options) (int, error) {
 		bm = &access.BedrockManager{Dir: d, Log: log, Online: st.onlinePlayers}
 		st.bedrockAccess = bm
 	}
-	st.onReady = func() {
-		if err := modpack.LibrariesWork(d); err != nil {
-			log.Warn("could not record that the server runs with its mods", "err", err)
+	warned := false
+	st.onReady = func() error {
+		err := modpack.LibrariesWork(d)
+		if err != nil && !warned {
+			warned = true
+			log.Warn("could not record that the server runs with its mods; trying again at the next ping", "err", err)
 		}
+		return err
 	}
 	logs := console.NewBuffer(10000)
 	con := console.New(logs)

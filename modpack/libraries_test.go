@@ -3,8 +3,12 @@ package modpack
 import (
 	"archive/zip"
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
+	"log/slog"
 	"maps"
 	"net/http"
 	"os"
@@ -321,6 +325,17 @@ func TestLibrariesOfARunningServer(t *testing.T) {
 	write(t, filepath.Join(y.dir, "mods/mine.jar"), fabricMod(t, "mine", `,"depends":{"athena":"*"}`))
 	y.start(y.r.build(t, packDef{files: []pf{file("mods/chipped.jar", needs+" "), athena}}), "chipped mine")
 	y.remove("mods/mine.jar")
+	// It also ran if nothing could be recorded before that.
+	next := y.r.build(t, packDef{files: []pf{file("mods/chipped.jar", needs+"  "), athena}})
+	plan, err := y.s.Check(t.Context(), next, fabric, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer plan.Close()
+	if err := errors.Join(y.s.Apply(t.Context(), plan), LibrariesWork(y.s.Dir)); err != nil {
+		t.Fatal(err)
+	}
+	y.start(next, "chipped")
 	// An update is another choice.
 	y.start(spec, "athena chipped")
 }
@@ -414,6 +429,11 @@ func TestLibrariesOfOtherPacks(t *testing.T) {
 		t.Errorf("journal = %+v", libs)
 	}
 	y.start(spec, "athena chipped")
+	// So has another, with the same content among its overrides.
+	override := y.r.build(t, packDef{files: []pf{chipped}, entries: map[string]string{"overrides/mods/athena.jar": athena.body}})
+	y.start(override, "athena chipped")
+	y.start(override, "athena chipped")
+	y.start(spec, "athena chipped")
 	// Another one doesn't list it, and one doesn't need it.
 	y.start(y.r.build(t, packDef{files: []pf{chipped}}), "chipped")
 	y.start(spec, "athena chipped")
@@ -449,21 +469,26 @@ func TestLibrariesOfAnOlderInstallation(t *testing.T) {
 	spec := y.r.build(t, packDef{files: []pf{file("mods/chipped.jar", fabricMod(t, "chipped", `,"depends":{"athena":"*"}`)), client("mods/athena.jar", fabricMod(t, "athena", ""))},
 		entries: map[string]string{"overrides/config/a.toml": "a"}})
 	y.start(spec, "athena chipped")
-	old := func(saved time.Duration) {
+	old := func(world bool) {
 		t.Helper()
+		y.remove("world")
 		y.remove("mods/athena.jar")
 		y.remove(".qumine/" + librariesFile)
 		y.remove("config/a.toml")
-		write(t, filepath.Join(y.dir, "world/level.dat"), "saved")
-		at := time.Now().Add(saved)
-		if err := os.Chtimes(filepath.Join(y.dir, "world/level.dat"), at, at); err != nil {
-			t.Fatal(err)
+		if world {
+			// The older agent may have repaired a file since, so the times say
+			// nothing.
+			write(t, filepath.Join(y.dir, "world/level.dat"), "saved")
+			at := time.Now().Add(-time.Hour)
+			if err := os.Chtimes(filepath.Join(y.dir, "world/level.dat"), at, at); err != nil {
+				t.Fatal(err)
+			}
 		}
 		y.s.AdoptLibraries(nil)
 	}
-	// If the server has saved its world since, it runs: nothing is changed or
-	// even asked for, whatever the metadata says.
-	old(time.Hour)
+	// With a world, it counts as one that ran: nothing is changed or even asked
+	// for, whatever the metadata says.
+	old(true)
 	hits := y.r.hits.Load()
 	y.start(spec, "chipped")
 	y.start(spec, "chipped")
@@ -477,14 +502,114 @@ func TestLibrariesOfAnOlderInstallation(t *testing.T) {
 	if y.r.hits.Load() != hits {
 		t.Errorf("%d requests for a server that runs, with a broken record", y.r.hits.Load()-hits)
 	}
-	// If not, the start completes the pack and leaves the rest alone. Offline
-	// it starts as it did.
-	old(-time.Hour)
+	// Without one, nobody ever could join. The start completes the pack and
+	// leaves the rest alone. Offline it starts as it did.
+	old(false)
 	y.offline(func() { y.start(spec, "chipped") })
 	y.start(spec, "athena chipped")
 	if got := read(t, filepath.Join(y.dir, "config/a.toml")); got != "<missing>" {
 		t.Error("a deleted override came back")
 	}
+}
+
+// A pack that this agent installs is decided about, also if the start fails
+// before that and the server has a world already.
+func TestLibrariesOfAFailedStart(t *testing.T) {
+	y := newSyncing(t)
+	write(t, filepath.Join(y.dir, "world/level.dat"), "saved")
+	spec := y.r.build(t, packDef{files: []pf{file("mods/chipped.jar", fabricMod(t, "chipped", `,"depends":{"athena":"*"}`)), client("mods/athena.jar", fabricMod(t, "athena", ""))}})
+	failed := func() {
+		t.Helper()
+		plan, err := y.s.Check(t.Context(), spec, fabric, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer plan.Close()
+		if err := y.s.Apply(t.Context(), plan); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range 2 {
+		failed()
+		y.s.AdoptLibraries(nil)
+		y.start(spec, "athena chipped")
+		// Once more, after a removal of the pack from a server that ran.
+		if err := LibrariesWork(y.s.Dir); err != nil {
+			t.Fatal(err)
+		}
+		y.start(nil, "")
+		if err := LibrariesWork(y.s.Dir); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// A library becomes a file of the pack. Wherever that is interrupted, by an
+// error or for good, the retry goes on, and so does the way back.
+func TestLibraryTakenOverByThePack(t *testing.T) {
+	needs := fabricMod(t, "needs", `,"depends":{"athena":"*"}`)
+	for _, back := range []bool{false, true} {
+		for _, hard := range []bool{false, true} {
+			for at := 1; at <= 3; at++ {
+				t.Run(fmt.Sprintf("back %v, hard %v, at file %d", back, hard, at), func(t *testing.T) {
+					y := newSyncing(t)
+					v1 := y.r.build(t, packDef{files: []pf{file("mods/needs.jar", needs), client("mods/athena.jar", fabricMod(t, "athena", ""))}})
+					y.start(v1, "athena needs")
+					if err := LibrariesWork(y.s.Dir); err != nil {
+						t.Fatal(err)
+					}
+					v2 := y.r.build(t, packDef{files: []pf{file("mods/a.jar", fabricMod(t, "a", "")), file("mods/athena.jar", fabricMod(t, "athena", `,"name":"v2"`)), file("mods/z.jar", fabricMod(t, "z", "")), file("mods/needs.jar", needs)}})
+					ctx, cancel := context.WithCancel(t.Context())
+					defer cancel()
+					y.s.Log = slog.New(&interrupter{Handler: slog.DiscardHandler, at: at, stop: func() {
+						if cancel(); hard {
+							panic("killed")
+						}
+					}})
+					func() {
+						defer func() { _ = recover() }()
+						if err := y.s.Sync(ctx, v2, fabric, nil); err == nil {
+							t.Fatal("not interrupted")
+						}
+					}()
+					y.s.Log = nil
+					switch {
+					case back && hard:
+						// Of a file placed right before the agent was killed, no
+						// record tells, whoever brought it.
+						if err := y.s.Sync(t.Context(), v1, fabric, nil); err != nil || !strings.Contains(installedMods(t, y.dir), "athena") {
+							t.Errorf("mods = %q, %v", installedMods(t, y.dir), err)
+						}
+						return
+					case back:
+						y.start(v1, "athena needs")
+					default:
+						y.start(v2, "a athena needs z")
+					}
+					// Whoever has it now, it goes with the pack.
+					y.start(nil, "")
+				})
+			}
+		}
+	}
+}
+
+// An interrupter stops at the file that the agent has installed as the at-th.
+type interrupter struct {
+	slog.Handler
+	at   int
+	stop func()
+}
+
+func (i *interrupter) Enabled(context.Context, slog.Level) bool { return true }
+
+func (i *interrupter) Handle(_ context.Context, r slog.Record) error {
+	if r.Message == "installed modpack file" {
+		if i.at--; i.at == 0 {
+			i.stop()
+		}
+	}
+	return nil
 }
 
 // Metadata is whatever a mod's author wrote.

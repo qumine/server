@@ -42,7 +42,8 @@ const (
 // libraries is .qumine/libraries.json, apart from the pack's own record: the
 // pack is whole without them.
 type libraries struct {
-	// For is the selection that was decided, and Done whether for good.
+	// For is the selection that was decided, or empty before that, and Done
+	// whether for good.
 	For  string `json:"for,omitempty"`
 	Done bool   `json:"done,omitempty"`
 	// Added are the files that are ours. It's written before they are placed,
@@ -81,17 +82,17 @@ func (st *state) selection(addons []runtimev1.Addon) string {
 }
 
 // AdoptLibraries takes over a pack whose libraries have no readable record, as
-// an agent up to v0.9.2 leaves it, with the mod addons installed then. If the server has saved its world since, its
-// loader has taken these mods as they are.
+// an agent up to v0.9.2 leaves it, with the mod addons installed then. If there
+// is a world, the server counts as one that ran with these mods. Whether it did
+// so with this very pack, nothing tells for sure.
 func (s *Syncer) AdoptLibraries(installed []runtimev1.Addon) {
 	var st state
-	if s.loadLibraries().For != "" || s.Dir.LoadState(stateFile, &st) != nil || st.Pack == "" || strings.HasPrefix(st.Pack, "serverzip:") {
+	root := s.Dir.Root()
+	if exists(root, datadir.StateDir+"/"+librariesFile) && s.Dir.LoadState(librariesFile, new(libraries)) == nil ||
+		s.Dir.LoadState(stateFile, &st) != nil || st.Pack == "" || strings.HasPrefix(st.Pack, "serverzip:") {
 		return
 	}
-	record, err := s.Dir.Root().Lstat(datadir.StateDir + "/" + stateFile)
-	level, levelErr := s.Dir.Root().Lstat("world/level.dat")
-	saved := err == nil && levelErr == nil && level.ModTime().After(record.ModTime())
-	if err := s.Dir.SaveState(librariesFile, libraries{For: st.selection(installed), Done: saved}); err != nil {
+	if err := s.Dir.SaveState(librariesFile, libraries{For: st.selection(installed), Done: exists(root, "world/level.dat")}); err != nil {
 		s.log().Warn("could not record the installed modpack's libraries", "err", err)
 	}
 }
@@ -100,11 +101,8 @@ func (s *Syncer) AdoptLibraries(installed []runtimev1.Addon) {
 // selection changes its libraries.
 func LibrariesWork(d *datadir.Dir) error {
 	var libs libraries
-	if err := d.LoadState(librariesFile, &libs); err != nil || libs.For == "" {
+	if err := d.LoadState(librariesFile, &libs); err != nil || libs.Done || !exists(d.Root(), datadir.StateDir+"/"+librariesFile) {
 		return err
-	}
-	if libs.Done {
-		return nil
 	}
 	libs.Done = true
 	return d.SaveState(librariesFile, libs)
@@ -134,8 +132,13 @@ func (s *Syncer) addLibraries(ctx context.Context, p *Plan, addons []runtimev1.A
 	}
 	libs := s.loadLibraries()
 	selection := st.selection(addons)
-	if libs.For == selection && libs.Done {
+	switch {
+	case libs.Done && libs.For == selection:
 		return nil
+	case libs.Done && libs.For == "":
+		// It ran, though this couldn't be recorded before.
+		libs.For = selection
+		return s.Dir.SaveState(librariesFile, libs)
 	}
 	// Until this is decided, the next start decides.
 	libs.For, libs.Done = selection, false
@@ -169,18 +172,8 @@ func (s *Syncer) findLibraries(ctx context.Context, st *state, p *Plan, libs *li
 			return nil, nil, err
 		}
 	}
-	// A file that someone changed is theirs. One that an older agent has made
-	// part of the pack meanwhile is the pack's.
-	own := map[string]bool{}
-	for _, f := range st.Files {
-		own[f.Path] = true
-	}
-	for _, o := range st.Overrides {
-		own[o.Path] = true
-	}
-	libs.Added = slices.DeleteFunc(libs.Added, func(l library) bool {
-		return own[l.Path] || exists(s.Dir.Root(), l.Path) && !s.isLibrary(l)
-	})
+	// A file that someone changed is theirs.
+	libs.Added = slices.DeleteFunc(libs.Added, func(l library) bool { return exists(s.Dir.Root(), l.Path) && !s.isLibrary(l) })
 	scan := newModScan(ctx, p.sw, s.dependencyOverrides(p.sw.Type))
 	for _, name := range s.installedMods() {
 		if !slices.ContainsFunc(libs.Added, func(l library) bool { return l.Path == name }) {
@@ -257,30 +250,53 @@ func (s *Syncer) dropLibraries(libs *libraries, drop []library) error {
 }
 
 // settleLibraries makes way for the pack's own files and the addons, before
-// these are installed. Those that the pack still lists stay, until
-// AddLibraries has decided. No pack, or a server ZIP, has none.
-func (s *Syncer) settleLibraries(p *Plan) {
+// these are installed, and gives up what the pack has recorded as its own in
+// st. Those that the pack still lists stay, until AddLibraries has decided. No
+// pack, or a server ZIP, has none. fresh is whether the pack isn't installed
+// yet as it is to be.
+//
+// Whatever changes here, AddLibraries has to decide anew, also for a selection
+// that was decided before. That is recorded before a file goes.
+func (s *Syncer) settleLibraries(st *state, p *Plan, fresh bool) {
 	libs := s.loadLibraries()
-	var packs, drop []library
+	none := p == nil || p.spec == nil
+	var kept, drop []library
 	for _, l := range libs.Added {
 		at := func(f mrpack.File) bool { return f.Path == l.Path }
+		if st.owns(l.Path) {
+			continue
+		}
+		kept = append(kept, l)
 		switch {
-		case p == nil || p.spec == nil, p.owned != nil && p.owned(l.Path):
+		case none, p.owned != nil && p.owned(l.Path):
 			drop = append(drop, l)
 		case !p.indexed:
 		case slices.ContainsFunc(p.files, at), slices.ContainsFunc(p.overrides, func(o override) bool { return o.rel == l.Path }):
-			packs = append(packs, l) // it installs that itself now
+			// Ours until the pack has recorded what replaces it.
 		case !slices.ContainsFunc(p.left, func(f mrpack.File) bool { return at(f) && f.SHA512 == l.SHA512 }):
 			drop = append(drop, l)
 		}
 	}
-	if len(packs)+len(drop) == 0 {
+	if len(kept) == len(libs.Added) && len(drop) == 0 && !fresh && (!none || libs.For == "") {
 		return
 	}
-	libs.Added = slices.DeleteFunc(libs.Added, func(l library) bool { return slices.Contains(packs, l) })
-	if err := s.dropLibraries(&libs, drop); err != nil {
+	libs.Added, libs.Done = kept, false
+	if fresh || none {
+		libs.For = ""
+	}
+	err := s.Dir.SaveState(librariesFile, libs)
+	if err == nil {
+		err = s.dropLibraries(&libs, drop)
+	}
+	if err != nil {
 		s.log().Warn("could not remove a library that the server no longer needs", "err", err)
 	}
+}
+
+// owns reports whether name is a file of the pack's.
+func (st *state) owns(name string) bool {
+	return slices.ContainsFunc(st.Files, func(f fileRec) bool { return f.Path == name }) ||
+		slices.ContainsFunc(st.Overrides, func(o overrideRec) bool { return o.Path == name })
 }
 
 func (s *Syncer) libraryAt(name string) (library, bool) {
