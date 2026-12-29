@@ -26,6 +26,14 @@ type PropertiesInput struct {
 	Access      *runtimev1.Access
 	Version     string
 	WorldExists bool
+	// NewWorld says that no trace of a world is there (NoWorld). Only then do
+	// PackLevelType and PackAllowFlight count, which a modpack asks for and
+	// the configuration overrides.
+	NewWorld        bool
+	PackLevelType   string
+	PackAllowFlight *bool
+	// fromPack are the values a pack set for the current world.
+	fromPack map[string]string
 	// previouslyManaged are the keys set from the spec last time; those no
 	// longer set are removed, so the game's default applies again.
 	previouslyManaged []string
@@ -39,6 +47,8 @@ type PropertiesResult struct {
 	Properties *props.Properties
 	// Managed are the keys set from the spec this time.
 	Managed []string
+	// FromPack are the values a modpack set for the world.
+	FromPack map[string]string
 	// Skipped are spec.properties the runtime refused (reserved keys).
 	Skipped []string
 }
@@ -88,13 +98,22 @@ func render(p *props.Properties, in PropertiesInput) PropertiesResult {
 	}
 
 	for _, k := range in.previouslyManaged {
-		if !managed[k] {
+		if managed[k] {
+			continue
+		}
+		if v, ok := in.fromPack[k]; ok {
+			p.Set(k, v)
+		} else {
 			p.Delete(k)
 		}
 	}
 
 	if !in.WorldExists && in.Server.Bootstrap != nil && in.Server.Bootstrap.NewWorld != nil {
 		setNewWorld(p, in.Version, in.Server.Bootstrap.NewWorld)
+	}
+	res.FromPack = in.fromPack
+	if in.NewWorld {
+		res.FromPack = setFromPack(p, in, managed)
 	}
 
 	p.Set("max-players", strconv.Itoa(int(g.MaxPlayers)))
@@ -153,6 +172,34 @@ func setNewWorld(p *props.Properties, version string, nw *runtimev1.NewWorld) {
 	}
 }
 
+// setFromPack applies what the modpack asks for in a new world, after removing
+// what an earlier pack set for the last one. The configuration wins: with it, a
+// value is still remembered, for when the configuration no longer has one.
+func setFromPack(p *props.Properties, in PropertiesInput, managed map[string]bool) map[string]string {
+	chosen := map[string]bool{"allow-flight": managed["allow-flight"]}
+	if b := in.Server.Bootstrap; b != nil && b.NewWorld != nil {
+		chosen["level-type"] = b.NewWorld.LevelType != ""
+	}
+	for k, old := range in.fromPack {
+		if v, _ := p.Get(k); v == old && !chosen[k] {
+			p.Delete(k)
+		}
+	}
+	out := map[string]string{}
+	if in.PackLevelType != "" {
+		out["level-type"] = in.PackLevelType
+	}
+	if in.PackAllowFlight != nil {
+		out["allow-flight"] = strconv.FormatBool(*in.PackAllowFlight)
+	}
+	for k, v := range out {
+		if !chosen[k] {
+			p.Set(k, v)
+		}
+	}
+	return out
+}
+
 func setOrDelete(p *props.Properties, k, v string) {
 	if v == "" {
 		p.Delete(k)
@@ -192,7 +239,8 @@ func atLeast(version string, minor, patch int) bool {
 const propertiesState = "properties.json"
 
 type propertiesStateFile struct {
-	Managed []string `json:"managed"`
+	Managed  []string          `json:"managed"`
+	FromPack map[string]string `json:"fromPack,omitempty"`
 }
 
 // WriteServerProperties reads the previous managed keys from the volume.
@@ -212,7 +260,7 @@ func WriteServerProperties(d *datadir.Dir, in PropertiesInput) (PropertiesResult
 		if err := d.LoadState(propertiesState, &st); err != nil {
 			return err
 		}
-		in.previouslyManaged = st.Managed
+		in.previouslyManaged, in.fromPack = st.Managed, st.FromPack
 		if in.keepAllowlist, err = access.Unchanged(d, in.Access); err != nil {
 			return err
 		}
@@ -221,7 +269,7 @@ func WriteServerProperties(d *datadir.Dir, in PropertiesInput) (PropertiesResult
 		if err := writeConfig(d, "server.properties", out); err != nil {
 			return fmt.Errorf("writing server.properties: %w", err)
 		}
-		return d.SaveState(propertiesState, propertiesStateFile{Managed: res.Managed})
+		return d.SaveState(propertiesState, propertiesStateFile{Managed: res.Managed, FromPack: res.FromPack})
 	})
 	return res, err
 }
@@ -235,6 +283,17 @@ func WriteEULA(d *datadir.Dir) error {
 
 func WorldExists(dataDir string) bool {
 	return datadir.Exists(filepath.Join(dataDir, datadir.LevelName, "level.dat")) || datadir.Exists(filepath.Join(dataDir, "worlds", datadir.LevelName, "level.dat"))
+}
+
+// NoWorld reports that dataDir holds no trace of a Java world. A damaged one,
+// or one that can't be read, counts as a world.
+func NoWorld(dataDir string) bool {
+	for _, name := range []string{"level.dat", "level.dat_old", "region"} {
+		if _, err := os.Lstat(filepath.Join(dataDir, datadir.LevelName, name)); !errors.Is(err, os.ErrNotExist) {
+			return false
+		}
+	}
+	return true
 }
 
 // OpPermissionLevel returns op-permission-level from server.properties

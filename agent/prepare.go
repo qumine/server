@@ -123,6 +123,10 @@ func prepare(ctx context.Context, opts Options, cfg *runtimev1.Config, acc *runt
 	if err != nil {
 		return false, fail(agentv1.ReasonPrepareFailed, err)
 	}
+	pack, err := worldSettings(packPlan, d, log)
+	if err != nil {
+		return false, packFailure(err)
+	}
 	packs.AdoptLibraries(installed)
 	if err := packs.Apply(ctx, packPlan); err != nil {
 		return false, packFailure(err)
@@ -130,7 +134,7 @@ func prepare(ctx context.Context, opts Options, cfg *runtimev1.Config, acc *runt
 	if err := installWorkingLib(d, ri); err != nil {
 		return false, fail(agentv1.ReasonPrepareFailed, err)
 	}
-	if err := applyJava(ctx, opts, srv, acc, ri, d); err != nil {
+	if err := applyJava(ctx, opts, srv, acc, ri, d, pack); err != nil {
 		return false, err
 	}
 	// It reads the mods the server will run, so it comes after the addons.
@@ -209,15 +213,35 @@ func installedSoftware(srv runtimev1.ServerConfig, ri *config.RuntimeInfo) runti
 	return runtimev1.Software{Type: cmp.Or(ri.Type, srv.Software.Type), Version: cmp.Or(ri.Version, srv.Software.Version), Build: cmp.Or(ri.Build, srv.Software.Build)}
 }
 
+// worldSettings returns what the pack asks for in the world the server is about
+// to create, empty for nothing, or nil if there is a world already.
+func worldSettings(p *modpack.Plan, d *datadir.Dir, log *slog.Logger) (*modpack.Settings, error) {
+	if !setup.NoWorld(d.Path) {
+		return nil, nil
+	}
+	if p == nil || p.Settings == nil {
+		return new(modpack.Settings), nil
+	}
+	if err := p.Settings.Check(); err != nil {
+		return nil, err
+	}
+	log.Info("the modpack suggests settings for the new world", "levelType", p.Settings.LevelType, "allowFlight", p.Settings.AllowFlight != nil && *p.Settings.AllowFlight)
+	return p.Settings, nil
+}
+
 // applyJava writes the settings, addons and managed configs, in this order.
-func applyJava(ctx context.Context, opts Options, srv runtimev1.ServerConfig, acc *runtimev1.Access, ri *config.RuntimeInfo, d *datadir.Dir) error {
+func applyJava(ctx context.Context, opts Options, srv runtimev1.ServerConfig, acc *runtimev1.Access, ri *config.RuntimeInfo, d *datadir.Dir, pack *modpack.Settings) error {
 	log := opts.Log
 	if err := setup.WriteEULA(d); err != nil {
 		return fail(agentv1.ReasonPrepareFailed, err)
 	}
-	res, err := setup.WriteServerProperties(d, setup.PropertiesInput{
-		Server: srv, Access: acc, Version: cmp.Or(srv.Software.Version, ri.Version), WorldExists: setup.WorldExists(d.Path),
-	})
+	in := setup.PropertiesInput{
+		Server: srv, Access: acc, Version: cmp.Or(srv.Software.Version, ri.Version), WorldExists: setup.WorldExists(d.Path), NewWorld: pack != nil,
+	}
+	if pack != nil {
+		in.PackLevelType, in.PackAllowFlight = pack.LevelType, pack.AllowFlight
+	}
+	res, err := setup.WriteServerProperties(d, in)
 	if err != nil {
 		return fail(agentv1.ReasonPrepareFailed, err)
 	}

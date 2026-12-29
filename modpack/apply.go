@@ -81,6 +81,7 @@ func (s *Syncer) Apply(ctx context.Context, p *Plan) error {
 
 	st.Pack, st.Exclude, st.Software = p.identity, p.exclude, p.sw.key()
 	st.Name, st.VersionID, st.LoaderVersion = p.Name, p.VersionID, p.sw.LoaderVersion
+	st.Settings = p.Settings
 	st.Staging = nil
 	if err := s.Dir.SaveState(stateFile, st); err != nil {
 		return err

@@ -276,6 +276,13 @@ func (p *Plan) readServerZip(ctx context.Context, r io.ReaderAt, size int64, own
 			}
 			continue
 		}
+		if name == settingsFile && !mrpack.Excluded(name, p.exclude) {
+			if err := p.readSettings(ctx, f, seen[name], buf); err != nil {
+				return invalid(err)
+			}
+			seen[name] = true
+			continue
+		}
 		if name == mrpack.IndexName {
 			return invalid(errors.New("expected a self-contained server ZIP, not a client export or Modrinth index"))
 		}

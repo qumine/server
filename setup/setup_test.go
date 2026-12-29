@@ -129,6 +129,78 @@ func TestNewWorldOnlyWithoutWorld(t *testing.T) {
 	}
 }
 
+// A pack's settings count for a new world only, and the configuration wins.
+func TestPackSettings(t *testing.T) {
+	dir := t.TempDir()
+	d := openDir(t, dir)
+	start := func(in PropertiesInput, levelType, flight string) {
+		t.Helper()
+		in.WorldExists, in.NewWorld = WorldExists(dir), NoWorld(dir)
+		in.Version = "1.7.10"
+		res, err := WriteServerProperties(d, in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for k, want := range map[string]string{"level-type": levelType, "allow-flight": flight} {
+			if got, _ := res.Properties.Get(k); got != want {
+				t.Errorf("%s = %q, want %q", k, got, want)
+			}
+		}
+	}
+	pack := func(srv runtimev1.ServerConfig) PropertiesInput {
+		return PropertiesInput{Server: srv, PackLevelType: "rwg2_continents", PackAllowFlight: new(true)}
+	}
+	flight := func(v string) runtimev1.ServerConfig {
+		return runtimev1.ServerConfig{Properties: []runtimev1.Property{{Name: "allow-flight", Value: v}}}
+	}
+	world := func(levelType string) runtimev1.ServerConfig {
+		return runtimev1.ServerConfig{Bootstrap: &runtimev1.Bootstrap{NewWorld: &runtimev1.NewWorld{LevelType: levelType}}}
+	}
+	start(pack(runtimev1.ServerConfig{}), "rwg2_continents", "true")
+	start(pack(world("")), "rwg2_continents", "true")
+	start(pack(world("minecraft:normal")), "DEFAULT", "true")
+	start(pack(flight("false")), "rwg2_continents", "false")
+	start(pack(runtimev1.ServerConfig{}), "rwg2_continents", "true")
+	// Another pack, or none, starts over while there is no world.
+	start(PropertiesInput{}, "", "")
+	start(pack(runtimev1.ServerConfig{}), "rwg2_continents", "true")
+
+	// Even a damaged world stays as it is.
+	for _, name := range []string{"region", "level.dat"} {
+		if err := os.MkdirAll(filepath.Join(dir, "world", name), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		start(PropertiesInput{PackLevelType: "other", PackAllowFlight: new(false)}, "rwg2_continents", "true")
+		start(PropertiesInput{}, "rwg2_continents", "true")
+	}
+	// Without the user's choice, the world's own setting is back.
+	start(PropertiesInput{Server: flight("false")}, "rwg2_continents", "false")
+	start(PropertiesInput{}, "rwg2_continents", "true")
+}
+
+// Installing a pack on a world made without it must not touch its settings.
+func TestPackSettingsLeaveExistingWorlds(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "world"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, body := range map[string]string{"world/level.dat_old": "x", "server.properties": "level-type=DEFAULT\n"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	res, err := WriteServerProperties(openDir(t, dir), PropertiesInput{NewWorld: NoWorld(dir), PackLevelType: "rwg2_continents", PackAllowFlight: new(true)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v := get(t, res.Properties, "level-type"); v != "DEFAULT" {
+		t.Errorf("level-type = %q", v)
+	}
+	if v, ok := res.Properties.Get("allow-flight"); ok {
+		t.Errorf("allow-flight = %q", v)
+	}
+}
+
 // An in-game /whitelist off stands until the access file's generation
 // changes; enforce-whitelist has no in-game command and follows the spec.
 func TestInGameAllowlistFlagStandsForTheSameGeneration(t *testing.T) {

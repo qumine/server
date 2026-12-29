@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- A new world follows the modpack. If a server ZIP's `server.properties` names a `level-type` or sets `allow-flight`, the agent uses them for a world it is about to create, such as `rwg2_continents` for GT New Horizons. Your own `newWorld.levelType` and `allow-flight` property win, and an existing world keeps what it has, also when you install or update a pack. Everything else in the pack's file stays ignored. If one of the two is malformed or set twice, a new world isn't created and the server reports `ModpackInvalid`: correct the file, or add `server.properties` to `exclude`. [Details](docs/content.md#settings-for-a-new-world).
+
 ## 0.9.3 · 2026-12-29
 
 More Modrinth modpacks start. Existing worlds need no migration, and game pins are unchanged. Works with every Operator that supports your current Server release.

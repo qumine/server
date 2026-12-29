@@ -24,6 +24,7 @@ import (
 	"github.com/qumine/server/config"
 	"github.com/qumine/server/datadir"
 	"github.com/qumine/server/fetch"
+	"github.com/qumine/server/props"
 )
 
 // packHost serves packs, their files and addons at https://cdn.example/.
@@ -448,4 +449,60 @@ func TestLibrariesAfterAddons(t *testing.T) {
 		t.Fatal(err)
 	}
 	step(m, p, athena, m.host.addon("needs-it", needs))
+}
+
+// A server ZIP names its world type in server.properties, which counts until
+// the server has a world.
+func TestPrepareNewWorldAsThePackAsks(t *testing.T) {
+	zipOf := func(m *moddedServer, properties string) *runtimev1.Modpack {
+		var buf bytes.Buffer
+		zw := zip.NewWriter(&buf)
+		for name, body := range map[string][]byte{"mods/a.jar": fabricJar(t, "a"), "server.properties": []byte(properties)} {
+			w, _ := zw.Create(name)
+			_, _ = w.Write(body)
+		}
+		if err := zw.Close(); err != nil {
+			t.Fatal(err)
+		}
+		return &runtimev1.Modpack{Format: runtimev1.ModpackServerZip, URL: m.host.put(buf.Bytes()), Checksum: "sha512:" + sha512Hex(buf.Bytes())}
+	}
+	const good, bad = "level-type=rwg2_continents\nallow-flight=true\nonline-mode=false\n", "level-type=two words\n"
+	for _, tc := range []struct {
+		name, properties, world, reason string
+		want                            string
+	}{
+		{name: "new", properties: good, want: "rwg2_continents"},
+		{name: "existing", properties: good, world: "level.dat_old"},
+		{name: "new, malformed", properties: bad, reason: agentv1.ReasonModpackInvalid},
+		{name: "existing, malformed", properties: bad, world: "level.dat_old"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := newModdedServer(t)
+			if tc.world != "" {
+				if err := os.MkdirAll(filepath.Join(m.dir, "world"), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(m.dir, "world", tc.world), nil, 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			reason, err := m.prepare(zipOf(m, tc.properties))
+			if reason != tc.reason {
+				t.Fatalf("got %q (%v), want %q", reason, err, tc.reason)
+			}
+			if reason != "" {
+				if _, err := os.Stat(filepath.Join(m.dir, "mods/a.jar")); err == nil {
+					t.Error("a refused pack was installed")
+				}
+				return
+			}
+			got := props.Parse([]byte(m.read("server.properties")))
+			if v, _ := got.Get("level-type"); v != tc.want {
+				t.Errorf("level-type = %q, want %q", v, tc.want)
+			}
+			if v, _ := got.Get("online-mode"); v != "true" {
+				t.Errorf("online-mode = %q", v)
+			}
+		})
+	}
 }

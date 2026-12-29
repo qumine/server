@@ -43,9 +43,23 @@ Give either a `file` name without a path or an HTTPS `url`. The agent checks the
 
 - **JARs under `mods/`** are managed. The agent refuses to overwrite a different mod, and restores missing files from the cache or the ZIP.
 - **Configuration and other content** follows the rules for overrides, so your edits survive upgrades. That is everything else under `mods/`, `config/`, `defaultconfigs/`, `kubejs/`, `scripts/`, `global_packs/`, `openloader/`, `patchouli_books/`, `resources/`, `crafttweaker/`, `structures/`, `resourcepacks/`, `datapacks/`, `local/`, `world/datapacks/` and `world/serverconfig/`. Mods can execute scripts in there, so install only packs you trust.
+- **`server.properties`** is not installed. Two of its settings count for a [new world](#settings-for-a-new-world).
 - **Everything else** is ignored, including launchers, libraries, agent state and saved terrain.
 
 Unsafe paths, symbolic links, duplicate destinations and client manifests fail before any file is installed. A ZIP inside a ZIP can need 4 GiB in `/tmp`.
+
+#### Settings for a new world
+
+Some packs need a world type that one of their mods brings. Minecraft reads it only when it creates a world, and a wrong one can't be corrected later. So the agent reads two settings from a server ZIP's own `server.properties`, and uses them while the server has no world:
+
+| Setting | Accepted | What wins over it |
+|---|---|---|
+| `level-type` | A name such as `rwg2_continents` or `minecraft:normal`, up to 64 characters, with an optional namespace | `newWorld.levelType` |
+| `allow-flight` | `true` or `false` | The `allow-flight` server property |
+
+An existing world keeps its settings, whichever pack you install. A damaged world counts as existing. If one of the two settings is malformed or set twice, or the ZIP has the file twice, the agent does not create a world and reports `ModpackInvalid`. Correct the file, or add `server.properties` to `exclude` and set what you need yourself.
+
+A pack that v0.9.3 or earlier installed gets this after you install it again or change it.
 
 ### The modpack
 
