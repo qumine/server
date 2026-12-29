@@ -2,12 +2,10 @@
 
 ## Unreleased
 
-More Modrinth modpacks start. Existing worlds need no migration.
+## 0.9.3 · 2026-12-29
 
-- Paper and Purpur 1.18.2 start behind a gateway that sends the PROXY protocol. The agent wrote the setting to a file that Paper only reads from 1.19, so the server never became ready. A server that failed this way starts normally with this release, and later upgrades to 1.19 keep its Paper settings. **This needs Paper build 360 or Purpur build 1630,** which servers get unless you pin an older build.
-- Earlier Paper and Purpur builds don't support the protocol, or not the health checks of it. With `proxyProtocol: V2` they now refuse to start and say what to do, instead of never becoming ready. Behind QuMine Gateway, 1.18, 1.18.1 and older builds of 1.18.2 also need an Operator release that knows this.
-- Velocity forwarding is turned off before Minecraft 1.19 too, at every start. Turning it on in `paper.yml` had an effect there from the second start.
-- In a runtime image you built yourself, Paper is configured for the version the image holds, even if the configuration states another.
+More Modrinth modpacks start. Existing worlds need no migration, and game pins are unchanged. Works with every Operator that supports your current Server release.
+
 - A mod that the pack marks as client-only is installed if a server mod requires it, such as Athena for Chipped. It comes from the pack's own list, with its checksum. [How it works](docs/content.md#required-mods). The agent decides this when you change the pack, the loader, `exclude` or the mod addons. Servers that already run with their pack aren't touched. If v0.9.2 or earlier installed the pack, a server without a world is completed at its next start. One with a world counts as running, even if this pack never started: change the pack, the loader, `exclude` or a mod addon to have it completed.
   - **To undo it,** add the file to `exclude` and start once.
   - **Going back to v0.9.2** keeps the added files, and the server runs with them. The older version never updates or removes them, so if you want them gone, exclude them with this version first. Do the same before you change `exclude` for a pack with backslashes in its paths: v0.9.2 starts it as it is installed, but can't read it again.
@@ -16,6 +14,11 @@ More Modrinth modpacks start. Existing worlds need no migration.
 - Packs whose paths use backslashes are accepted. The paths are converted before every safety check. This needs Go's default for `zipinsecurepath`: with `GODEBUG=zipinsecurepath=0` such a pack is still refused. The same file listed more than once counts once, and different files at one path stay refused.
 - Forge versions written as `1.7.10-10.13.4.1614-1.7.10` are understood.
 - A server that stops with exit code 0 before it ever accepted players, as Forge and NeoForge do when a mod fails to load, now fails with `ServerExited` and its last log lines. The agent exits 1, so an on-failure restart policy tries again. A `stop` command during the start stays a clean stop.
+- Paper and Purpur 1.18.2 start behind a gateway that sends the PROXY protocol. The agent wrote the setting to a file that Paper only reads from 1.19, so the server never became ready. A server that failed this way starts normally with this release, and later upgrades to 1.19 keep its Paper settings. **This needs Paper build 360 or Purpur build 1630,** which servers get unless you pin an older build.
+- Earlier Paper and Purpur builds don't support the protocol, or not the health checks of it. With `proxyProtocol: V2` they now refuse to start and say what to do, instead of never becoming ready. Behind QuMine Gateway, 1.18, 1.18.1 and older builds of 1.18.2 also need an Operator release that knows this.
+- Velocity forwarding is turned off before Minecraft 1.19 too, at every start. Turning it on in `paper.yml` had an effect there from the second start.
+- In a runtime image you built yourself, Paper is configured for the version the image holds, even if the configuration states another.
+- Go programs that import `modpack` can read the files a server ZIP installs with `Plan.Embedded`, before they install it.
 
 ## 0.9.2 · 2026-12-29
 
