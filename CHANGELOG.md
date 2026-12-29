@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Players can join Vanilla 1.8.1 to 1.11.2 and Paper 1.8.8 to 1.11.2 on amd64. These servers started but never became ready: their network library can't use its native transport with a Java newer than 8, and logged an error for each connection. The agent now sets `use-native-transport=false` for them, unless your `properties` set it, and takes it back after an upgrade to 1.12 or later. Existing worlds aren't affected. Forge for these versions runs on Java 8 and keeps its setting.
+
 ## 0.9.4 · 2026-12-29
 
 GT New Horizons runs with its own world type, also in its version for Java 17 and newer. Existing worlds need no migration, and game pins are unchanged. **Before you upgrade,** read the entry about the remains of an old world: such a server doesn't start any more until you decide.

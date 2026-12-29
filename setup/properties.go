@@ -25,6 +25,8 @@ type PropertiesInput struct {
 	Server  runtimev1.ServerConfig
 	Access  *runtimev1.Access
 	Version string
+	// JavaMajor is the Java that runs the game.
+	JavaMajor int
 	// WorldExists is false only if the server is about to create its world.
 	WorldExists bool
 	// PackLevelType and PackAllowFlight are what a modpack asks for in a new
@@ -50,6 +52,14 @@ type PropertiesResult struct {
 	FromPack map[string]string
 	// Skipped are spec.properties the runtime refused (reserved keys).
 	Skipped []string
+}
+
+// brokenNativeTransport is whether the game's Netty can't read from a
+// connection on amd64 with its native transport: that of 1.8.1 to 1.11.2 looks
+// for a buffer's address where only Java 8 has it. The server would start, log an
+// error for each connection, and never answer.
+func brokenNativeTransport(version string, java int) bool {
+	return java > 8 && atLeast(version, 8, 1) && !atLeast(version, 12, 0)
 }
 
 // render applies the configuration to p, the existing
@@ -94,6 +104,9 @@ func render(p *props.Properties, in PropertiesInput) PropertiesResult {
 			continue
 		}
 		setManaged(sp.Name, sp.Value)
+	}
+	if k := "use-native-transport"; !managed[k] && brokenNativeTransport(in.Version, in.JavaMajor) {
+		setManaged(k, "false")
 	}
 
 	for _, k := range in.previouslyManaged {

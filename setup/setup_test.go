@@ -474,3 +474,47 @@ func openDir(t *testing.T, path string) *datadir.Dir {
 	t.Cleanup(func() { d.Close() })
 	return d
 }
+
+// Minecraft 1.8.1 to 1.11.2 can't read from a connection on amd64 with their
+// native transport and a newer Java than 8, so nobody could join.
+func TestNativeTransport(t *testing.T) {
+	const key = "use-native-transport"
+	for _, c := range []struct {
+		version string
+		java    int
+		want    string // "" leaves it to the game
+	}{
+		{"1.7.10", 11, ""},
+		{"1.8", 17, ""},
+		{"1.8.1", 17, "false"},
+		{"1.8.8", 11, "false"},
+		{"1.8.9", 8, ""}, // Forge
+		{"1.9", 17, "false"},
+		{"1.11.2", 11, "false"},
+		{"1.12", 17, ""},
+		{"1.21.4", 21, ""},
+		{"26.4", 25, ""},
+	} {
+		res := render(nil, PropertiesInput{Version: c.version, JavaMajor: c.java})
+		if got, _ := res.Properties.Get(key); got != c.want {
+			t.Errorf("%s on Java %d: %q, want %q", c.version, c.java, got, c.want)
+		}
+	}
+
+	// The owner's own value wins. Without one, the game's default is back once
+	// an upgrade brings a version that works.
+	owner := runtimev1.ServerConfig{Properties: []runtimev1.Property{{Name: key, Value: "true"}}}
+	for _, c := range []struct {
+		server       runtimev1.ServerConfig
+		before, want string
+	}{{owner, "true", "true"}, {runtimev1.ServerConfig{}, "false", ""}} {
+		old := render(nil, PropertiesInput{Version: "1.11.2", JavaMajor: 11, Server: c.server})
+		if got, _ := old.Properties.Get(key); got != c.before {
+			t.Errorf("with the owner's %+v it is %q", c.server.Properties, got)
+		}
+		upgraded := render(old.Properties, PropertiesInput{Version: "1.12.2", JavaMajor: 11, Server: c.server, previouslyManaged: old.Managed})
+		if got, _ := upgraded.Properties.Get(key); got != c.want {
+			t.Errorf("after the upgrade: %q, want %q", got, c.want)
+		}
+	}
+}
