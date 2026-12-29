@@ -78,6 +78,12 @@ func Create(ctx context.Context, dir string, w io.Writer) error {
 // stored, never followed, and log names those left out because Extract would
 // refuse the whole archive. Sockets, devices and FIFOs are skipped.
 func CreateLogged(ctx context.Context, dir string, w io.Writer, log *slog.Logger) error {
+	return CreateFrozen(ctx, dir, w, log, nil)
+}
+
+// CreateFrozen is CreateLogged with the folders in frozen, unless it is nil,
+// as they were when Freeze read them.
+func CreateFrozen(ctx context.Context, dir string, w io.Writer, log *slog.Logger, frozen *Frozen) error {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return err
@@ -92,6 +98,7 @@ func CreateLogged(ctx context.Context, dir string, w io.Writer, log *slog.Logger
 	tw := &backupWriter{Writer: tar.NewWriter(zw)}
 	buf := make([]byte, 32<<10)
 	var links []*tar.Header
+	written := map[string]bool{}
 
 	err = fs.WalkDir(root.FS(), ".", func(name string, d fs.DirEntry, err error) error {
 		if name == "." {
@@ -104,6 +111,16 @@ func CreateLogged(ctx context.Context, dir string, w io.Writer, log *slog.Logger
 			return cerr
 		}
 		if excluded(name, d.IsDir()) {
+			if d.IsDir() {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if frozen.holds(name) {
+			written[name] = true
+			if err := frozen.write(ctx, tw, name, buf); err != nil {
+				return err
+			}
 			if d.IsDir() {
 				return fs.SkipDir
 			}
@@ -138,6 +155,13 @@ func CreateLogged(ctx context.Context, dir string, w io.Writer, log *slog.Logger
 			return nil // sockets, devices, FIFOs
 		}
 	})
+	if err == nil && frozen != nil {
+		for _, folder := range frozen.folders { // one that is gone since it was read
+			if !written[folder] && err == nil {
+				err = frozen.write(ctx, tw, folder, buf)
+			}
+		}
+	}
 	if err == nil {
 		err = addLinks(tw, links, log)
 	}
