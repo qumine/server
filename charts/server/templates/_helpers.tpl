@@ -10,7 +10,7 @@
   {{- if and (ne $sw "Pumpkin") (not $pin) (not .Values.image.tag) }}{{ fail "This native version requires a verified platform pin" }}{{ end -}}
   native
 {{- else if contains "lwjgl3ify" (lower (toString .Values.loaderVersion)) -}}
-  {{- if or (ne $sw "Forge") (ne $game "1.7.10") (not (regexMatch "^[0-9]+([.][0-9]+){2,3}[+]lwjgl3ify([.][0-9]+){3}$" (toString .Values.loaderVersion))) }}{{ fail "lwjgl3ify needs Forge for Minecraft 1.7.10 and a loaderVersion such as 10.13.4.1614+lwjgl3ify.3.1.0" }}{{ end -}}
+  {{- if or (ne $sw "Forge") (ne $game "1.7.10") (not (regexMatch "^(0|[1-9][0-9]{0,5})([.](0|[1-9][0-9]{0,5})){2,3}[+]lwjgl3ify([.](0|[1-9][0-9]{0,5})){3}$" (toString .Values.loaderVersion))) }}{{ fail "lwjgl3ify needs Forge for Minecraft 1.7.10 and a loaderVersion such as 10.13.4.1614+lwjgl3ify.3.1.0" }}{{ end -}}
   java21
 {{- else if $pin -}}
   {{- printf "java%d" (int $pin.javaMajor) -}}

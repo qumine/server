@@ -2,6 +2,7 @@ package config
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -326,11 +327,18 @@ configs:
 		if _, err := render(append(opts, "--set-string", "modpack.url=https://example.org/server.zip")...); err != nil {
 			t.Fatal(err)
 		}
-		// The chart, the Operator and the agent must agree on the image.
-		for loader, image := range map[string]string{"10.13.4.1614": "java8", "10.13.4.1614+lwjgl3ify.3.1.0": "java21", "10.13.4.1614+lwjgl3ify.3.1": "", "10.13.4.1614+Lwjgl3ify.3.1.0": ""} {
+		// The chart, the Operator and the agent must agree on the image, and on
+		// which loader versions there are.
+		for _, loader := range []string{
+			"10.13.4.1614", "10.13.4.1614+lwjgl3ify.3.1.0", "10.13.4+lwjgl3ify.0.0.0", "10.13.4.1614+lwjgl3ify.3.1.999999",
+			"10.13.4.1614+lwjgl3ify.03.1.0", "010.13.4.1614+lwjgl3ify.3.1.0", "10.13.4.1614+lwjgl3ify.3.1.1000000", "10.13+lwjgl3ify.3.1.0",
+			"10.13.4.1614+lwjgl3ify.3.1", "10.13.4.1614+lwjgl3ify.3.1.0.1", "10.13.4.1614+Lwjgl3ify.3.1.0", "10.13.4.1614-lwjgl3ify.3.1.0", "10.13.4.1614+lwjgl3ify.3.1.0-pre", "lwjgl3ify",
+		} {
+			sw := runtimev1.Software{Type: runtimev1.SoftwareForge, Version: "1.7.10", LoaderVersion: loader}
+			_, _, invalid := sw.Lwjgl3ify()
 			out, err := exec.Command(helm, append([]string{"template", "test", "../charts/server", "--kube-version", "1.35.0"}, append(zipArgs, "--set-string", "version=1.7.10,loaderVersion="+loader)...)...).CombinedOutput()
-			if (err == nil) != (image != "") || err == nil && !bytes.Contains(out, []byte("/server:"+image+"-v")) {
-				t.Errorf("%s: want %q: %v", loader, image, err)
+			if (err == nil) != (invalid == nil) || err == nil && !bytes.Contains(out, fmt.Appendf(nil, "/server:java%d-v", sw.JavaMajor())) {
+				t.Errorf("%s: the agent says %v and Java %d, the chart %v", loader, invalid, sw.JavaMajor(), err)
 			}
 		}
 	})

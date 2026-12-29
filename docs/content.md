@@ -85,6 +85,8 @@ Only combinations that were tested as a whole are accepted, so a new version of 
 - **What the pack can't change:** its launcher, `java9args.txt`, `libraries/` and start scripts are ignored. Its mods still run, as in any pack.
 - **Changing between a pack's Java 8 and Java 17 versions:** set the matching `loaderVersion` with the ZIP. Make a backup first.
 
+**Going back to an older QuMine release:** v0.9.3 and earlier can't start these servers or restore their backups with the saved versions. An older Operator picks Java 8 for them. First change such servers to the pack's Java 8 ZIP, or keep this release's images, and with Operator its catalog, for as long as a server or a backup needs them.
+
 To run the pack on Java 8 instead, use the author's Java 8 ZIP.
 
 ### The modpack

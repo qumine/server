@@ -145,7 +145,7 @@ func (p *Plan) checkLauncher(have string) error {
 		return nil
 	}
 	if have == "" {
-		return incompatible(fmt.Errorf("the pack has no lwjgl3ify, set the loader version to %s", forge))
+		return incompatible(fmt.Errorf("the pack does not need lwjgl3ify, set the loader version to %s", forge))
 	}
 	return incompatible(fmt.Errorf("the pack needs lwjgl3ify %s and its launcher, set the loader version to %s", have, sw.LoaderVersion))
 }
