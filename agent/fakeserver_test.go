@@ -44,6 +44,11 @@ func fakeServer(port string) {
 		fmt.Println("You need to agree to the EULA in order to run the server.")
 		exit(1)
 	}
+	if os.Getenv("FAKE_START_FAILS") != "" {
+		// As NeoForge does when a mod fails to load.
+		fakeLog("Failed to start the minecraft server")
+		exit(0)
+	}
 	ln, err := net.Listen("tcp", "127.0.0.1:"+port)
 	if err != nil {
 		fmt.Println("FAILED TO BIND TO PORT:", err)

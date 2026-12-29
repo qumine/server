@@ -689,11 +689,15 @@ func TestStartFailures(t *testing.T) {
 		{"EULA not accepted", `{"eulaAccepted":false,"software":{"type":"Vanilla","version":"26.3"},"game":{"maxPlayers":5},"jvm":{"garbageCollector":"G1","heapPercentage":75},"timeZone":"UTC","proxyProtocol":"None"}`, "InvalidConfig: "},
 		// Without the lists Operator set, the server would be open.
 		{"access file missing", paperServer, "InvalidConfig: the access file"},
+		{"server gives up with exit code 0", paperServer, "ServerExited: the server stopped before it accepted players (exit code 0)\n"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			h := newHarness(t, c.server)
 			if c.name == "access file missing" {
 				h.opts.Paths.Access, h.opts.Paths.AccessNamed = h.access+".gone", true
+			}
+			if c.name == "server gives up with exit code 0" {
+				t.Setenv("FAKE_START_FAILS", "1")
 			}
 			h.start()
 			if code := h.wait(); code != 1 {
@@ -705,6 +709,9 @@ func TestStartFailures(t *testing.T) {
 			}
 			if c.name == "mod not a jar" && !strings.Contains(string(msg), "jar files for Fabric") {
 				t.Errorf("termination message = %q, want the server's loader", msg)
+			}
+			if c.name == "server gives up with exit code 0" && !strings.Contains(string(msg), "Failed to start the minecraft server") {
+				t.Errorf("termination message = %q, want the server's last lines", msg)
 			}
 			if c.name == "EULA not accepted" {
 				if _, err := os.Stat(filepath.Join(h.dataDir, "eula.txt")); !errors.Is(err, os.ErrNotExist) {
