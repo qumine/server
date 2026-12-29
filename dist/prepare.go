@@ -19,6 +19,7 @@ import (
 	"strings"
 
 	"github.com/qumine/server/config"
+	"github.com/qumine/server/jvm"
 )
 
 var javaVersionEnv = regexp.MustCompile(`^(?:jdk-?)?(\d+)`)
@@ -119,7 +120,7 @@ func Prepare(ctx context.Context, dir, java string, stdout, stderr io.Writer) er
 				return err
 			}
 		}
-		cmd := exec.CommandContext(ctx, java, "-Dpaperclip.patchonly=true", "-DbundlerRepoDir="+bundle, "-jar", jar)
+		cmd := exec.CommandContext(ctx, java, "-javaagent:"+jvm.JndiGuardAgent, "-Dpaperclip.patchonly=true", "-DbundlerRepoDir="+bundle, "-jar", jar)
 		cmd.Dir, cmd.Stdout, cmd.Stderr = work, stdout, stderr
 		if err := cmd.Run(); err != nil {
 			return fmt.Errorf("paperclip: %w", err)
