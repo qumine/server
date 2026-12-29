@@ -146,7 +146,11 @@ func installClassicForge(ctx context.Context, a *Artifact, dir, java string, std
 	if err := verifyFile(game, a.GameSHA1); err != nil {
 		return "", "", err
 	}
-	launcher := "forge-" + a.Version + "-" + a.LoaderVersion + "*.jar"
+	forge, _, err := a.modernForge()
+	if err != nil {
+		return "", "", err
+	}
+	launcher := "forge-" + a.Version + "-" + forge + "*.jar"
 	if javaMinor(a.Version) < 7 {
 		launcher = "minecraftforge-universal-" + a.Version + "-" + a.LoaderVersion + ".jar"
 	}

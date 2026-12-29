@@ -85,9 +85,17 @@ func Prepare(ctx context.Context, dir, java string, stdout, stderr io.Writer) er
 	case Forge, NeoForge:
 		bundle = "" // The loader supplies the libraries.
 		if a.classicForge() {
-			argFile = ""
 			mojangJar, jar, err = installClassicForge(ctx, &a, dir, java, stdout, stderr)
 			if err != nil {
+				return err
+			}
+			_, m, err := a.modernForge()
+			if err != nil {
+				return err
+			}
+			if m == nil {
+				argFile = ""
+			} else if err := m.prepare(filepath.Join(dir, "loader"), argFile); err != nil {
 				return err
 			}
 			break

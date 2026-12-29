@@ -61,6 +61,32 @@ An existing world keeps its settings, whichever pack you install. A damaged worl
 
 A pack that v0.9.3 or earlier installed gets this after you install it again or change it.
 
+#### Packs with lwjgl3ify
+
+[lwjgl3ify](https://github.com/GTNewHorizons/lwjgl3ify) is a mod that runs Forge for Minecraft 1.7.10 on a current Java. It refuses a normal start and needs a launcher of its own. The GT New Horizons server pack for Java 17 and newer works this way.
+
+Name both versions in `loaderVersion`, Forge's first:
+
+```yaml
+software: Forge
+version: "1.7.10"
+loaderVersion: 10.13.4.1614+lwjgl3ify.3.1.0
+```
+
+If the ZIP has another version, or none, the server does not start. The agent reports `ModpackIncompatible` with the `loaderVersion` that fits.
+
+| Minecraft | Forge | lwjgl3ify | Java image |
+|---|---|---|---|
+| 1.7.10 | 10.13.4.1614 | 2.1.9, 2.1.16, 3.1.0 | `java21` |
+
+Only combinations that were tested as a whole are accepted, so a new version of the pack may need a new release of QuMine Server first.
+
+- **Where it comes from:** the agent downloads the launcher from lwjgl3ify's GitHub release and checks its SHA-256. It also compares every file that Forge's installer leaves with a reviewed list, and refuses extra ones.
+- **What the pack can't change:** its launcher, `java9args.txt`, `libraries/` and start scripts are ignored. Its mods still run, as in any pack.
+- **Changing between a pack's Java 8 and Java 17 versions:** set the matching `loaderVersion` with the ZIP. Make a backup first.
+
+To run the pack on Java 8 instead, use the author's Java 8 ZIP.
+
 ### The modpack
 
 [Set up a Modrinth pack](helm.md#modrinth-modpacks) in the chart, or use `spec.modpack` on a MinecraftServer. `format` is `Modrinth` by default. You supply one HTTPS URL to a `.mrpack` and its `sha256:` or `sha512:` checksum. Any host works, for example a packwiz export on your own server.

@@ -34,7 +34,8 @@ type Software struct {
 	// LoaderVersion is the exact release pin, including any build suffix.
 	LoaderVersion string
 	// ResolveLoader allows the upstream resolver to install exactly the
-	// required loader. Prepared images and explicit pins remain strict.
+	// required loader. Prepared images and explicit pins remain strict. For a
+	// server ZIP, which names no loader, it only adds or removes lwjgl3ify.
 	ResolveLoader bool
 }
 

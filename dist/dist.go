@@ -88,8 +88,8 @@ type Artifact struct {
 	Digest    string `json:"digest,omitempty"`
 	// JavaMajor selects the runtime image: at least the game's and PaperMC's
 	// required version, and at least 17 for the agent's JVM flags. Paper-like
-	// servers through 1.16 may use 11. Classic Forge needs exactly 8. Zero for
-	// native servers.
+	// servers through 1.16 may use 11. Classic Forge needs exactly 8, or 21 with
+	// lwjgl3ify. Zero for native servers.
 	JavaMajor int `json:"javaMajor"`
 	// The Mojang input used by Paperclip, Forge and NeoForge.
 	GameSHA1 string `json:"gameSHA1,omitempty"`
@@ -279,6 +279,17 @@ func (c *Client) Resolve(ctx context.Context, sw Software, version, build string
 		a.GameURL, a.GameSHA1 = a.URL, a.Digest
 		if a.classicForge() {
 			a.JavaMajor = 8
+			forge, m, err := modernForgeOf(runtimev1.Software{Type: sw.Type(), Version: version, LoaderVersion: build})
+			if err != nil {
+				return nil, err
+			}
+			if m != nil {
+				if err := c.resolveForge(ctx, a, forge); err != nil {
+					return nil, err
+				}
+				a.JavaMajor, a.LoaderVersion = m.javaMajor, build
+				return a, nil
+			}
 		}
 		return a, c.resolveForge(ctx, a, build)
 	case NeoForge:

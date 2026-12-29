@@ -70,7 +70,7 @@ func (s *Syncer) Check(ctx context.Context, spec *runtimev1.Modpack, sw Software
 	p := &Plan{sw: sw, sum: sum, exclude: exclude, identity: sum.String()}
 	serverZip := spec.Format == runtimev1.ModpackServerZip
 	if serverZip {
-		p.identity = "serverzip:v2:" + sw.LoaderVersion + ":" + sum.String()
+		p.identity = p.zipIdentity()
 	} else {
 		p.spec, p.owned = spec, owned
 	}
@@ -103,6 +103,10 @@ func (s *Syncer) Check(ctx context.Context, spec *runtimev1.Modpack, sw Software
 		return nil, err
 	}
 	return p, nil
+}
+
+func (p *Plan) zipIdentity() string {
+	return "serverzip:v2:" + p.sw.LoaderVersion + ":" + p.sum.String()
 }
 
 // matchInstalled marks p as cached when st records the same pack, loader and

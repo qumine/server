@@ -326,6 +326,13 @@ configs:
 		if _, err := render(append(opts, "--set-string", "modpack.url=https://example.org/server.zip")...); err != nil {
 			t.Fatal(err)
 		}
+		// The chart, the Operator and the agent must agree on the image.
+		for loader, image := range map[string]string{"10.13.4.1614": "java8", "10.13.4.1614+lwjgl3ify.3.1.0": "java21", "10.13.4.1614+lwjgl3ify.3.1": "", "10.13.4.1614+Lwjgl3ify.3.1.0": ""} {
+			out, err := exec.Command(helm, append([]string{"template", "test", "../charts/server", "--kube-version", "1.35.0"}, append(zipArgs, "--set-string", "version=1.7.10,loaderVersion="+loader)...)...).CombinedOutput()
+			if (err == nil) != (image != "") || err == nil && !bytes.Contains(out, []byte("/server:"+image+"-v")) {
+				t.Errorf("%s: want %q: %v", loader, image, err)
+			}
+		}
 	})
 	for _, bad := range []string{"newWorld.generateStructures=false", "configs[0].path=config/test.yml,configs[0].format=YAML,configs[0].set[0].key=flag,configs[0].set[0].value=on"} {
 		if _, err := render("--set", "eulaAccepted=true,software=Bedrock,"+bad, "--set-string", "version=1.26.71.1"); err == nil {

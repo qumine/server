@@ -72,6 +72,13 @@ func (c *Client) Download(ctx context.Context, a *Artifact, dir string, out io.W
 			return err
 		}
 	}
+	if _, m, err := a.modernForge(); err != nil {
+		return err
+	} else if m != nil {
+		if err := c.fetchVerified(ctx, m.url(), "sha256", m.sha256, filepath.Join(dir, "loader", lwjgl3ifyJar), maxLwjgl3ifySize); err != nil {
+			return err
+		}
+	}
 	for _, l := range a.Libraries {
 		if !fs.ValidPath(l.Path) {
 			return fmt.Errorf("unsafe library path %q", l.Path)
