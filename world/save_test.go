@@ -3,7 +3,10 @@ package world
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+
+	runtimev1 "github.com/qumine/server/api/runtime/v1"
 )
 
 func TestFindSave(t *testing.T) {
@@ -55,5 +58,86 @@ func TestFindSave(t *testing.T) {
 	}
 	if _, _, err := FindSave(dir); err == nil {
 		t.Error("a file named world counts as no world")
+	}
+}
+
+// Where only level.dat_old is left, a new world is not what the game opens.
+func TestPolicyWithOldLevel(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, map[string]string{"world/level.dat_old": string(levelDat(t))})
+	for _, sw := range []runtimev1.SoftwareType{runtimev1.SoftwareForge, runtimev1.SoftwarePumpkin} {
+		if err := CheckPolicy(dir, sw, runtimev1.WorldPolicyRequireNew); err == nil || !strings.Contains(err.Error(), "world/level.dat_old") {
+			t.Errorf("RequireNew with %s: %v", sw, err)
+		}
+	}
+	// RequireExisting asks for a complete world.
+	if err := CheckPolicy(dir, runtimev1.SoftwareForge, runtimev1.WorldPolicyRequireExisting); err == nil {
+		t.Error("RequireExisting accepted a world without level.dat")
+	}
+	for _, sw := range []runtimev1.SoftwareType{runtimev1.SoftwarePumpkin, runtimev1.SoftwareBedrock} {
+		if _, err := CheckUpgrade(dir, sw, 0); err == nil {
+			t.Errorf("%s may open a Java world", sw)
+		}
+	}
+	// A first start that died may go on: checkSave in the agent decides.
+	remains := t.TempDir()
+	write(t, remains, map[string]string{"world/region/r.0.0.mca": ""})
+	if err := CheckPolicy(remains, runtimev1.SoftwareForge, runtimev1.WorldPolicyRequireNew); err != nil {
+		t.Errorf("RequireNew in the remains of a first start: %v", err)
+	}
+}
+
+// A world with its own folder name is found there, too, and never passed over
+// for a new one.
+func TestNormalizeOldLevel(t *testing.T) {
+	level := string(levelDat(t))
+	for _, tc := range []struct {
+		name       string
+		properties string
+		files      map[string]string
+		old, err   string
+	}{
+		{"named", "level-name=survival\n", map[string]string{"survival/level.dat_old": level, "survival/region/r.0.0.mca": ""}, "survival", ""},
+		{"not named", "", map[string]string{"survival/level.dat_old": level, "survival/region/r.0.0.mca": ""}, "survival", ""},
+		{"beside a complete one", "", map[string]string{"a/level.dat": level, "b/level.dat_old": level}, "a", ""},
+		{"named beside a complete one", "level-name=b\n", map[string]string{"a/level.dat": level, "b/level.dat_old": level}, "", "rename it to level.dat"},
+		{"where the server looks, beside a complete one", "level-name=world\n", map[string]string{"a/level.dat": level, "world/level.dat_old": level}, "", ""},
+		{"named, and missing", "level-name=c\n", map[string]string{"a/level.dat": level}, "", "(a)"},
+		{"one of two", "", map[string]string{"a/level.dat_old": level, "b/level.dat_old": level}, "", "(a, b)"},
+		{"remains beside a complete one", "level-name=survival\n", map[string]string{"survival/region/r.0.0.mca": "", "world/level.dat": level}, "", ""},
+		{"beside server.properties", "motd=x\n", map[string]string{"level.dat_old": level, "region/r.0.0.mca": ""}, "", "folder named"},
+		{"in a subfolder", "level-name=worlds/survival\n", map[string]string{"worlds/survival/level.dat_old": level}, "", "subfolder"},
+		{"only remains", "level-name=survival\n", map[string]string{"survival/region/r.0.0.mca": ""}, "", "survival/region/r.0.0.mca"},
+		{"only datapacks", "level-name=survival\n", map[string]string{"survival/datapacks/a.zip": ""}, "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			write(t, dir, tc.files)
+			if tc.properties != "" {
+				write(t, dir, map[string]string{"server.properties": tc.properties})
+			}
+			old, err := NormalizeLevelName(dir)
+			if old != tc.old || (err == nil) != (tc.err == "") || err != nil && !strings.Contains(err.Error(), tc.err) {
+				t.Fatalf("got %q, %v", old, err)
+			}
+			if tc.old == "" {
+				return
+			}
+			if save, _, err := FindSave(dir); err != nil || save != SaveReadable {
+				t.Errorf("the world is not found: %d, %v", save, err)
+			}
+		})
+	}
+}
+
+func TestMisplacedOldLevel(t *testing.T) {
+	for _, file := range []string{"level.dat_old", "survival/level.dat_old", "MyServer/world/level.dat_old"} {
+		dir := t.TempDir()
+		write(t, dir, map[string]string{file: "saved"})
+		for _, policy := range []runtimev1.WorldPolicy{runtimev1.WorldPolicyRequireNew, runtimev1.WorldPolicyRequireExisting} {
+			if err := CheckPolicy(dir, runtimev1.SoftwarePaper, policy); err == nil || !strings.Contains(err.Error(), file) {
+				t.Errorf("%s, %s: %v", file, policy, err)
+			}
+		}
 	}
 }

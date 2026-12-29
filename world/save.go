@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path"
+	"slices"
 	"strings"
 
 	"github.com/qumine/server/datadir"
@@ -45,8 +46,21 @@ func FindSave(dataDir string) (save Save, trace string, err error) {
 		return SaveNone, "", err
 	}
 	defer root.Close()
-	for _, name := range []string{"level.dat", "level.dat_old"} {
-		_, err := root.Lstat(path.Join(datadir.LevelName, name))
+	return findSave(root, datadir.LevelName)
+}
+
+// levelFiles are what the game opens a Java world by, the first if it can.
+var levelFiles = []string{"level.dat", "level.dat_old"}
+
+// hasLevel reports whether the folder holds a Java world that the game opens.
+func hasLevel(root *os.Root, folder string) bool {
+	return slices.ContainsFunc(levelFiles, func(name string) bool { return exists(root, path.Join(folder, name)) })
+}
+
+// findSave is FindSave for the world in any folder.
+func findSave(root *os.Root, level string) (save Save, trace string, err error) {
+	for _, name := range levelFiles {
+		_, err := root.Lstat(path.Join(level, name))
 		if err == nil {
 			return SaveReadable, "", nil
 		}
@@ -54,7 +68,7 @@ func FindSave(dataDir string) (save Save, trace string, err error) {
 			return SaveNone, "", err
 		}
 	}
-	entries, err := fs.ReadDir(root.FS(), datadir.LevelName)
+	entries, err := fs.ReadDir(root.FS(), level)
 	if errors.Is(err, fs.ErrNotExist) {
 		return SaveNone, "", nil
 	}
@@ -66,7 +80,7 @@ func FindSave(dataDir string) (save Save, trace string, err error) {
 			continue
 		}
 		// Minecraft creates its folders before it saves anything.
-		err := fs.WalkDir(root.FS(), path.Join(datadir.LevelName, e.Name()), func(name string, e fs.DirEntry, err error) error {
+		err := fs.WalkDir(root.FS(), path.Join(level, e.Name()), func(name string, e fs.DirEntry, err error) error {
 			if err != nil || e.IsDir() {
 				return err
 			}
@@ -83,7 +97,8 @@ func FindSave(dataDir string) (save Save, trace string, err error) {
 	return SaveNone, "", nil
 }
 
-// DamagedError explains a damaged world. trace is one of its files.
-func DamagedError(trace string) error {
-	return fmt.Errorf("%s/ has saved files such as %s, but no level.dat, so the world can't be opened. Restore a backup, or put level.dat back. For a new world, move everything in %s/ away first", datadir.LevelName, trace, datadir.LevelName)
+// DamagedError explains the damaged world in the folder. trace is one of its
+// files.
+func DamagedError(level, trace string) error {
+	return fmt.Errorf("%s/ has saved files such as %s, but no level.dat, so the world can't be opened. Restore a backup, or put level.dat back. For a new world, move everything in %s/ away first", level, trace, level)
 }

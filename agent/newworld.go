@@ -45,7 +45,7 @@ func checkSave(d *datadir.Dir, ri *config.RuntimeInfo) (creates bool, err error)
 		return false, fail(agentv1.ReasonPrepareFailed, err)
 	}
 	if m.StartedAt.IsZero() {
-		return false, fail(agentv1.ReasonInvalidConfig, world.DamagedError(trace))
+		return false, fail(agentv1.ReasonInvalidConfig, world.DamagedError(datadir.LevelName, trace))
 	}
 	return true, nil
 }

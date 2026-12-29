@@ -126,6 +126,8 @@ type moddedServer struct {
 	dir     string
 	d       *datadir.Dir
 	configs []runtimev1.ConfigFile
+	// bootstrap fills an empty data directory first.
+	bootstrap *runtimev1.Bootstrap
 }
 
 func newModdedServer(t *testing.T) *moddedServer {
@@ -147,7 +149,7 @@ func (m *moddedServer) prepare(pack *runtimev1.Modpack, list ...runtimev1.Addon)
 		Modpack:      pack,
 		JVM:          runtimev1.JVM{GarbageCollector: runtimev1.GarbageCollectorG1, HeapPercentage: 75},
 		TimeZone:     "UTC", ProxyProtocol: runtimev1.ProxyProtocolNone,
-		Configs: m.configs,
+		Configs: m.configs, Bootstrap: m.bootstrap,
 	}}
 	ri := &config.RuntimeInfo{Type: runtimev1.SoftwareFabric, Version: "1.21.1", LoaderVersion: "0.16.10", ServerJar: "/opt/qumine/server.jar"}
 	opts.observe = func(dist.Progress) {}
@@ -452,21 +454,30 @@ func TestLibrariesAfterAddons(t *testing.T) {
 	step(m, p, athena, m.host.addon("needs-it", needs))
 }
 
+func zipFile(t *testing.T, files map[string]string) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	for name, body := range files {
+		w, _ := zw.Create(name)
+		_, _ = w.Write([]byte(body))
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+// zipOf is a server ZIP with one mod and these server.properties.
+func zipOf(m *moddedServer, properties string) *runtimev1.Modpack {
+	m.t.Helper()
+	pack := zipFile(m.t, map[string]string{"mods/a.jar": string(fabricJar(m.t, "a")), "server.properties": properties})
+	return &runtimev1.Modpack{Format: runtimev1.ModpackServerZip, URL: m.host.put(pack), Checksum: "sha512:" + sha512Hex(pack)}
+}
+
 // A server ZIP names its world type in server.properties, which counts until
 // the server has a world.
 func TestPrepareNewWorldAsThePackAsks(t *testing.T) {
-	zipOf := func(m *moddedServer, properties string) *runtimev1.Modpack {
-		var buf bytes.Buffer
-		zw := zip.NewWriter(&buf)
-		for name, body := range map[string][]byte{"mods/a.jar": fabricJar(t, "a"), "server.properties": []byte(properties)} {
-			w, _ := zw.Create(name)
-			_, _ = w.Write(body)
-		}
-		if err := zw.Close(); err != nil {
-			t.Fatal(err)
-		}
-		return &runtimev1.Modpack{Format: runtimev1.ModpackServerZip, URL: m.host.put(buf.Bytes()), Checksum: "sha512:" + sha512Hex(buf.Bytes())}
-	}
 	const good, bad = "level-type=rwg2_continents\nallow-flight=true\nonline-mode=false\n", "level-type=two words\n"
 	region := map[string]string{"world/region/r.0.0.mca": ""}
 	for _, tc := range []struct {
@@ -549,5 +560,44 @@ func TestNewWorldIsForgottenOnceSaved(t *testing.T) {
 	}
 	if msg, _ := os.ReadFile(h.opts.Paths.Termination); !strings.Contains(string(msg), "world/uid.dat, but no level.dat") {
 		t.Errorf("message %q", msg)
+	}
+}
+
+// An uploaded server archive's world stays, whatever its folder is called and
+// even if a crash left only level.dat_old: a pack must not start another beside
+// it.
+func TestPackKeepsTheUploadedWorld(t *testing.T) {
+	for _, tc := range []struct {
+		file   string
+		reason string
+	}{
+		{"survival/level.dat", ""}, {"survival/level.dat_old", ""}, {"world/level.dat_old", ""},
+		{"survival/playerdata/a.dat", agentv1.ReasonBootstrapFailed}, {"world/playerdata/a.dat", agentv1.ReasonInvalidConfig},
+	} {
+		t.Run(tc.file, func(t *testing.T) {
+			m := newModdedServer(t)
+			folder, _, _ := strings.Cut(tc.file, "/")
+			archive := zipFile(t, map[string]string{
+				"server.properties": "level-name=" + folder + "\nlevel-type=DEFAULT\nallow-flight=false\n",
+				tc.file:             savedWorld, folder + "/region/r.0.0.mca": "terrain",
+			})
+			m.bootstrap = &runtimev1.Bootstrap{Archive: &runtimev1.Archive{URL: m.host.put(archive), Checksum: "sha512:" + sha512Hex(archive)}}
+			reason, err := m.prepare(zipOf(m, "level-type=rwg2_continents\nallow-flight=true\n"))
+			if reason != tc.reason {
+				t.Fatalf("got %q (%v), want %q", reason, err, tc.reason)
+			}
+			if tc.reason != "" {
+				return
+			}
+			if got := m.read("world/region/r.0.0.mca"); got != "terrain" {
+				t.Errorf("the uploaded world is not the server's: %q", got)
+			}
+			got := props.Parse([]byte(m.read("server.properties")))
+			for k, want := range map[string]string{"level-type": "DEFAULT", "allow-flight": "false"} {
+				if v, _ := got.Get(k); v != want {
+					t.Errorf("%s = %q, want %q", k, v, want)
+				}
+			}
+		})
 	}
 }

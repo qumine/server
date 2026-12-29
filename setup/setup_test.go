@@ -168,9 +168,9 @@ func TestPackSettings(t *testing.T) {
 	start(PropertiesInput{PackLevelType: "other", PackAllowFlight: new(false)}, "rwg2_continents", "true")
 	// Neither does the new world's own configuration, which stays set.
 	start(PropertiesInput{Server: world("")}, "rwg2_continents", "true")
-	// Without the user's choice, the game's default applies, as for any other.
+	// Without the user's choice, the world's own setting is back.
 	start(PropertiesInput{Server: flight("false")}, "rwg2_continents", "false")
-	start(PropertiesInput{}, "rwg2_continents", "")
+	start(PropertiesInput{}, "rwg2_continents", "true")
 }
 
 // An in-game /whitelist off stands until the access file's generation

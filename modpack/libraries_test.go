@@ -612,6 +612,20 @@ func (i *interrupter) Handle(_ context.Context, r slog.Record) error {
 	return nil
 }
 
+// What keeps a server from starting is named by the installed mods, also by
+// those nested in others.
+func TestReadInstalledMods(t *testing.T) {
+	y := newSyncing(t)
+	inner := fabricMod(t, "inner", `,"depends":{"athena":"*"}`)
+	write(t, filepath.Join(y.dir, "mods/outer.jar"), jar(t, map[string]string{"inner.jar": inner, "natives/lwjgl-tinyexr.jar": "",
+		"fabric.mod.json": `{"id":"outer","depends":{"inner":"*","minecraft":"*"},"jars":[{"file":"inner.jar"}]}`}))
+	write(t, filepath.Join(y.dir, "mods/broken.jar"), "no mod")
+	got := ReadInstalledMods(t.Context(), y.s.Dir, Software{Type: runtimev1.SoftwareFabric, Version: "1.21.1"})
+	if !got.IDs["outer"] || !got.IDs["inner"] || got.IDs["minecraft"] || !maps.Equal(got.Missing, map[string]string{"athena": "inner"}) || !slices.Equal(got.LWJGL, []string{"outer"}) {
+		t.Errorf("installed = %+v", got)
+	}
+}
+
 // Metadata is whatever a mod's author wrote.
 func FuzzReadMod(f *testing.F) {
 	f.Add(`{"id":"a","depends":{"b":"*"},"jars":[{"file":"x.jar"}]}`)
