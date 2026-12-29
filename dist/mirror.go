@@ -51,6 +51,11 @@ func NewMirror(dir string, pins Releases) (*Mirror, error) {
 	if err := index.add(blueMapURL, "sha256", strings.TrimPrefix(blueMapSum, "sha256:"), maxBlueMapSize); err != nil {
 		return nil, err
 	}
+	for _, m := range modernForges {
+		if err := index.add(m.url(), "sha256", m.sha256, maxLwjgl3ifySize); err != nil {
+			return nil, err
+		}
+	}
 	for key, pin := range pins {
 		r, err := pins.lookup(pin.Software, pin.Version, key)
 		if err != nil {

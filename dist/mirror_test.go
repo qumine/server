@@ -186,6 +186,11 @@ func TestMirrorIndex(t *testing.T) {
 	if f := m.files[strings.TrimPrefix(blueMapURL, "https:/")]; f == nil || f.algorithm+":"+f.digest != blueMapSum || f.limit != maxBlueMapSize {
 		t.Fatal("missing BlueMap pin")
 	}
+	for _, l := range modernForges {
+		if f := m.files[strings.TrimPrefix(l.url(), "https:/")]; f == nil || f.digest != l.sha256 {
+			t.Fatalf("missing the launcher of lwjgl3ify %s", l.lwjgl3ify)
+		}
+	}
 	for _, r := range pins {
 		a, err := pins.Lookup(r.Software, r.Version)
 		if err != nil {

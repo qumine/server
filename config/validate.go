@@ -72,6 +72,9 @@ func validateSoftware(sw runtimev1.Software, rt runtimev1.Runtime) []error {
 	if sw.LoaderVersion != "" && (!sw.Type.ModLoader() || !runtimev1.ValidPin(sw.LoaderVersion)) {
 		errs = append(errs, errors.New("server.software.loaderVersion needs an exact loader on Fabric, Quilt, Forge or NeoForge"))
 	}
+	if _, _, err := sw.Lwjgl3ify(); err != nil {
+		errs = append(errs, fmt.Errorf("server.software: %w", err))
+	}
 	if sw.Build != "" && (!sw.Type.PaperLike() || !runtimev1.ValidPin(sw.Build)) {
 		errs = append(errs, errors.New("server.software.build needs an exact build of Paper, Purpur, Folia or Leaf"))
 	}
