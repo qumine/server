@@ -412,6 +412,8 @@ func TestPrepareFabric(t *testing.T) {
 // plus the launch scripts Prepare removes.
 const fakeInstaller = `#!/bin/sh
 set -e
+[ "$1" = -javaagent:/opt/qumine/jndiguard/agent.jar ] || exit 7
+shift
 [ "$1" = "-Dhttps.proxyHost=forward.example" ] && [ "$2" = "-Dhttps.proxyPort=3128" ] || exit 8
 while [ "${1#-D}" != "$1" ];do shift;done
 [ "$1" = -jar ] && [ "$3" = --installServer ] || exit 9

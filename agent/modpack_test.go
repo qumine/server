@@ -3,6 +3,7 @@ package agent
 import (
 	"archive/zip"
 	"bytes"
+	"compress/gzip"
 	"crypto/sha512"
 	"encoding/hex"
 	"encoding/json"
@@ -24,6 +25,7 @@ import (
 	"github.com/qumine/server/config"
 	"github.com/qumine/server/datadir"
 	"github.com/qumine/server/fetch"
+	"github.com/qumine/server/props"
 )
 
 // packHost serves packs, their files and addons at https://cdn.example/.
@@ -124,6 +126,8 @@ type moddedServer struct {
 	dir     string
 	d       *datadir.Dir
 	configs []runtimev1.ConfigFile
+	// bootstrap fills an empty data directory first.
+	bootstrap *runtimev1.Bootstrap
 }
 
 func newModdedServer(t *testing.T) *moddedServer {
@@ -145,7 +149,7 @@ func (m *moddedServer) prepare(pack *runtimev1.Modpack, list ...runtimev1.Addon)
 		Modpack:      pack,
 		JVM:          runtimev1.JVM{GarbageCollector: runtimev1.GarbageCollectorG1, HeapPercentage: 75},
 		TimeZone:     "UTC", ProxyProtocol: runtimev1.ProxyProtocolNone,
-		Configs: m.configs,
+		Configs: m.configs, Bootstrap: m.bootstrap,
 	}}
 	ri := &config.RuntimeInfo{Type: runtimev1.SoftwareFabric, Version: "1.21.1", LoaderVersion: "0.16.10", ServerJar: "/opt/qumine/server.jar"}
 	opts.observe = func(dist.Progress) {}
@@ -448,4 +452,152 @@ func TestLibrariesAfterAddons(t *testing.T) {
 		t.Fatal(err)
 	}
 	step(m, p, athena, m.host.addon("needs-it", needs))
+}
+
+func zipFile(t *testing.T, files map[string]string) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	for name, body := range files {
+		w, _ := zw.Create(name)
+		_, _ = w.Write([]byte(body))
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+// zipOf is a server ZIP with one mod and these server.properties.
+func zipOf(m *moddedServer, properties string) *runtimev1.Modpack {
+	m.t.Helper()
+	pack := zipFile(m.t, map[string]string{"mods/a.jar": string(fabricJar(m.t, "a")), "server.properties": properties})
+	return &runtimev1.Modpack{Format: runtimev1.ModpackServerZip, URL: m.host.put(pack), Checksum: "sha512:" + sha512Hex(pack)}
+}
+
+// A server ZIP names its world type in server.properties, which counts until
+// the server has a world.
+func TestPrepareNewWorldAsThePackAsks(t *testing.T) {
+	const good, bad = "level-type=rwg2_continents\nallow-flight=true\nonline-mode=false\n", "level-type=two words\n"
+	region := map[string]string{"world/region/r.0.0.mca": ""}
+	for _, tc := range []struct {
+		name, properties, reason, want string
+		files                          map[string]string
+	}{
+		{name: "new", properties: good, want: "rwg2_continents"},
+		{name: "beside a pack's own world files", properties: good, files: map[string]string{"world/datapacks/a.zip": "", "world/serverconfig/a.toml": ""}, want: "rwg2_continents"},
+		{name: "a first start that died", properties: good, files: map[string]string{"world/region/r.0.0.mca": "", ".qumine/new-world.json": `{"startedAt":"2026-12-29T08:00:00Z"}`}, want: "rwg2_continents"},
+		{name: "existing", properties: good, files: map[string]string{"world/level.dat": savedWorld}},
+		{name: "existing, saved long ago", properties: good, files: map[string]string{"world/level.dat_old": savedWorld, ".qumine/new-world.json": `{"startedAt":"2026-12-29T08:00:00Z"}`}},
+		{name: "damaged", properties: good, files: region, reason: agentv1.ReasonInvalidConfig},
+		{name: "new, malformed", properties: bad, reason: agentv1.ReasonModpackInvalid},
+		{name: "existing, malformed", properties: bad, files: map[string]string{"world/level.dat": savedWorld}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := newModdedServer(t)
+			for name, body := range tc.files {
+				path := filepath.Join(m.dir, name)
+				if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			reason, err := m.prepare(zipOf(m, tc.properties))
+			if reason != tc.reason {
+				t.Fatalf("got %q (%v), want %q", reason, err, tc.reason)
+			}
+			if reason != "" {
+				if _, err := os.Stat(filepath.Join(m.dir, "mods/a.jar")); err == nil {
+					t.Error("a refused pack was installed")
+				}
+				return
+			}
+			got := props.Parse([]byte(m.read("server.properties")))
+			if v, _ := got.Get("level-type"); v != tc.want {
+				t.Errorf("level-type = %q, want %q", v, tc.want)
+			}
+			if v, _ := got.Get("online-mode"); v != "true" {
+				t.Errorf("online-mode = %q", v)
+			}
+			// Only a server that creates its world may go on from its remains.
+			if _, err := os.Stat(filepath.Join(m.dir, ".qumine", newWorldState)); (err == nil) != (tc.want != "") {
+				t.Errorf("marked as creating its world: %v", err)
+			}
+		})
+	}
+}
+
+// savedWorld is a level.dat from before data versions.
+var savedWorld = func() string {
+	var buf bytes.Buffer
+	z := gzip.NewWriter(&buf)
+	_, _ = z.Write([]byte("\x0a\x00\x00\x0a\x00\x04Data\x08\x00\x09LevelName\x00\x01w\x00\x00"))
+	_ = z.Close()
+	return buf.String()
+}()
+
+// Once the new world is saved, its remains are a damaged world.
+func TestNewWorldIsForgottenOnceSaved(t *testing.T) {
+	h := newHarness(t, vanillaServer)
+	marker := filepath.Join(h.dataDir, ".qumine", newWorldState)
+	h.start()
+	h.waitReady()
+	h.cancel()
+	if code := h.wait(); code != 0 {
+		t.Fatal(code)
+	}
+	if _, err := os.Stat(marker); err == nil {
+		t.Fatal("the saved world still counts as new")
+	}
+	if err := os.Rename(filepath.Join(h.dataDir, "world/level.dat"), filepath.Join(h.dataDir, "world/uid.dat")); err != nil {
+		t.Fatal(err)
+	}
+	h.start()
+	if code := h.wait(); code != 1 {
+		t.Fatalf("exit code %d in a damaged world", code)
+	}
+	if msg, _ := os.ReadFile(h.opts.Paths.Termination); !strings.Contains(string(msg), "world/uid.dat, but no level.dat") {
+		t.Errorf("message %q", msg)
+	}
+}
+
+// An uploaded server archive's world stays, whatever its folder is called and
+// even if a crash left only level.dat_old: a pack must not start another beside
+// it.
+func TestPackKeepsTheUploadedWorld(t *testing.T) {
+	for _, tc := range []struct {
+		file   string
+		reason string
+	}{
+		{"survival/level.dat", ""}, {"survival/level.dat_old", ""}, {"world/level.dat_old", ""},
+		{"survival/playerdata/a.dat", agentv1.ReasonBootstrapFailed}, {"world/playerdata/a.dat", agentv1.ReasonInvalidConfig},
+	} {
+		t.Run(tc.file, func(t *testing.T) {
+			m := newModdedServer(t)
+			folder, _, _ := strings.Cut(tc.file, "/")
+			archive := zipFile(t, map[string]string{
+				"server.properties": "level-name=" + folder + "\nlevel-type=DEFAULT\nallow-flight=false\n",
+				tc.file:             savedWorld, folder + "/region/r.0.0.mca": "terrain",
+			})
+			m.bootstrap = &runtimev1.Bootstrap{Archive: &runtimev1.Archive{URL: m.host.put(archive), Checksum: "sha512:" + sha512Hex(archive)}}
+			reason, err := m.prepare(zipOf(m, "level-type=rwg2_continents\nallow-flight=true\n"))
+			if reason != tc.reason {
+				t.Fatalf("got %q (%v), want %q", reason, err, tc.reason)
+			}
+			if tc.reason != "" {
+				return
+			}
+			if got := m.read("world/region/r.0.0.mca"); got != "terrain" {
+				t.Errorf("the uploaded world is not the server's: %q", got)
+			}
+			got := props.Parse([]byte(m.read("server.properties")))
+			for k, want := range map[string]string{"level-type": "DEFAULT", "allow-flight": "false"} {
+				if v, _ := got.Get(k); v != want {
+					t.Errorf("%s = %q, want %q", k, v, want)
+				}
+			}
+		})
+	}
 }

@@ -241,7 +241,12 @@ func (p *Plan) checkServerManifest(ctx context.Context, f *zip.File, buf []byte)
 	if json.Unmarshal(data.Bytes(), &m) != nil || m.ServerPackCreatorVersion == "" || m.ManifestType != "" {
 		return modpackError(agentv1.ReasonModpackInvalid, f.Name, "expected a self-contained server ZIP, client manifests are unsupported")
 	}
-	if m.MinecraftVersion != p.sw.Version || !strings.EqualFold(m.Modloader, string(p.sw.Type)) || m.ModloaderVersion != p.sw.LoaderVersion {
+	// The manifest knows only Forge's own version.
+	forge, _, err := runtimev1.Software{Type: p.sw.Type, Version: p.sw.Version, LoaderVersion: p.sw.LoaderVersion}.Lwjgl3ify()
+	if err != nil {
+		return &Error{Reason: agentv1.ReasonModpackIncompatible, Err: err}
+	}
+	if m.MinecraftVersion != p.sw.Version || !strings.EqualFold(m.Modloader, string(p.sw.Type)) || m.ModloaderVersion != forge {
 		return modpackError(agentv1.ReasonModpackIncompatible, f.Name, "server pack requires Minecraft %q, %q loader %q", m.MinecraftVersion, m.Modloader, m.ModloaderVersion)
 	}
 	return nil
@@ -253,10 +258,11 @@ func (p *Plan) readServerZip(ctx context.Context, r io.ReaderAt, size int64, own
 	if err != nil {
 		return invalid(err)
 	}
-	p.embedded = map[string]*zip.File{}
+	p.embedded, p.Settings = map[string]*zip.File{}, new(Settings)
 	p.LoaderVersion = p.sw.LoaderVersion
 	seen := map[string]bool{}
 	var expanded uint64
+	lwjgl3ify := ""
 	buf := make([]byte, 32<<10)
 	for _, f := range files {
 		if err := ctx.Err(); err != nil {
@@ -274,6 +280,13 @@ func (p *Plan) readServerZip(ctx context.Context, r io.ReaderAt, size int64, own
 			if err := p.checkServerManifest(ctx, f, buf); err != nil {
 				return err
 			}
+			continue
+		}
+		if name == settingsFile && !mrpack.Excluded(name, p.exclude) {
+			if err := p.readSettings(ctx, f, seen[name], buf); err != nil {
+				return invalid(err)
+			}
+			seen[name] = true
 			continue
 		}
 		if name == mrpack.IndexName {
@@ -298,9 +311,14 @@ func (p *Plan) readServerZip(ctx context.Context, r io.ReaderAt, size int64, own
 			return invalid(errors.New("server ZIP exceeds expanded size limits"))
 		}
 		expanded += f.UncompressedSize64
-		if err := p.addServerFile(ctx, f, name, buf); err != nil {
+		version, err := p.addServerFile(ctx, f, name, buf)
+		if err == nil && version != "" && lwjgl3ify != "" {
+			err = errors.New("server ZIP has more than one lwjgl3ify")
+		}
+		if err != nil {
 			return invalid(err)
 		}
+		lwjgl3ify = cmp.Or(lwjgl3ify, version)
 	}
 	if len(p.files) == 0 {
 		return invalid(errors.New("server ZIP needs bundled mods/*.jar files, installer scripts are not run"))
@@ -313,32 +331,37 @@ func (p *Plan) readServerZip(ctx context.Context, r io.ReaderAt, size int64, own
 		}
 	}
 	p.ServerFiles, p.Overrides = len(p.files), len(p.overrides)
-	return nil
+	return p.checkLauncher(lwjgl3ify)
 }
 
 // addServerFile adds a mod JAR to the plan's files and anything else to its
-// overrides, reading it whole so a corrupt entry fails before installation.
-func (p *Plan) addServerFile(ctx context.Context, f *zip.File, name string, buf []byte) error {
+// overrides, reading it whole so a corrupt entry fails before installation. It
+// returns the version of lwjgl3ify that the JAR is, if any.
+func (p *Plan) addServerFile(ctx context.Context, f *zip.File, name string, buf []byte) (string, error) {
 	if !strings.HasPrefix(name, "mods/") || !strings.HasSuffix(strings.ToLower(name), ".jar") {
 		if len(p.overrides) >= mrpack.MaxOverrides {
-			return errors.New("too many server ZIP overrides")
+			return "", errors.New("too many server ZIP overrides")
 		}
 		if err := readEntry(ctx, f, io.Discard, buf); err != nil {
-			return err
+			return "", err
 		}
 		p.overrides = append(p.overrides, override{rel: name, f: f})
-		return nil
+		return "", nil
 	}
 	if len(p.files) >= mrpack.MaxFiles || f.UncompressedSize64 == 0 {
-		return errors.New("empty mod or too many mods in server ZIP")
+		return "", errors.New("empty mod or too many mods in server ZIP")
 	}
 	h := sha512.New()
-	if err := readEntry(ctx, f, h, buf); err != nil {
-		return err
+	launcher := &finder{want: lwjgl3ifyClasses}
+	if err := readEntry(ctx, f, io.MultiWriter(h, launcher), buf); err != nil {
+		return "", err
 	}
 	p.files = append(p.files, mrpack.File{Path: name, SHA512: hex.EncodeToString(h.Sum(nil)), Size: int64(f.UncompressedSize64)})
 	p.embedded[name] = f
-	return nil
+	if !launcher.found || p.sw.Type != runtimev1.SoftwareForge || p.sw.Version != "1.7.10" {
+		return "", nil
+	}
+	return lwjgl3ifyVersion(ctx, f, buf)
 }
 
 func readEntry(ctx context.Context, f *zip.File, w io.Writer, buf []byte) error {

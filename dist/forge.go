@@ -16,6 +16,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/qumine/server/jvm"
 )
 
 const (
@@ -146,7 +148,11 @@ func installClassicForge(ctx context.Context, a *Artifact, dir, java string, std
 	if err := verifyFile(game, a.GameSHA1); err != nil {
 		return "", "", err
 	}
-	launcher := "forge-" + a.Version + "-" + a.LoaderVersion + "*.jar"
+	forge, _, err := a.modernForge()
+	if err != nil {
+		return "", "", err
+	}
+	launcher := "forge-" + a.Version + "-" + forge + "*.jar"
 	if javaMinor(a.Version) < 7 {
 		launcher = "minecraftforge-universal-" + a.Version + "-" + a.LoaderVersion + ".jar"
 	}
@@ -225,7 +231,8 @@ func normalizeJarTimes(name string) error {
 // Unlike Go, the JVM needs explicit proxy settings for those HTTPS requests.
 // An empty target installs into the working directory on older Forge.
 func runInstaller(ctx context.Context, java, installer, dir, target string, stdout, stderr io.Writer) error {
-	var args []string
+	// Its libraries include old copies of Log4j.
+	args := []string{"-javaagent:" + jvm.JndiGuardAgent}
 	if raw := cmp.Or(os.Getenv("HTTPS_PROXY"), os.Getenv("https_proxy")); raw != "" {
 		if !strings.Contains(raw, "://") {
 			raw = "http://" + raw

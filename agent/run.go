@@ -268,6 +268,9 @@ func run(ctx context.Context, opts Options) (int, error) {
 	runCtx, cancelRun := context.WithCancel(context.WithoutCancel(ctx))
 	defer cancelRun()
 	wg.Go(func() { monitorSpace(runCtx, paths.Data, log) })
+	if !ri.Type.Native() {
+		wg.Go(func() { watchNewWorld(runCtx, d, log) })
+	}
 	if native != nil {
 		wg.Go(func() { native.run(runCtx) })
 	}
@@ -313,7 +316,8 @@ func run(ctx context.Context, opts Options) (int, error) {
 			})
 		})
 	}
-	s := &supervisor{opts: opts, state: st, console: con, logs: logs, backups: backups, apiDone: apiDone, unresponsive: unresponsive}
+	s := &supervisor{opts: opts, state: st, console: con, logs: logs, backups: backups, apiDone: apiDone, unresponsive: unresponsive,
+		software: modpack.Software{Type: ri.Type, Version: ri.Version, LoaderVersion: ri.LoaderVersion}}
 	return s.wait(ctx, &wg)
 }
 

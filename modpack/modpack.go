@@ -36,7 +36,8 @@ type Software struct {
 	// LoaderVersion is the exact release pin, including any build suffix.
 	LoaderVersion string
 	// ResolveLoader allows the upstream resolver to install exactly the
-	// required loader. Prepared images and explicit pins remain strict.
+	// required loader. Prepared images and explicit pins remain strict. For a
+	// server ZIP, which names no loader, it only adds or removes lwjgl3ify.
 	ResolveLoader bool
 }
 
@@ -96,6 +97,7 @@ type state struct {
 	LoaderVersion string        `json:"loaderVersion,omitempty"`
 	Name          string        `json:"name,omitempty"`
 	VersionID     string        `json:"versionId,omitempty"`
+	Settings      *Settings     `json:"settings,omitempty"`
 	Files         []fileRec     `json:"files,omitempty"`
 	Overrides     []overrideRec `json:"overrides,omitempty"`
 	Replaced      []replacedRec `json:"replaced,omitempty"`

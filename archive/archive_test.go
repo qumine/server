@@ -364,6 +364,15 @@ func TestLayouts(t *testing.T) {
 		{"world at the archive root becomes world", []member{
 			{name: "level.dat", body: "x"}, {name: "region/r.0.0.mca", body: "x"},
 		}, "world/,world/level.dat,world/region/,world/region/r.0.0.mca"},
+		{"what a crash left of a world folder", []member{
+			{name: "Singleplayer World/level.dat_old", body: "x"}, {name: "Singleplayer World/region/r.0.0.mca", body: "x"},
+		}, "world/,world/level.dat_old,world/region/,world/region/r.0.0.mca"},
+		{"what a crash left at the archive root", []member{
+			{name: "level.dat_old", body: "x"}, {name: "region/r.0.0.mca", body: "x"},
+		}, "world/,world/level.dat_old,world/region/,world/region/r.0.0.mca"},
+		{"strip a folder around what a crash left", []member{
+			{name: "export/survival/level.dat_old", body: "x"}, {name: "export/survival/region/r.0.0.mca", body: "x"},
+		}, "survival/,survival/level.dat_old,survival/region/,survival/region/r.0.0.mca"},
 		{"world folder named world stays", []member{
 			{name: "world/level.dat", body: "x"},
 		}, "world/,world/level.dat"},

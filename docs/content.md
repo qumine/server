@@ -44,9 +44,51 @@ Give either a `file` name without a path or an HTTPS `url`. The agent checks the
 
 - **JARs under `mods/`** are managed. The agent refuses to overwrite a different mod, and restores missing files from the cache or the ZIP.
 - **Configuration and other content** follows the rules for overrides, so your edits survive upgrades. That is everything else under `mods/`, `config/`, `defaultconfigs/`, `kubejs/`, `scripts/`, `global_packs/`, `openloader/`, `patchouli_books/`, `resources/`, `crafttweaker/`, `structures/`, `resourcepacks/`, `datapacks/`, `local/`, `world/datapacks/` and `world/serverconfig/`. Mods can execute scripts in there, so install only packs you trust.
+- **`server.properties`** is not installed. Two of its settings count for a [new world](#settings-for-a-new-world).
 - **Everything else** is ignored, including launchers, libraries, agent state and saved terrain.
 
 Unsafe paths, symbolic links, duplicate destinations and client manifests fail before any file is installed. A ZIP inside a ZIP can need 4 GiB in `/tmp`.
+
+#### Settings for a new world
+
+Some packs need a world type that one of their mods brings. Minecraft reads it only when it creates a world, and a wrong one can't be corrected later. So the agent reads two settings from a server ZIP's own `server.properties`, and uses them while the server has no world:
+
+| Setting | Accepted | What wins over it |
+|---|---|---|
+| `level-type` | A name such as `rwg2_continents` or `minecraft:normal`, up to 64 characters, with an optional namespace | `newWorld.levelType` |
+| `allow-flight` | `true` or `false` | The `allow-flight` server property |
+
+An existing world keeps its settings, whichever pack you install. If you set `allow-flight` yourself and later remove it, what the pack asked for in this world applies again. If one of the two settings is malformed or set twice, or the ZIP has the file twice, the agent does not create a world and reports `ModpackInvalid`. Correct the file, or add `server.properties` to `exclude` and set what you need yourself.
+
+If v0.9.3 or earlier installed the pack and the server has no world yet, the agent reads the ZIP once more for these settings. It changes nothing else of the installed pack.
+
+#### Packs with lwjgl3ify
+
+[lwjgl3ify](https://github.com/GTNewHorizons/lwjgl3ify) is a mod that runs Forge for Minecraft 1.7.10 on a current Java. It refuses a normal start and needs a launcher of its own. The GT New Horizons server pack for Java 17 and newer works this way.
+
+Name both versions in `loaderVersion`, Forge's first:
+
+```yaml
+software: Forge
+version: "1.7.10"
+loaderVersion: 10.13.4.1614+lwjgl3ify.3.1.0
+```
+
+If the ZIP has another version, or none, the server does not start. The agent reports `ModpackIncompatible` with the `loaderVersion` that fits.
+
+| Minecraft | Forge | lwjgl3ify | Java image |
+|---|---|---|---|
+| 1.7.10 | 10.13.4.1614 | 2.1.9, 2.1.16, 3.1.0 | `java21` |
+
+Only combinations that were tested as a whole are accepted, so a new version of the pack may need a new release of QuMine Server first.
+
+- **Where it comes from:** the agent downloads the launcher from lwjgl3ify's GitHub release and checks its SHA-256. It also compares every file that Forge's installer leaves with a reviewed list, and refuses extra ones.
+- **What the pack can't change:** its launcher, `java9args.txt`, `libraries/` and start scripts are ignored. Its mods still run, as in any pack.
+- **Changing between a pack's Java 8 and Java 17 versions:** set the matching `loaderVersion` with the ZIP. Make a backup first.
+
+**Going back to an older QuMine release:** v0.9.3 and earlier can't start these servers or restore their backups with the saved versions. An older Operator picks Java 8 for them. First change such servers to the pack's Java 8 ZIP, or keep this release's images, and with Operator its catalog, for as long as a server or a backup needs them.
+
+To run the pack on Java 8 instead, use the author's Java 8 ZIP.
 
 ### The modpack
 
