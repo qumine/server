@@ -3,6 +3,7 @@ package agent
 import (
 	"archive/zip"
 	"bytes"
+	"compress/gzip"
 	"crypto/sha512"
 	"encoding/hex"
 	"encoding/json"
@@ -467,22 +468,28 @@ func TestPrepareNewWorldAsThePackAsks(t *testing.T) {
 		return &runtimev1.Modpack{Format: runtimev1.ModpackServerZip, URL: m.host.put(buf.Bytes()), Checksum: "sha512:" + sha512Hex(buf.Bytes())}
 	}
 	const good, bad = "level-type=rwg2_continents\nallow-flight=true\nonline-mode=false\n", "level-type=two words\n"
+	region := map[string]string{"world/region/r.0.0.mca": ""}
 	for _, tc := range []struct {
-		name, properties, world, reason string
-		want                            string
+		name, properties, reason, want string
+		files                          map[string]string
 	}{
 		{name: "new", properties: good, want: "rwg2_continents"},
-		{name: "existing", properties: good, world: "level.dat_old"},
+		{name: "beside a pack's own world files", properties: good, files: map[string]string{"world/datapacks/a.zip": "", "world/serverconfig/a.toml": ""}, want: "rwg2_continents"},
+		{name: "a first start that died", properties: good, files: map[string]string{"world/region/r.0.0.mca": "", ".qumine/new-world.json": `{"startedAt":"2026-12-29T08:00:00Z"}`}, want: "rwg2_continents"},
+		{name: "existing", properties: good, files: map[string]string{"world/level.dat": savedWorld}},
+		{name: "existing, saved long ago", properties: good, files: map[string]string{"world/level.dat_old": savedWorld, ".qumine/new-world.json": `{"startedAt":"2026-12-29T08:00:00Z"}`}},
+		{name: "damaged", properties: good, files: region, reason: agentv1.ReasonInvalidConfig},
 		{name: "new, malformed", properties: bad, reason: agentv1.ReasonModpackInvalid},
-		{name: "existing, malformed", properties: bad, world: "level.dat_old"},
+		{name: "existing, malformed", properties: bad, files: map[string]string{"world/level.dat": savedWorld}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m := newModdedServer(t)
-			if tc.world != "" {
-				if err := os.MkdirAll(filepath.Join(m.dir, "world"), 0o755); err != nil {
+			for name, body := range tc.files {
+				path := filepath.Join(m.dir, name)
+				if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 					t.Fatal(err)
 				}
-				if err := os.WriteFile(filepath.Join(m.dir, "world", tc.world), nil, 0o644); err != nil {
+				if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -503,6 +510,44 @@ func TestPrepareNewWorldAsThePackAsks(t *testing.T) {
 			if v, _ := got.Get("online-mode"); v != "true" {
 				t.Errorf("online-mode = %q", v)
 			}
+			// Only a server that creates its world may go on from its remains.
+			if _, err := os.Stat(filepath.Join(m.dir, ".qumine", newWorldState)); (err == nil) != (tc.want != "") {
+				t.Errorf("marked as creating its world: %v", err)
+			}
 		})
+	}
+}
+
+// savedWorld is a level.dat from before data versions.
+var savedWorld = func() string {
+	var buf bytes.Buffer
+	z := gzip.NewWriter(&buf)
+	_, _ = z.Write([]byte("\x0a\x00\x00\x0a\x00\x04Data\x08\x00\x09LevelName\x00\x01w\x00\x00"))
+	_ = z.Close()
+	return buf.String()
+}()
+
+// Once the new world is saved, its remains are a damaged world.
+func TestNewWorldIsForgottenOnceSaved(t *testing.T) {
+	h := newHarness(t, vanillaServer)
+	marker := filepath.Join(h.dataDir, ".qumine", newWorldState)
+	h.start()
+	h.waitReady()
+	h.cancel()
+	if code := h.wait(); code != 0 {
+		t.Fatal(code)
+	}
+	if _, err := os.Stat(marker); err == nil {
+		t.Fatal("the saved world still counts as new")
+	}
+	if err := os.Rename(filepath.Join(h.dataDir, "world/level.dat"), filepath.Join(h.dataDir, "world/uid.dat")); err != nil {
+		t.Fatal(err)
+	}
+	h.start()
+	if code := h.wait(); code != 1 {
+		t.Fatalf("exit code %d in a damaged world", code)
+	}
+	if msg, _ := os.ReadFile(h.opts.Paths.Termination); !strings.Contains(string(msg), "world/uid.dat, but no level.dat") {
+		t.Errorf("message %q", msg)
 	}
 }

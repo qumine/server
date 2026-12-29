@@ -264,6 +264,9 @@ func run(ctx context.Context, opts Options) (int, error) {
 	runCtx, cancelRun := context.WithCancel(context.WithoutCancel(ctx))
 	defer cancelRun()
 	wg.Go(func() { monitorSpace(runCtx, paths.Data, log) })
+	if !ri.Type.Native() {
+		wg.Go(func() { watchNewWorld(runCtx, d, log) })
+	}
 	if native != nil {
 		wg.Go(func() { native.run(runCtx) })
 	}

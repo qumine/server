@@ -26,8 +26,8 @@ type Plan struct {
 	ServerFiles   int    `json:"serverFiles"`
 	Overrides     int    `json:"overrides"`
 	DownloadBytes int64  `json:"downloadBytes"`
-	// Settings are nil for a pack that asks for none, or was installed before
-	// they were read.
+	// Settings are nil for a server ZIP installed before they were read, and for
+	// other packs. See WorldSettings.
 	Settings *Settings `json:"settings,omitempty"`
 	sw       Software
 	sum      fetch.Checksum

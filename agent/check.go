@@ -83,6 +83,9 @@ func checkConfig(ctx context.Context, cfg *runtimev1.Config, ri *config.RuntimeI
 		}
 	}
 	if d != nil {
+		if _, err := checkSave(d, ri); err != nil {
+			return nil, err
+		}
 		report.SavedDataVersion, err = world.CheckUpgrade(volume, ri.Type, ri.DataVersion)
 		if err != nil {
 			return nil, fail(agentv1.ReasonInvalidConfig, err)
