@@ -120,7 +120,7 @@ packImport:
 
 If you host the ZIP on your own HTTPS server, replace `file` with `url: https://example.org/server.zip` and omit `packImport`. Link to the file itself, without credentials. `exclude` works as it does for Modrinth packs.
 
-[Install the chart](quickstart.md#install-the-chart) with these values. The agent installs the [supported directories](content.md#server-zip-files) and prepares the loader. It ignores root files such as `server.properties` and the pack's JVM arguments, so copy the author's memory and world settings yourself.
+[Install the chart](quickstart.md#install-the-chart) with these values. The agent installs the [supported directories](content.md#server-zip-files) and prepares the loader. A new world gets the pack's [world type and flight setting](content.md#settings-for-a-new-world). Other root files, the rest of `server.properties` and the pack's JVM arguments are ignored, so copy the author's memory settings yourself.
 
 Back up an existing world before changing mods, and check that the [pack directories](content.md#pack-destinations) on its volume are real directories, not links. To update, supply the new ZIP and checksum together. Keep the previous ZIP with its world backup, because replacing a missing mod after a restore can require the original. To remove the pack, clear both `modpack` and `packImport.existingClaim`.
 
@@ -286,7 +286,7 @@ Changing either of the last two settings from its default needs an agent from 0.
 
 ## Choosing a release
 
-Without `--version`, Helm installs the newest stable chart. The chart names the image of its own release, so a Pod restart keeps the same version. To repeat an installation, set `CHART_VERSION=0.9.3` (or the release you verified) and add `--version "$CHART_VERSION"`.
+Without `--version`, Helm installs the newest stable chart. The chart names the image of its own release, so a Pod restart keeps the same version. To repeat an installation, set `CHART_VERSION=0.9.4` (or the release you verified) and add `--version "$CHART_VERSION"`.
 
 Read the [changelog](../CHANGELOG.md) and back up the world before an upgrade, then upgrade with your complete values file. `helm upgrade --reuse-values` also works from any earlier release but keeps the old chart's defaults, such as the fixed heap percentage of v0.1.0. With Helm 3.14 or later, `--reset-then-reuse-values` takes the new defaults and keeps your changes.
 

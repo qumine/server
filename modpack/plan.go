@@ -26,10 +26,13 @@ type Plan struct {
 	ServerFiles   int    `json:"serverFiles"`
 	Overrides     int    `json:"overrides"`
 	DownloadBytes int64  `json:"downloadBytes"`
-	sw            Software
-	sum           fetch.Checksum
-	exclude       []string
-	files         []mrpack.File
+	// Settings are nil for a server ZIP installed before they were read, and for
+	// other packs. See WorldSettings.
+	Settings *Settings `json:"settings,omitempty"`
+	sw       Software
+	sum      fetch.Checksum
+	exclude  []string
+	files    []mrpack.File
 	// left are the mods the index marks as not for servers.
 	left      []mrpack.File
 	overrides []override
@@ -67,7 +70,7 @@ func (s *Syncer) Check(ctx context.Context, spec *runtimev1.Modpack, sw Software
 	p := &Plan{sw: sw, sum: sum, exclude: exclude, identity: sum.String()}
 	serverZip := spec.Format == runtimev1.ModpackServerZip
 	if serverZip {
-		p.identity = "serverzip:v2:" + sw.LoaderVersion + ":" + sum.String()
+		p.identity = p.zipIdentity()
 	} else {
 		p.spec, p.owned = spec, owned
 	}
@@ -102,6 +105,10 @@ func (s *Syncer) Check(ctx context.Context, spec *runtimev1.Modpack, sw Software
 	return p, nil
 }
 
+func (p *Plan) zipIdentity() string {
+	return "serverzip:v2:" + p.sw.LoaderVersion + ":" + p.sum.String()
+}
+
 // matchInstalled marks p as cached when st records the same pack, loader and
 // excludes as installed whole.
 func (p *Plan) matchInstalled(st *state, owned func(string) bool) error {
@@ -119,7 +126,7 @@ func (p *Plan) matchInstalled(st *state, owned func(string) bool) error {
 			return modpackError(agentv1.ReasonAddonConflict, "", "%s is installed by the modpack; remove the addon or add an exclude", name)
 		}
 	}
-	p.Name, p.VersionID, p.cached = st.Name, st.VersionID, true
+	p.Name, p.VersionID, p.Settings, p.cached = st.Name, st.VersionID, st.Settings, true
 	p.ServerFiles, p.Overrides = len(st.Files), len(st.Overrides)
 	return nil
 }

@@ -113,7 +113,7 @@ func resolveRelease(ctx context.Context, c *dist.Client, rs dist.Releases, cfg *
 		// The operator passes a concrete pin. A verified warm boot needs
 		// neither an upstream request nor an installer.
 		if !found || r.InstallSHA256 != rt.InstallSHA256 {
-			r = dist.Release{Software: soft, Version: sw.Version, LoaderVersion: rt.LoaderVersion, Build: rt.Build, JavaMajor: sw.JavaMajor(), DataVersion: rt.DataVersion, InstallSHA256: rt.InstallSHA256}
+			r = dist.Release{Software: soft, Version: sw.Version, LoaderVersion: rt.LoaderVersion, Build: rt.Build, JavaMajor: runtimev1.Software{Type: sw.Type, Version: sw.Version, LoaderVersion: rt.LoaderVersion}.JavaMajor(), DataVersion: rt.DataVersion, InstallSHA256: rt.InstallSHA256}
 		}
 	case found:
 	case sw.Type == runtimev1.SoftwareBedrock || !rt.Resolve && rt.Image != "":

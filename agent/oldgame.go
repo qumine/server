@@ -16,7 +16,7 @@ import (
 	"github.com/qumine/server/datadir"
 	"github.com/qumine/server/dist"
 	"github.com/qumine/server/ping"
-	"github.com/qumine/server/setup"
+	"github.com/qumine/server/world"
 )
 
 // queuedLogging is Mojang's log4j configuration for old versions with the log
@@ -115,8 +115,11 @@ func installWorkingLib(d *datadir.Dir, ri *config.RuntimeInfo) error {
 // compare: before 1.9 it says nothing. Releases of one line, such as 1.8.8 and
 // 1.8.9, share a format.
 func checkUndatedWorld(d *datadir.Dir, ri *config.RuntimeInfo, dataVersion int32) error {
-	if ri.Type.Native() || dataVersion != 0 || !setup.WorldExists(d.Path) {
+	if ri.Type.Native() || dataVersion != 0 {
 		return nil
+	}
+	if save, _, err := world.FindSave(d.Path); err != nil || save == world.SaveNone {
+		return err
 	}
 	var last softwareMarker
 	if err := d.LoadState("software.json", &last); err != nil {

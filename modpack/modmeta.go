@@ -3,6 +3,7 @@ package modpack
 import (
 	"archive/zip"
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"io"
@@ -40,6 +41,9 @@ type modMeta struct {
 	// requires are the mods a server can't start without beside it.
 	requires []string
 	nested   []modMeta
+	// lwjgl says that it brings a library of LWJGL, which needs the rest of it
+	// from the player's game.
+	lwjgl bool
 }
 
 type dependencyOverrides map[string]func([]string) []string
@@ -50,7 +54,8 @@ type modScan struct {
 	overrides dependencyOverrides
 	limit     nestedLimit
 	have      map[string]bool
-	required  map[string]bool
+	// required has a mod that requires each.
+	required map[string]string
 	// dormant are nested mods of Fabric and Quilt, which only load if
 	// something requires them.
 	dormant []modMeta
@@ -67,7 +72,7 @@ type nestedLimit struct {
 func (l *nestedLimit) over() bool { return l.reached || l.ctx.Err() != nil }
 
 func newModScan(ctx context.Context, sw Software, o dependencyOverrides) *modScan {
-	s := &modScan{sw: sw, overrides: o, limit: nestedLimit{ctx: ctx, jars: maxNestedJars, bytes: maxNestedBytes}, have: map[string]bool{}, required: map[string]bool{}}
+	s := &modScan{sw: sw, overrides: o, limit: nestedLimit{ctx: ctx, jars: maxNestedJars, bytes: maxNestedBytes}, have: map[string]bool{}, required: map[string]string{}}
 	for _, id := range loaderIDs {
 		s.have[id] = true
 	}
@@ -81,7 +86,7 @@ func (s *modScan) use(m modMeta) {
 	for again := true; again; {
 		again = false
 		for i, d := range s.dormant {
-			if len(d.requires) > 0 && slices.ContainsFunc(d.ids, func(id string) bool { return s.required[id] }) {
+			if len(d.requires) > 0 && slices.ContainsFunc(d.ids, func(id string) bool { return s.required[id] != "" }) {
 				s.require(d)
 				s.dormant[i].requires, again = nil, true
 			}
@@ -104,14 +109,15 @@ func (s *modScan) offer(m modMeta) {
 }
 
 func (s *modScan) require(m modMeta) {
-	ids := m.requires
-	if len(m.ids) > 0 {
-		if change := s.overrides[m.ids[len(m.ids)-1]]; change != nil {
-			ids = change(ids)
-		}
+	if len(m.ids) == 0 {
+		return
+	}
+	own, ids := m.ids[len(m.ids)-1], m.requires
+	if change := s.overrides[own]; change != nil {
+		ids = change(ids)
 	}
 	for _, id := range ids {
-		s.required[id] = true
+		s.required[id] = cmp.Or(s.required[id], own)
 	}
 }
 
@@ -170,6 +176,9 @@ func readJar(r io.ReaderAt, size int64, sw Software, depth int, left *nestedLimi
 		files[f.Name] = f
 	}
 	m, nested := readModFiles(files, sw)
+	for name := range files {
+		m.lwjgl = m.lwjgl || strings.HasPrefix(path.Base(name), "lwjgl") && path.Ext(name) == ".jar"
+	}
 	if depth == maxNestedDepth {
 		return m
 	}

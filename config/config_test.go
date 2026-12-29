@@ -106,6 +106,7 @@ func TestValidateConfigLoaders(t *testing.T) {
 		{"mod on paper", "Paper", `"kind": "Mod"`, `addon "LuckPerms": mods need Fabric, Quilt, Forge or NeoForge`},
 		{"plugin on fabric", "Fabric", `"kind": "Plugin"`, "plugins need Paper, Purpur, Leaf or Folia"},
 		{"forge with a mod", "Forge", `"kind": "Mod"`, ""},
+		{"lwjgl3ify on another game", `Forge", "loaderVersion": "10.13.4.1614+lwjgl3ify.3.1.0`, `"kind": "Mod"`, "lwjgl3ify needs Forge for Minecraft 1.7.10"},
 	} {
 		cfg := strings.Replace(operatorConfig, `"proxyProtocol": "V2"`, `"proxyProtocol": "None"`, 1)
 		cfg = strings.Replace(cfg, `"software": {"type": "Paper"`, `"software": {"type": "`+c.software+`"`, 1)

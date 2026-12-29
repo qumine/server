@@ -9,7 +9,7 @@ You build this optional chart from source. You need Docker, a private registry y
 Run this in the Server repository, at the same revision as your servers' release. Check your current cluster first. For repeatable deployments, install the image by its pushed digest.
 
 ```sh
-IMAGE=registry.example.org/qumine/mirror:v0.9.3  # Replace with your registry and tag
+IMAGE=registry.example.org/qumine/mirror:v0.9.4  # Replace with your registry and tag
 docker build --target mirror -t "$IMAGE" .
 docker push "$IMAGE"
 helm upgrade --install game ./charts/mirror -n qumine-cache --create-namespace \
@@ -30,7 +30,7 @@ The mirror has no user authentication and speaks plain HTTP. Keep it on a truste
 
 ## What it serves
 
-The mirror knows the files of its own release: the [bundled game versions](../charts/server/versions.json), the native servers, logging files, Geyser Standalone and BlueMap. It does not serve:
+The mirror knows the files of its own release: the [bundled game versions](../charts/server/versions.json), the native servers, logging files, Geyser Standalone, BlueMap and the [supported launchers of lwjgl3ify](content.md#packs-with-lwjgl3ify). It does not serve:
 
 - unlisted versions and version metadata
 - libraries that Forge and NeoForge installers download themselves

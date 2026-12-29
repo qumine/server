@@ -7,7 +7,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"path"
 	"slices"
+	"strings"
 	"time"
 
 	runtimev1 "github.com/qumine/server/api/runtime/v1"
@@ -34,7 +36,8 @@ type Software struct {
 	// LoaderVersion is the exact release pin, including any build suffix.
 	LoaderVersion string
 	// ResolveLoader allows the upstream resolver to install exactly the
-	// required loader. Prepared images and explicit pins remain strict.
+	// required loader. Prepared images and explicit pins remain strict. For a
+	// server ZIP, which names no loader, it only adds or removes lwjgl3ify.
 	ResolveLoader bool
 }
 
@@ -94,6 +97,7 @@ type state struct {
 	LoaderVersion string        `json:"loaderVersion,omitempty"`
 	Name          string        `json:"name,omitempty"`
 	VersionID     string        `json:"versionId,omitempty"`
+	Settings      *Settings     `json:"settings,omitempty"`
 	Files         []fileRec     `json:"files,omitempty"`
 	Overrides     []overrideRec `json:"overrides,omitempty"`
 	Replaced      []replacedRec `json:"replaced,omitempty"`
@@ -190,6 +194,25 @@ func IndexPaths(d *datadir.Dir) ([]string, error) {
 		return nil, err
 	}
 	return paths(st.Files, func(f pathRecord) string { return f.Path }), nil
+}
+
+// CountMods counts the mods that d has from the modpack: the JARs under mods/,
+// from its index or its overrides, without those the owner deleted.
+func CountMods(d *datadir.Dir) (int, error) {
+	var st struct {
+		Files     []pathRecord `json:"files"`
+		Overrides []pathRecord `json:"overrides"`
+	}
+	if err := d.LoadState(stateFile, &st); err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, f := range slices.Concat(st.Files, st.Overrides) {
+		if strings.HasPrefix(f.Path, "mods/") && strings.EqualFold(path.Ext(f.Path), ".jar") && exists(d.Root(), f.Path) {
+			n++
+		}
+	}
+	return n, nil
 }
 
 // Owns includes overrides as well as index files. Addons must not overwrite

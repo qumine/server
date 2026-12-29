@@ -51,6 +51,9 @@ func fakeServer(port string) {
 			fakeLog("Loading")
 			_, _ = bufio.NewReader(os.Stdin).ReadString('\n')
 		}
+		fakeLog("Failed to create mod instance. ModID: fastquit, class com.kingcontaria.fastquit.FastQuit")
+		fmt.Println("java.lang.reflect.InvocationTargetException: null\n\tat java.base/java.lang.reflect.Constructor.newInstance(Unknown Source)")
+		fmt.Println("Caused by: java.lang.RuntimeException: Attempted to load class net/minecraft/client/gui/screens/Screen for invalid dist DEDICATED_SERVER")
 		fakeLog("Failed to start the minecraft server")
 		exit(0)
 	}

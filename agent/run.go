@@ -231,7 +231,11 @@ func run(ctx context.Context, opts Options) (int, error) {
 	if ri, err = withQueuedLogging(ri); err != nil {
 		return 1, err
 	}
-	spec := launchSpec(opts, cfg, ri)
+	mods, err := modpack.CountMods(d)
+	if err != nil {
+		return 1, fail(agentv1.ReasonPrepareFailed, err)
+	}
+	spec := launchSpec(opts, cfg, ri, mods)
 	var questions *questionWatch
 	if asksQuestions(ri) {
 		questions = &questionWatch{con: con, log: log, grace: opts.QuestionGrace}
@@ -279,6 +283,9 @@ func run(ctx context.Context, opts Options) (int, error) {
 	runCtx, cancelRun := context.WithCancel(context.WithoutCancel(ctx))
 	defer cancelRun()
 	wg.Go(func() { monitorSpace(runCtx, paths.Data, log) })
+	if !ri.Type.Native() {
+		wg.Go(func() { watchNewWorld(runCtx, d, log) })
+	}
 	if native != nil {
 		wg.Go(func() { native.run(runCtx) })
 	}
@@ -324,7 +331,8 @@ func run(ctx context.Context, opts Options) (int, error) {
 			})
 		})
 	}
-	s := &supervisor{opts: opts, state: st, console: con, logs: logs, backups: backups, apiDone: apiDone, unresponsive: unresponsive}
+	s := &supervisor{opts: opts, state: st, console: con, logs: logs, backups: backups, apiDone: apiDone, unresponsive: unresponsive,
+		software: modpack.Software{Type: ri.Type, Version: ri.Version, LoaderVersion: ri.LoaderVersion}}
 	code, err := s.wait(ctx, &wg)
 	if questions != nil {
 		if asked := questions.unanswered(); asked != nil {
@@ -407,7 +415,7 @@ func prepareUntilStopped(ctx context.Context, opts Options, cfg *runtimev1.Confi
 	return retryAccess, cmp.Or(apiErr, err)
 }
 
-func launchSpec(opts Options, cfg *runtimev1.Config, ri *config.RuntimeInfo) console.Spec {
+func launchSpec(opts Options, cfg *runtimev1.Config, ri *config.RuntimeInfo, packMods int) console.Spec {
 	spec := console.Spec{Dir: opts.gameDir, Env: serverEnv(cfg), Output: opts.Output}
 	switch ri.Type {
 	case runtimev1.SoftwarePumpkin:
@@ -417,7 +425,9 @@ func launchSpec(opts Options, cfg *runtimev1.Config, ri *config.RuntimeInfo) con
 	default:
 		spec.Path = cmp.Or(opts.Java, jvm.Java())
 		var refused []string
-		spec.Args, refused = jvm.Args(jvmInput(cfg, ri))
+		in := jvmInput(cfg, ri)
+		in.PackMods = packMods
+		spec.Args, refused = jvm.Args(in)
 		if len(refused) > 0 {
 			opts.Log.Warn("ignoring system properties the runtime manages", "properties", refused)
 		}
