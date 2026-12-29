@@ -229,7 +229,11 @@ func run(ctx context.Context, opts Options) (int, error) {
 	if ri, err = withQueuedLogging(ri); err != nil {
 		return 1, err
 	}
-	spec := launchSpec(opts, cfg, ri)
+	mods, err := modpack.CountMods(d)
+	if err != nil {
+		return 1, fail(agentv1.ReasonPrepareFailed, err)
+	}
+	spec := launchSpec(opts, cfg, ri, mods)
 	var measurements *os.File
 	var native *nativeMetrics
 	if ri.Type.Native() {
@@ -390,7 +394,7 @@ func prepareUntilStopped(ctx context.Context, opts Options, cfg *runtimev1.Confi
 	return retryAccess, cmp.Or(apiErr, err)
 }
 
-func launchSpec(opts Options, cfg *runtimev1.Config, ri *config.RuntimeInfo) console.Spec {
+func launchSpec(opts Options, cfg *runtimev1.Config, ri *config.RuntimeInfo, packMods int) console.Spec {
 	spec := console.Spec{Dir: opts.gameDir, Env: serverEnv(cfg), Output: opts.Output}
 	switch ri.Type {
 	case runtimev1.SoftwarePumpkin:
@@ -400,7 +404,9 @@ func launchSpec(opts Options, cfg *runtimev1.Config, ri *config.RuntimeInfo) con
 	default:
 		spec.Path = cmp.Or(opts.Java, jvm.Java())
 		var refused []string
-		spec.Args, refused = jvm.Args(jvmInput(cfg, ri))
+		in := jvmInput(cfg, ri)
+		in.PackMods = packMods
+		spec.Args, refused = jvm.Args(in)
 		if len(refused) > 0 {
 			opts.Log.Warn("ignoring system properties the runtime manages", "properties", refused)
 		}

@@ -7,7 +7,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"path"
 	"slices"
+	"strings"
 	"time"
 
 	runtimev1 "github.com/qumine/server/api/runtime/v1"
@@ -192,6 +194,25 @@ func IndexPaths(d *datadir.Dir) ([]string, error) {
 		return nil, err
 	}
 	return paths(st.Files, func(f pathRecord) string { return f.Path }), nil
+}
+
+// CountMods counts the mods that d has from the modpack: the JARs under mods/,
+// from its index or its overrides, without those the owner deleted.
+func CountMods(d *datadir.Dir) (int, error) {
+	var st struct {
+		Files     []pathRecord `json:"files"`
+		Overrides []pathRecord `json:"overrides"`
+	}
+	if err := d.LoadState(stateFile, &st); err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, f := range slices.Concat(st.Files, st.Overrides) {
+		if strings.HasPrefix(f.Path, "mods/") && strings.EqualFold(path.Ext(f.Path), ".jar") && exists(d.Root(), f.Path) {
+			n++
+		}
+	}
+	return n, nil
 }
 
 // Owns includes overrides as well as index files. Addons must not overwrite

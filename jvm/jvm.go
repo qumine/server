@@ -18,6 +18,8 @@ type Input struct {
 	JVM      runtimev1.JVM
 	TimeZone string
 	Runtime  *config.RuntimeInfo
+	// PackMods counts the mods that a modpack installed.
+	PackMods int
 	// MemoryLimit is the container's limit in bytes, 0 if unknown.
 	MemoryLimit int64
 	// ProcessorLimit is the CPU quota rounded up, 0 for no known quota.
@@ -133,6 +135,10 @@ func Args(in Input) ([]string, []string) {
 		args = append(args, "-Xlog:gc,gc+init:file="+GCLog+":uptime:filecount=2,filesize=1m")
 	}
 
+	if longJoin(in) {
+		// Before the configuration's own, so that one wins.
+		args = append(args, "-Dfml.readTimeout=180")
+	}
 	var refused []string
 	for _, p := range in.JVM.SystemProperties {
 		if runtimev1.ReservedSystemProperty(p.Name) {
@@ -164,6 +170,15 @@ func Args(in Input) ([]string, []string) {
 		return append(args, "@"+in.Runtime.ArgFile, "nogui"), refused
 	}
 	return append(args, "-jar", in.Runtime.ServerJar, "nogui"), refused
+}
+
+// longJoin reports whether players may be silent for longer than Forge's usual
+// 30 seconds while they join. Clients of the largest packs for Minecraft 1.7.10
+// are, and those packs set the same in their start scripts. Forge has one limit
+// for the whole connection, so a player who loses it also stays that much
+// longer in the world. Smaller packs keep the usual limit for that reason.
+func longJoin(in Input) bool {
+	return in.Runtime.Type == runtimev1.SoftwareForge && in.Runtime.Version == "1.7.10" && in.PackMods >= 150
 }
 
 // Java returns $JAVA_HOME/bin/java, else the eclipse-temurin image's java.

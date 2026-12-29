@@ -1131,3 +1131,33 @@ func TestIndexPaths(t *testing.T) {
 		t.Error("a corrupt state file is no error")
 	}
 }
+
+// Forge loads the JARs under mods/, wherever a pack has them. Its other files,
+// however many, are no mods.
+func TestCountMods(t *testing.T) {
+	r := newRepo(t)
+	s, dir := newSyncer(t, r)
+	if n, err := CountMods(s.Dir); n != 0 || err != nil {
+		t.Errorf("without a pack: %d, %v", n, err)
+	}
+	spec := r.build(t, packDef{
+		files:   []pf{file("mods/a.jar", "a"), file("mods/1.7.10/b.JAR", "b"), file("config/c.jar", "c"), file("resourcepacks/d.zip", "d"), file("mods/e.txt", "e")},
+		entries: map[string]string{"overrides/mods/f.jar": "f", "overrides/mods/g.cfg": "g", "overrides/config/h.toml": "h"},
+	})
+	if err := s.Sync(t.Context(), spec, fabric, nil); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := CountMods(s.Dir); n != 3 || err != nil {
+		t.Errorf("%d mods, want 3 (%v)", n, err)
+	}
+	// The owner may delete what an override brought. It stays deleted.
+	if err := os.Remove(filepath.Join(dir, "mods/f.jar")); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Sync(t.Context(), spec, fabric, nil); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := CountMods(s.Dir); n != 2 || err != nil {
+		t.Errorf("%d mods after one was deleted, want 2 (%v)", n, err)
+	}
+}
