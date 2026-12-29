@@ -260,6 +260,9 @@ func (m *Manager) live(ctx context.Context, origin string, req agentv1.BackupReq
 	}
 	start := time.Now()
 	players := &playerFiles{dir: m.DataDir, log: log}
+	if req.Upload.PartSize > maxMemoryPart {
+		players.part = req.Upload.PartSize
+	}
 	defer players.close()
 	owed, err := m.saveOffAndFlush(ctx, log, players)
 	var result agentv1.BackupOperation
@@ -315,7 +318,7 @@ func (m *Manager) saveOffAndFlush(ctx context.Context, log *slog.Logger, players
 		save = "save-all"
 	}
 	for again := true; again; {
-		if err := players.expect(); err != nil {
+		if err := players.expect(saveCtx); err != nil {
 			return owed, err
 		}
 		line, _, err = m.Console.WaitForLine(saveCtx, save, console.Answer(slices.Concat(msgSaved, msgSaveFailed, []string{msgUnknownCmd})...))

@@ -10,7 +10,6 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
-	"path"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -39,10 +38,11 @@ type savingServer struct {
 	chest  string // what the game has in memory
 	bag    string
 	// after runs once a save was confirmed, with its number.
-	after func(save int)
-	saves int
-	// levelFirst saves level.dat before the players, as no known server does.
-	levelFirst bool
+	after   func(save int)
+	saves   int
+	keepOld bool // keep the previous version of a player's file, as from 1.16
+	frozen  bool // the clock stands still, as far as file times can tell
+	noLevel bool // a save confirms without writing level.dat
 }
 
 const chestFile = "world/region/r.0.0.mca"
@@ -53,8 +53,16 @@ func (s *savingServer) write(name, body string) {
 	if err := errors.Join(os.MkdirAll(filepath.Dir(p), 0o755), os.WriteFile(p+".new", []byte(body), 0o644)); err != nil {
 		s.t.Error(err)
 	}
-	s.clock = s.clock.Add(time.Second)
-	if err := errors.Join(os.Chtimes(p+".new", s.clock, s.clock), os.Rename(p+".new", p)); err != nil {
+	if !s.frozen {
+		s.clock = s.clock.Add(time.Second)
+	}
+	if err := os.Chtimes(p+".new", s.clock, s.clock); err != nil {
+		s.t.Error(err)
+	}
+	if s.keepOld && name == s.player {
+		_ = os.Rename(p, p+"_old") // not there on the first save
+	}
+	if err := os.Rename(p+".new", p); err != nil {
 		s.t.Error(err)
 	}
 }
@@ -64,12 +72,9 @@ func (s *savingServer) WaitForLine(ctx context.Context, cmd string, match func(s
 	if saving {
 		s.game.Lock()
 		s.saves++
-		if s.levelFirst {
-			s.write("world/level.dat", "level")
-		}
 		s.write(s.player, s.bag)
 		s.write(chestFile, s.chest)
-		if !s.levelFirst {
+		if !s.noLevel {
 			s.write("world/level.dat", "level")
 		}
 		s.game.Unlock()
@@ -134,6 +139,9 @@ func archived(t *testing.T, object []byte) map[string]string {
 			t.Errorf("%s is in the archive twice", h.Name)
 		}
 		seen[h.Name] = true
+		if h.Typeflag == tar.TypeSymlink {
+			files[h.Name] = "-> " + h.Linkname
+		}
 		if h.Typeflag == tar.TypeReg {
 			body, err := io.ReadAll(tr)
 			if err != nil {
@@ -144,7 +152,7 @@ func archived(t *testing.T, object []byte) map[string]string {
 	}
 }
 
-func (s *savingServer) backup(client func(*http.Client) *http.Client) (agentv1.BackupOperation, map[string]string, string) {
+func (s *savingServer) backup(client func(*http.Client) *http.Client) (agentv1.BackupOperation, map[string]string) {
 	s.t.Helper()
 	s.t.Setenv("QUMINE_BACKUP_ORIGIN", "https://s3.example")
 	f := fakes3.New(s.t)
@@ -152,16 +160,15 @@ func (s *savingServer) backup(client func(*http.Client) *http.Client) (agentv1.B
 	if client != nil {
 		c = client(c)
 	}
-	var log bytes.Buffer
-	m := &Manager{DataDir: s.dir, Console: s, Client: c, Log: slog.New(slog.NewTextHandler(&log, nil))}
+	m := &Manager{DataDir: s.dir, Console: s, Client: c}
 	if _, err := m.Start(s.t.Context(), agentv1.BackupRequest{ID: "a", Upload: upload(f, 100, agentv1.MinPartSize, 1<<30)}); err != nil {
 		s.t.Fatal(err)
 	}
 	op := wait(m, "a")
 	if op.Phase != agentv1.PhaseSucceeded {
-		return op, nil, log.String()
+		return op, nil
 	}
-	return op, archived(s.t, f.Object(s.t)), log.String()
+	return op, archived(s.t, f.Object(s.t))
 }
 
 // The game writes a player's files when they leave and every few minutes, also
@@ -179,7 +186,7 @@ func TestLiveBackupTakesThePlayersOfTheSave(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			s := newSavingServer(t, player)
 			newcomer := filepath.Join(filepath.Dir(player), "newcomer.dat")
-			op, files, _ := s.backup(func(c *http.Client) *http.Client {
+			op, files := s.backup(func(c *http.Client) *http.Client {
 				return onFirstPart(c, func() {
 					s.takeAndLeave()
 					s.write(newcomer, "joined after the save")
@@ -211,7 +218,7 @@ func TestLiveBackupSavesAgainForALatePlayer(t *testing.T) {
 			s.takeAndLeave()
 		}
 	}
-	op, files, _ := s.backup(nil)
+	op, files := s.backup(nil)
 	if op.Phase != agentv1.PhaseSucceeded || files[chestFile] != "empty chest" || files[player] != "diamonds in the bag" {
 		t.Fatalf("op = %+v, chest %q, player %q", op, files[chestFile], files[player])
 	}
@@ -220,17 +227,108 @@ func TestLiveBackupSavesAgainForALatePlayer(t *testing.T) {
 	}
 }
 
-// A server that is never seen to save its players first must still get a
-// backup, and not an endless row of saves.
-func TestLiveBackupGivesUpOnLatePlayers(t *testing.T) {
-	s := newSavingServer(t, "world/playerdata/a.dat")
-	s.levelFirst = true
-	op, files, log := s.backup(nil)
-	if op.Phase != agentv1.PhaseSucceeded || files["world/playerdata/a.dat"] != "empty bag" {
-		t.Fatalf("op = %+v", op)
+// A backup that is known not to fit together must not replace a good one.
+func TestLiveBackupFailsIfSomebodyAlwaysLeaves(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := newSavingServer(t, "world/playerdata/a.dat")
+		s.after = func(int) { s.takeAndLeave() }
+		start := time.Now()
+		err := s.save(t)
+		if err == nil || !strings.Contains(err.Error(), "try the backup again") {
+			t.Fatalf("err = %v", err)
+		}
+		if s.saves < 5 || time.Since(start) > playerSaveLimit+saveTimeout {
+			t.Errorf("%d saves in %v", s.saves, time.Since(start))
+		}
+	})
+}
+
+// save runs the part of a live backup before the archive.
+func (s *savingServer) save(t *testing.T) error {
+	m := &Manager{DataDir: s.dir, Console: s}
+	players := &playerFiles{dir: s.dir, log: m.log()}
+	defer players.close()
+	_, err := m.saveOffAndFlush(t.Context(), m.log(), players)
+	return err
+}
+
+// File times are only as fine as the kernel's clock tick. A player who leaves
+// within it still shows, since the game keeps the previous version: here that
+// is the one of the save.
+func TestLiveBackupSeesALatePlayerWithoutTheClock(t *testing.T) {
+	for _, first := range []bool{false, true} {
+		t.Run(fmt.Sprintf("first visit %v", first), func(t *testing.T) {
+			const player = "world/playerdata/8667ba71-b85a-4004-af54-457a9734eed7.dat"
+			s := newSavingServer(t, player)
+			s.keepOld = true
+			if first {
+				if err := os.Remove(filepath.Join(s.dir, player)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			s.after = func(save int) {
+				if s.frozen = save == 1; s.frozen {
+					s.takeAndLeave()
+					s.frozen = false
+				}
+			}
+			op, files := s.backup(nil)
+			if op.Phase != agentv1.PhaseSucceeded || files[chestFile] != "empty chest" || files[player] != "diamonds in the bag" {
+				t.Fatalf("op = %+v, chest %q, player %q", op, files[chestFile], files[player])
+			}
+			if s.saves != 2 {
+				t.Errorf("%d saves", s.saves)
+			}
+		})
 	}
-	if s.saves != maxPlayerSaves || !strings.Contains(log, "level=WARN") {
-		t.Errorf("%d saves, log:\n%s", s.saves, log)
+}
+
+// Everyone who is online has the time of the save, down to the clock tick.
+// That alone must not cause another one.
+func TestLiveBackupSavesOnceForPlayersOnline(t *testing.T) {
+	for _, keepOld := range []bool{false, true} {
+		s := newSavingServer(t, "world/playerdata/a.dat")
+		s.keepOld = keepOld
+		s.write(s.player, "an autosave")
+		s.write("world/level.dat", "an autosave")
+		s.clock = s.clock.Add(time.Second)
+		s.frozen = true
+		if op, _ := s.backup(nil); op.Phase != agentv1.PhaseSucceeded || s.saves != 1 {
+			t.Errorf("keepOld %v: %d saves, op = %+v", keepOld, s.saves, op)
+		}
+	}
+}
+
+// Without a new level.dat, nothing tells whether the players fit the world,
+// and the save did not do what the server confirmed.
+func TestLiveBackupNeedsANewLevel(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := newSavingServer(t, "world/playerdata/a.dat")
+		s.noLevel = true
+		if err := s.save(t); err == nil || !strings.Contains(err.Error(), "level.dat") {
+			t.Errorf("err = %v", err)
+		}
+	})
+}
+
+func TestLiveBackupStopsWhileItListsPlayers(t *testing.T) {
+	s := newSavingServer(t, "world/playerdata/a.dat")
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := (&playerFiles{dir: s.dir, log: slog.New(slog.DiscardHandler)}).expect(ctx); !errors.Is(err, context.Canceled) {
+		t.Errorf("err = %v", err)
+	}
+}
+
+func TestLiveBackupNeedsSpaceForThePlayers(t *testing.T) {
+	s := newSavingServer(t, "world/playerdata/a.dat")
+	p := &playerFiles{dir: s.dir, log: slog.New(slog.DiscardHandler), part: 1 << 20,
+		space: func(string) (int64, bool) { return playerSpace + 1<<20 + 5, true }}
+	if err := p.expect(t.Context()); err == nil || !strings.Contains(err.Error(), "free space") {
+		t.Errorf("err = %v", err)
+	}
+	if s.saves != 0 {
+		t.Error("saved without space for the backup")
 	}
 }
 
@@ -238,10 +336,16 @@ func TestLiveBackupGivesUpOnLatePlayers(t *testing.T) {
 // for a moment. If it stays away, the archive would lose that player.
 func TestLiveBackupNeedsEveryPlayer(t *testing.T) {
 	const player = "world/playerdata/8667ba71-b85a-4004-af54-457a9734eed7.dat"
-	for _, back := range []bool{true, false} {
-		t.Run(fmt.Sprintf("comes back %v", back), func(t *testing.T) {
+	for _, c := range []struct{ back, first bool }{{true, false}, {false, false}, {false, true}} {
+		back := c.back
+		t.Run(fmt.Sprintf("comes back %v, first visit %v", back, c.first), func(t *testing.T) {
 			s := newSavingServer(t, player)
 			p := filepath.Join(s.dir, player)
+			if c.first {
+				if err := os.Remove(p); err != nil {
+					t.Fatal(err)
+				}
+			}
 			s.after = func(save int) {
 				if save > 1 {
 					return
@@ -253,7 +357,7 @@ func TestLiveBackupNeedsEveryPlayer(t *testing.T) {
 					time.AfterFunc(50*time.Millisecond, s.takeAndLeave)
 				}
 			}
-			op, files, _ := s.backup(nil)
+			op, files := s.backup(nil)
 			switch {
 			case back && (op.Phase != agentv1.PhaseSucceeded || files[chestFile] != "empty chest" || files[player] != "diamonds in the bag"):
 				t.Errorf("op = %+v, chest %q, player %q", op, files[chestFile], files[player])
@@ -293,23 +397,29 @@ func TestLiveBackupReadsPlayersBeforeItWaits(t *testing.T) {
 	})
 }
 
-// Linked folders are archived where they really are, once.
-func TestLiveBackupWithLinkedFolders(t *testing.T) {
-	const player = "world/playerdata/a.dat"
-	for link, target := range map[string]string{"world": "main", "world/playerdata": "../people"} {
-		t.Run(link, func(t *testing.T) {
-			s := newSavingServer(t, player)
-			from := filepath.Join(s.dir, link)
-			to := filepath.Join(filepath.Dir(from), target)
-			if err := errors.Join(os.Rename(from, to), os.Symlink(target, from)); err != nil {
+// Links stay in the archive, and what they point to is read with the others.
+func TestLiveBackupWithLinks(t *testing.T) {
+	for name, c := range map[string]struct{ player, link, target, real string }{
+		"world":         {"world/playerdata/a.dat", "world", "main", "main/playerdata/a.dat"},
+		"folder":        {"world/playerdata/a.dat", "world/playerdata", "../people", "people/a.dat"},
+		"nested folder": {"world/players/data/a.dat", "world/players/data", "../people", "world/people/a.dat"},
+		"one file":      {"world/playerdata/a.dat", "world/playerdata/a.dat", "../a.dat", "world/a.dat"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newSavingServer(t, c.player)
+			from, to := filepath.Join(s.dir, c.link), filepath.Join(s.dir, filepath.Dir(c.link), c.target)
+			if err := errors.Join(os.Rename(from, to), os.Symlink(c.target, from)); err != nil {
 				t.Fatal(err)
 			}
-			op, files, _ := s.backup(nil)
-			where := strings.Replace(player, link, path.Join(path.Dir(link), target), 1)
-			if op.Phase != agentv1.PhaseSucceeded || files[where] != "empty bag" {
-				t.Fatalf("op = %+v, %s = %q", op, where, files[where])
+			s.player = c.real // the fake would replace a link by a file
+			op, files := s.backup(func(cl *http.Client) *http.Client { return onFirstPart(cl, s.takeAndLeave) })
+			if op.Phase != agentv1.PhaseSucceeded || files[c.real] != "empty bag" {
+				t.Fatalf("op = %+v, %s = %q", op, c.real, files[c.real])
 			}
-			if _, ok := files[player]; ok {
+			if files[c.link] != "-> "+c.target {
+				t.Errorf("the link is %q", files[c.link])
+			}
+			if _, ok := files[c.player]; ok && c.player != c.link {
 				t.Error("the archive has a file below a link, which a restore refuses")
 			}
 		})

@@ -12,6 +12,7 @@ import (
 	"path"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/klauspost/compress/zstd"
 
@@ -81,8 +82,8 @@ func CreateLogged(ctx context.Context, dir string, w io.Writer, log *slog.Logger
 	return CreateFrozen(ctx, dir, w, log, nil)
 }
 
-// CreateFrozen is CreateLogged with the folders in frozen, unless it is nil,
-// as they were when Freeze read them.
+// CreateFrozen is CreateLogged with what is in frozen, unless it is nil, as
+// it was when Freeze read it.
 func CreateFrozen(ctx context.Context, dir string, w io.Writer, log *slog.Logger, frozen *Frozen) error {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
@@ -118,9 +119,11 @@ func CreateFrozen(ctx context.Context, dir string, w io.Writer, log *slog.Logger
 		}
 		if frozen.holds(name) {
 			written[name] = true
-			if err := frozen.write(ctx, tw, name, buf); err != nil {
+			found, err := frozen.write(ctx, tw, name, buf)
+			if err != nil {
 				return err
 			}
+			links = append(links, found...)
 			if d.IsDir() {
 				return fs.SkipDir
 			}
@@ -143,8 +146,7 @@ func CreateFrozen(ctx context.Context, dir string, w io.Writer, log *slog.Logger
 			if err != nil {
 				return unlessGone(err)
 			}
-			links = append(links, &tar.Header{Typeflag: tar.TypeSymlink, Name: name, Linkname: target, Mode: 0o777,
-				ModTime: fi.ModTime(), Format: tar.FormatPAX})
+			links = append(links, linkHeader(name, target, fi.ModTime()))
 			return nil
 		case t.IsRegular():
 			if err := addFile(ctx, root, tw, name, buf); err != nil {
@@ -156,9 +158,11 @@ func CreateFrozen(ctx context.Context, dir string, w io.Writer, log *slog.Logger
 		}
 	})
 	if err == nil && frozen != nil {
-		for _, folder := range frozen.folders { // one that is gone since it was read
-			if !written[folder] && err == nil {
-				err = frozen.write(ctx, tw, folder, buf)
+		for _, name := range frozen.paths { // one that is gone since it was read
+			if !written[name] && err == nil {
+				var found []*tar.Header
+				found, err = frozen.write(ctx, tw, name, buf)
+				links = append(links, found...)
 			}
 		}
 	}
@@ -174,6 +178,10 @@ func CreateFrozen(ctx context.Context, dir string, w io.Writer, log *slog.Logger
 		return err
 	}
 	return zw.Close()
+}
+
+func linkHeader(name, target string, mtime time.Time) *tar.Header {
+	return &tar.Header{Typeflag: tar.TypeSymlink, Name: name, Linkname: target, Mode: 0o777, ModTime: mtime, Format: tar.FormatPAX}
 }
 
 // addLinks writes the links a restore accepts. They come last, because that

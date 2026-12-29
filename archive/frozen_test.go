@@ -9,9 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"testing"
-	"time"
 
 	"github.com/klauspost/compress/zstd"
 )
@@ -30,29 +28,37 @@ func TestCreateFrozen(t *testing.T) {
 	write("a/skipped.lock", "x")
 	write("gone/file", "still here")
 	write("rest/file", "rest")
+	write("single", "before")
+	if err := errors.Join(os.Symlink("../rest", filepath.Join(dir, "a/link")), os.Symlink("/etc", filepath.Join(dir, "a/out"))); err != nil {
+		t.Fatal(err)
+	}
 	spool, err := os.Create(filepath.Join(t.TempDir(), "spool"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer spool.Close()
-	z, err := Freeze(t.Context(), dir, []string{"a", "gone", "later"}, spool)
+	z, err := Freeze(t.Context(), dir, []string{"a", "gone", "later", "single"}, spool)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !z.Has("a/kept") || z.Has("a/skipped.lock") || z.Has("later/file") {
-		t.Error("Has is wrong")
+	kept, err := os.Stat(filepath.Join(dir, "a/kept"))
+	if err != nil {
+		t.Fatal(err)
 	}
-	if name, ok := z.NewerThan(time.Now().Add(-time.Hour)); !ok || !strings.Contains(name, "/") {
-		t.Errorf("NewerThan = %q, %v", name, ok)
+	if v, ok := z.Version("a/kept"); !ok || v != VersionOf(kept) {
+		t.Errorf("Version = %v, %v", v, ok)
 	}
-	if name, ok := z.NewerThan(time.Now().Add(time.Hour)); ok {
-		t.Errorf("%s is newer than the future", name)
+	for _, name := range []string{"a", "a/link", "a/skipped.lock", "later/file"} {
+		if _, ok := z.Version(name); ok {
+			t.Errorf("%s was read as a file", name)
+		}
 	}
 
 	write("a/kept", "a longer text after")
 	write("a/new", "new")
 	write("later/file", "new")
 	write("rest/new", "new")
+	write("single", "after")
 	if err := os.RemoveAll(filepath.Join(dir, "gone")); err != nil {
 		t.Fatal(err)
 	}
@@ -78,9 +84,9 @@ func TestCreateFrozen(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		got = append(got, h.Name+"="+string(body))
+		got = append(got, h.Name+"="+h.Linkname+string(body))
 	}
-	want := []string{"a/=", "a/kept=before", "a/sub/=", "a/sub/empty=", "rest/=", "rest/file=rest", "rest/new=new", "gone/=", "gone/file=still here"}
+	want := []string{"a/=", "a/kept=before", "a/sub/=", "a/sub/empty=", "rest/=", "rest/file=rest", "rest/new=new", "single=before", "gone/=", "gone/file=still here", "a/link=../rest"}
 	if !slices.Equal(got, want) {
 		t.Errorf("archive has %q, want %q", got, want)
 	}
