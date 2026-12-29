@@ -100,9 +100,8 @@ type state struct {
 	Files         []fileRec     `json:"files,omitempty"`
 	Overrides     []overrideRec `json:"overrides,omitempty"`
 	Replaced      []replacedRec `json:"replaced,omitempty"`
-	// Completed says that the mods the pack's own require were looked for.
-	// Agents up to v0.9.2 didn't.
-	Completed bool `json:"completed,omitempty"`
+	// Required is what AddRequired knows, nil from an agent up to v0.9.2.
+	Required *required `json:"required,omitempty"`
 	// Staging lists the folders an unfinished install puts temporary files in.
 	Staging []string `json:"staging,omitempty"`
 }
@@ -115,6 +114,8 @@ type Syncer struct {
 	Log        *slog.Logger
 	// FreeBytes returns the volume's free bytes; nil asks the file system.
 	FreeBytes func() int64
+	// RequiredBudget bounds AddRequired; 0 is 2 minutes.
+	RequiredBudget time.Duration
 }
 
 func (s *Syncer) log() *slog.Logger {

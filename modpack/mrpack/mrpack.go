@@ -43,6 +43,10 @@ const (
 	MaxPathSegments = 32
 )
 
+// Hosts are the ones that packs on Modrinth may download from.
+// https://support.modrinth.com/en/articles/8802351-modrinth-modpack-format-mrpack
+var Hosts = []string{"cdn.modrinth.com", "github.com", "raw.githubusercontent.com", "gitlab.com"}
+
 // The override roots, in the order they apply: the later one wins.
 const (
 	OverridesDir       = "overrides/"
@@ -198,6 +202,7 @@ func Open(r io.ReaderAt, size int64) (*Pack, error) {
 
 // slashes returns a path with the backslashes that some Windows tools write,
 // against both formats, as slashes. It comes before every check of a path.
+// With GODEBUG=zipinsecurepath=0, archive/zip refuses such a pack first.
 func slashes(p string) string { return strings.ReplaceAll(p, `\`, "/") }
 
 // local reports whether a zip entry name, with slashes, stays inside the zip,

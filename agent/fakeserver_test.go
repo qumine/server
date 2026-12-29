@@ -46,6 +46,10 @@ func fakeServer(port string) {
 	}
 	if os.Getenv("FAKE_START_FAILS") != "" {
 		// As NeoForge does when a mod fails to load.
+		if os.Getenv("FAKE_START_FAILS") == "asked" {
+			fakeLog("Loading")
+			_, _ = bufio.NewReader(os.Stdin).ReadString('\n')
+		}
 		fakeLog("Failed to start the minecraft server")
 		exit(0)
 	}

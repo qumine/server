@@ -20,36 +20,136 @@ import (
 
 const (
 	maxModMetaBytes = 1 << 20
-	// A mod's nested JARs are read for the IDs they provide, up to these
-	// limits. IDs beyond them count as missing, which at worst adds a mod.
-	maxNestedDepth = 4
-	maxNestedJars  = 512
-	maxNestedBytes = 256 << 20
+	maxNestedDepth  = 4
+	// All mods together may nest so many JARs, and so many bytes of those that
+	// need a temporary copy. The largest pack we tried nests about 700.
+	maxNestedJars  = 20_000
+	maxNestedBytes = 2 << 30
+	maxNestedJar   = 256 << 20
 )
 
-// loaderIDs are what mods call the loaders and what comes with them.
-var loaderIDs = []string{"fabricloader", "fabric-loader", "quilt_loader", "mixinextras", "forge", "neoforge"}
+// loaderIDs are what mods call the game, the loaders and what comes with them.
+var loaderIDs = []string{"minecraft", "java", "fabricloader", "fabric-loader", "quilt_loader", "mixinextras", "forge", "neoforge"}
 
 // modMeta is what a mod's own metadata says to the server's loader. It is
 // empty for a JAR that is no mod for it, or can't be read.
 type modMeta struct {
-	// ids are its own ID and the others it goes by.
+	// ids are the others it goes by, and last its own ID.
 	ids []string
-	// provides are ids and those of the mods nested in it.
-	provides []string
 	// requires are the mods a server can't start without beside it.
 	requires []string
+	nested   []modMeta
 }
 
-// readMod reads the metadata of the mod in r.
-func readMod(r io.ReaderAt, size int64, sw Software) modMeta {
-	left := nestedLimit{jars: maxNestedJars, bytes: maxNestedBytes}
-	return readJar(r, size, sw, 0, &left)
+type dependencyOverrides map[string]func([]string) []string
+
+// A modScan collects what the mods of a server have and require.
+type modScan struct {
+	sw        Software
+	overrides dependencyOverrides
+	limit     nestedLimit
+	have      map[string]bool
+	required  map[string]bool
+	// dormant are nested mods of Fabric and Quilt, which only load if
+	// something requires them.
+	dormant []modMeta
 }
 
 type nestedLimit struct {
-	jars  int
-	bytes int64
+	jars    int
+	bytes   int64
+	reached bool
+}
+
+func newModScan(sw Software, o dependencyOverrides) *modScan {
+	s := &modScan{sw: sw, overrides: o, limit: nestedLimit{jars: maxNestedJars, bytes: maxNestedBytes}, have: map[string]bool{}, required: map[string]bool{}}
+	for _, id := range loaderIDs {
+		s.have[id] = true
+	}
+	return s
+}
+
+// use adds a mod that the loader gets.
+func (s *modScan) use(m modMeta) {
+	s.require(m)
+	s.offer(m)
+	for again := true; again; {
+		again = false
+		for i, d := range s.dormant {
+			if len(d.requires) > 0 && slices.ContainsFunc(d.ids, func(id string) bool { return s.required[id] }) {
+				s.require(d)
+				s.dormant[i].requires, again = nil, true
+			}
+		}
+	}
+}
+
+func (s *modScan) offer(m modMeta) {
+	for _, id := range m.ids {
+		s.have[id] = true
+	}
+	for _, n := range m.nested {
+		if s.sw.Type == runtimev1.SoftwareFabric || s.sw.Type == runtimev1.SoftwareQuilt {
+			s.dormant = append(s.dormant, n)
+		} else {
+			s.require(n)
+		}
+		s.offer(n)
+	}
+}
+
+func (s *modScan) require(m modMeta) {
+	ids := m.requires
+	if len(m.ids) > 0 {
+		if change := s.overrides[m.ids[len(m.ids)-1]]; change != nil {
+			ids = change(ids)
+		}
+	}
+	for _, id := range ids {
+		s.required[id] = true
+	}
+}
+
+func (s *modScan) missing() []string {
+	var out []string
+	for id := range s.required {
+		if !s.have[id] {
+			out = append(out, id)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// choose returns the candidates that offer what is missing, directly or for
+// each other. Of several, all are chosen: the loader picks the version.
+func (s *modScan) choose(candidates []candidate, chosen func(c candidate, id string)) []pending {
+	var out []pending
+	for {
+		missing := s.missing()
+		var next []candidate
+		candidates = slices.DeleteFunc(candidates, func(c candidate) bool {
+			i := slices.IndexFunc(c.meta.ids, func(id string) bool { return slices.Contains(missing, id) })
+			if i < 0 {
+				return false
+			}
+			chosen(c, c.meta.ids[i])
+			next = append(next, c)
+			return true
+		})
+		if len(next) == 0 {
+			return out
+		}
+		for _, c := range next {
+			s.use(c.meta)
+			out = append(out, pending{f: c.f, sum: sha512Sum(c.f.SHA512)})
+		}
+	}
+}
+
+// readMod reads the metadata of the mod in r.
+func readMod(r io.ReaderAt, size int64, sw Software, left *nestedLimit) modMeta {
+	return readJar(r, size, sw, 0, left)
 }
 
 func readJar(r io.ReaderAt, size int64, sw Software, depth int, left *nestedLimit) modMeta {
@@ -65,19 +165,21 @@ func readJar(r io.ReaderAt, size int64, sw Software, depth int, left *nestedLimi
 		files[f.Name] = f
 	}
 	m, nested := readModFiles(files, sw)
-	m.provides = slices.Clone(m.ids)
 	if depth == maxNestedDepth {
 		return m
 	}
 	for _, name := range nested {
 		f := files[name]
-		if f == nil || left.jars == 0 || f.UncompressedSize64 > uint64(left.bytes) {
+		if f == nil || f.UncompressedSize64 > maxNestedJar {
 			continue
 		}
-		left.jars--
-		left.bytes -= int64(f.UncompressedSize64)
-		inner := readNested(r, f, sw, depth+1, left)
-		m.provides = append(m.provides, inner.provides...)
+		if left.jars--; left.jars < 0 {
+			left.reached = true
+			return m
+		}
+		if inner := readNested(r, f, sw, depth+1, left); len(inner.ids) > 0 {
+			m.nested = append(m.nested, inner)
+		}
 	}
 	return m
 }
@@ -90,6 +192,10 @@ func readNested(r io.ReaderAt, f *zip.File, sw Software, depth int, left *nested
 		if at, err := f.DataOffset(); err == nil {
 			return readJar(io.NewSectionReader(r, at, size), size, sw, depth, left)
 		}
+	}
+	if left.bytes -= size; left.bytes < 0 {
+		left.reached = true
+		return modMeta{}
 	}
 	src, err := f.Open()
 	if err != nil {
@@ -106,6 +212,50 @@ func readNested(r io.ReaderAt, f *zip.File, sw Software, depth int, left *nested
 		return modMeta{}
 	}
 	return readJar(tmp, size, sw, depth, left)
+}
+
+func readOverrides(b []byte, sw runtimev1.SoftwareType) dependencyOverrides {
+	out := dependencyOverrides{}
+	if sw == runtimev1.SoftwareNeoForge {
+		var f struct {
+			Overrides map[string][]string `toml:"dependencyOverrides"`
+		}
+		if toml.Unmarshal(b, &f) != nil {
+			return nil
+		}
+		for id, changes := range f.Overrides {
+			out[id] = func(ids []string) []string {
+				return slices.DeleteFunc(slices.Clone(ids), func(id string) bool { return slices.Contains(changes, "-"+id) })
+			}
+		}
+		return out
+	}
+	var f struct {
+		Overrides map[string]map[string]json.RawMessage `json:"overrides"`
+	}
+	if json.Unmarshal(b, &f) != nil {
+		return nil
+	}
+	for id, change := range f.Overrides {
+		read := func(kind string) (ids []string, ok bool) {
+			var m map[string]json.RawMessage
+			raw, found := change[kind]
+			if !found || json.Unmarshal(raw, &m) != nil {
+				return nil, false
+			}
+			return slices.Collect(maps.Keys(m)), true
+		}
+		replaced, replace := read("depends")
+		more, _ := read("+depends")
+		fewer, _ := read("-depends")
+		out[id] = func(ids []string) []string {
+			if replace {
+				ids = replaced
+			}
+			return slices.DeleteFunc(slices.Concat(ids, more), func(id string) bool { return slices.Contains(fewer, id) })
+		}
+	}
+	return out
 }
 
 // readModFiles returns the metadata that the server's loader reads, and the
@@ -210,12 +360,13 @@ func quiltMeta(b []byte) (modMeta, []string) {
 		}
 		return o.ID[strings.LastIndex(o.ID, ":")+1:]
 	}
-	m := modMeta{ids: []string{f.Loader.ID}}
+	var m modMeta
 	for _, raw := range f.Loader.Provides {
 		if s := id(raw); s != "" {
 			m.ids = append(m.ids, s)
 		}
 	}
+	m.ids = append(m.ids, f.Loader.ID)
 	if f.Minecraft.Environment != "client" && f.Minecraft.Environment != "client_only" {
 		var depends []json.RawMessage
 		if json.Unmarshal(f.Loader.Depends, &depends) != nil {

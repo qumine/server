@@ -66,13 +66,15 @@ To update a pack, change `url` and `checksum`. To remove it, delete `modpack`.
 
 #### Required mods
 
-Some packs mark a library as `"server": "unsupported"` though one of their server mods requires it, and the loader then refuses to start. The agent reads what the installed mods require. If a mod is missing that the pack lists as client-only, the agent installs it from the pack's own list, with the checksum given there, and logs `adding a mod that the modpack marks as not for servers`. It never gets a mod that the pack doesn't list. `exclude` keeps such a mod away too.
+Some packs mark a library as `"server": "unsupported"` though one of their server mods requires it, and the loader then refuses to start. Once the pack, its overrides and the addons are in place, the agent reads what the mods in `mods/` require. If one is missing that the pack marks this way, the agent installs it and logs `a server mod requires a mod that the modpack marks as not for servers`.
 
-This works for Fabric and Quilt, for NeoForge, and for Forge on Minecraft 1.13 and later. Older Forge mods don't name what they require in a file. It doesn't compare versions, and it doesn't find client-only mods that a pack wrongly sends to servers: exclude those.
+- **Source:** only the pack's own list, with its SHA-512, and only from the hosts Modrinth allows for packs or those that serve this pack and its server files.
+- **Loaders:** Fabric, Quilt, NeoForge, and Forge for Minecraft 1.13 and later. Older Forge mods don't name what they require in a file. The loader's own [dependency overrides](https://docs.fabricmc.net/players/troubleshooting/dependency-overrides) count, also in NeoForge's `config/fml.toml`.
+- **When:** after a pack is installed or updated, and when the content of `mods/` changes. A mod that nothing requires any more is removed again. A server that an agent up to v0.9.2 installed is left alone if it has saved its world since: it runs.
+- **Never a reason not to start:** the search takes two minutes at most. If it can't finish, or a mod can't be downloaded, nothing is removed and the next start tries again.
+- **Undo:** add the file to `exclude`, such as `mods/athena-*.jar`. It is removed at the next start. An older agent keeps such a mod installed, and removes it with the same `exclude`.
 
-Packs that an agent up to v0.9.2 installed are completed at their next start, which downloads the `.mrpack` once more. If that fails, the server starts as before and the agent tries again at the next start.
-
-Operator holds back content that does not fit. If you configured a `BeforeUpdate` backup, it protects changes to the software, build, loader, addons and pack. To go back to those versions together, use versioned recovery with a saved manifest. A world-only restore keeps the current selection.
+It doesn't compare versions, and it doesn't find client-only mods that a pack wrongly sends to servers: exclude those.
 
 ### Limits
 

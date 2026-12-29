@@ -38,8 +38,8 @@ func (s *Syncer) Apply(ctx context.Context, p *Plan) error {
 		}
 		return s.fastPath(ctx, st, p)
 	}
-	overrides := p.overrides
-	overrideBytes, spare, err := s.checkSpace(st, p.files, overrides)
+	files, overrides := p.files, p.overrides
+	overrideBytes, spare, err := s.checkSpace(st, files, overrides)
 	if err != nil {
 		return err
 	}
@@ -62,18 +62,17 @@ func (s *Syncer) Apply(ctx context.Context, p *Plan) error {
 	if err != nil {
 		return err
 	}
-	if err := s.installFiles(ctx, st, p, staged); err != nil {
+	if err := s.installFiles(ctx, st, p); err != nil {
 		return err
 	}
 	if err := s.placeOverrides(ctx, st, staged, p.saveDir()); err != nil {
 		return err
 	}
-	files := p.files // with the mods installFiles added
-	if err := s.removeDropped(ctx, st, files, overrides); err != nil {
+	if err := s.removeDropped(ctx, st, p); err != nil {
 		return err
 	}
 
-	st.Completed = true
+	st.Required = &required{Left: p.left} // for AddRequired
 	st.Pack, st.Exclude, st.Software = p.identity, p.exclude, p.sw.key()
 	st.Name, st.VersionID, st.LoaderVersion = p.Name, p.VersionID, p.sw.LoaderVersion
 	st.Staging = nil
@@ -133,9 +132,6 @@ func (s *Syncer) fastPath(ctx context.Context, st *state, p *Plan) error {
 		if err := s.Dir.SaveState(stateFile, st); err != nil {
 			return err
 		}
-	}
-	if p.complete {
-		return s.completeInstalled(ctx, st, p)
 	}
 	return nil
 }
@@ -310,24 +306,20 @@ func (s *Syncer) requiredFiles(st *state, files []mrpack.File) ([]pending, error
 	return need, nil
 }
 
-// installFiles also adds the mods to p that its own require (requiredMods).
-func (s *Syncer) installFiles(ctx context.Context, st *state, p *Plan, staged []stagedOverride) error {
+func (s *Syncer) installFiles(ctx context.Context, st *state, p *Plan) error {
 	need, err := s.requiredFiles(st, p.files)
 	if err != nil {
 		return err
 	}
-	if err := s.stage(ctx, p, need); err != nil {
-		return err
-	}
-	added := s.requiredMods(ctx, st, p, s.modsOf(st, p, staged))
+	failed := s.stage(ctx, p, need)
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	more, err := s.requiredFiles(st, added)
-	if err != nil {
-		return err
+	for _, in := range need {
+		if err := failed[in.f.SHA512]; err != nil {
+			return err
+		}
 	}
-	need, p.files = append(need, more...), append(p.files, added...)
 
 	// Only now can we invalidate a successful install. A failed download
 	// leaves the previous pack usable, including on an offline restart.
@@ -335,17 +327,7 @@ func (s *Syncer) installFiles(ctx context.Context, st *state, p *Plan, staged []
 	if err := s.checkpoint(st); err != nil {
 		return err
 	}
-	if err := s.installStaged(ctx, st, need); err != nil {
-		return err
-	}
-	st.markAdded(added)
-	return nil
-}
-
-func (s *Syncer) stage(ctx context.Context, p *Plan, need []pending) error {
-	return forDownloads(ctx, need, func(in pending) error {
-		return s.stageFile(ctx, p, in.f.Path, in.f.Downloads, in.sum, in.f.Size)
-	})
+	return s.installStaged(ctx, st, need)
 }
 
 func (s *Syncer) installStaged(ctx context.Context, st *state, need []pending) error {
@@ -367,14 +349,20 @@ func (s *Syncer) installStaged(ctx context.Context, st *state, need []pending) e
 }
 
 // removeDropped removes what the runtime installed that the pack no
-// longer has, when unchanged, and the folders that leaves empty.
-func (s *Syncer) removeDropped(ctx context.Context, st *state, files []mrpack.File, overrides []override) error {
+// longer has, when unchanged, and the folders that leaves empty. A mod that
+// AddRequired added stays while the pack lists it: it looks again.
+func (s *Syncer) removeDropped(ctx context.Context, st *state, p *Plan) error {
 	keep := map[string]bool{}
-	for _, f := range files {
+	for _, f := range p.files {
 		keep[f.Path] = true
 	}
-	for _, o := range overrides {
+	for _, o := range p.overrides {
 		keep[o.rel] = true
+	}
+	for _, r := range st.Files {
+		if r.Added && slices.ContainsFunc(p.left, func(l leftMod) bool { return l.Path == r.Path && l.SHA512 == r.SHA512 }) {
+			keep[r.Path] = true
+		}
 	}
 	return s.remove(ctx, st, keep)
 }

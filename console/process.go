@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -41,6 +42,7 @@ type Console struct {
 	rewrite   func(string) string
 	done      chan struct{}
 	exitCode  int
+	stopAsked atomic.Bool
 }
 
 // ErrNotRunning is returned for commands to a process that has not started
@@ -162,8 +164,14 @@ func (c *Console) Command(line string) error {
 	}
 	_ = c.stdin.SetWriteDeadline(time.Now().Add(10 * time.Second))
 	_, err := io.WriteString(c.stdin, line+"\n")
+	if err == nil && strings.TrimPrefix(strings.TrimSpace(line), "/") == "stop" {
+		c.stopAsked.Store(true)
+	}
 	return err
 }
+
+// StopAsked reports whether the server was told to stop.
+func (c *Console) StopAsked() bool { return c.stopAsked.Load() }
 
 // Done is closed once the process exited.
 func (c *Console) Done() <-chan struct{} { return c.done }

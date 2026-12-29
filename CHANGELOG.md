@@ -8,11 +8,13 @@ More Modrinth modpacks start. Existing worlds need no migration.
 - Earlier Paper and Purpur builds don't support the protocol, or not the health checks of it. With `proxyProtocol: V2` they now refuse to start and say what to do, instead of never becoming ready. Behind QuMine Gateway, 1.18, 1.18.1 and older builds of 1.18.2 also need an Operator release that knows this.
 - Velocity forwarding is turned off before Minecraft 1.19 too, at every start. Turning it on in `paper.yml` had an effect there from the second start.
 - In a runtime image you built yourself, Paper is configured for the version the image holds, even if the configuration states another.
-- A mod that the pack marks as client-only is installed if a server mod requires it, such as Athena for Chipped. It comes from the pack's own list, with its checksum. [How it works](docs/content.md#required-mods). **Installed packs are completed at their next start**, which downloads the `.mrpack` once more. `exclude` keeps a mod away.
+- A mod that the pack marks as client-only is installed if a server mod requires it, such as Athena for Chipped. It comes from the pack's own list, with its checksum. [How it works](docs/content.md#required-mods). Servers that already run with their pack aren't touched. One that has never saved its world with it is completed at its next start, which downloads the `.mrpack` once more.
+  - **To undo it,** add the file to `exclude`. Going back to an older image alone leaves the added mod installed.
+  - An update of the image alone makes no backup with Operator. Make one first if you want to be able to go back.
 - A file with the right SHA-512 may be up to 64 KiB larger than the pack says, if the volume has space for it.
-- Packs whose paths use backslashes are accepted. The paths are converted before every safety check. The same file listed more than once counts once, and different files at one path stay refused.
+- Packs whose paths use backslashes are accepted. The paths are converted before every safety check. This needs Go's default for `zipinsecurepath`: with `GODEBUG=zipinsecurepath=0` such a pack is still refused. The same file listed more than once counts once, and different files at one path stay refused.
 - Forge versions written as `1.7.10-10.13.4.1614-1.7.10` are understood.
-- A server that stops with exit code 0 before it ever accepted players, as Forge and NeoForge do when a mod fails to load, now fails with `ServerExited` and its last log lines. The agent exits 1, so an on-failure restart policy tries again. This includes a `stop` command during the start.
+- A server that stops with exit code 0 before it ever accepted players, as Forge and NeoForge do when a mod fails to load, now fails with `ServerExited` and its last log lines. The agent exits 1, so an on-failure restart policy tries again. A `stop` command during the start stays a clean stop.
 
 ## 0.9.2 · 2026-12-29
 

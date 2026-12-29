@@ -31,6 +31,8 @@ type packHost struct {
 	mu       sync.Mutex
 	files    map[string][]byte
 	requests map[string]int
+	// clientOnly are files that packs mark as not for servers.
+	clientOnly map[string]bool
 }
 
 func newPackHost(t *testing.T) *packHost {
@@ -72,7 +74,11 @@ func (h *packHost) pack(t *testing.T, files, overrides map[string][]byte) *runti
 	t.Helper()
 	entries := []map[string]any{}
 	for p, b := range files {
-		entries = append(entries, map[string]any{"path": p, "hashes": map[string]string{"sha512": sha512Hex(b)},
+		server := "required"
+		if h.clientOnly[p] {
+			server = "unsupported"
+		}
+		entries = append(entries, map[string]any{"path": p, "env": map[string]string{"client": "required", "server": server}, "hashes": map[string]string{"sha512": sha512Hex(b)},
 			"downloads": []string{h.put(b)}, "fileSize": len(b)})
 	}
 	ix, err := json.Marshal(map[string]any{"formatVersion": 1, "game": "minecraft", "versionId": "1", "name": "Pack",
@@ -390,4 +396,27 @@ func TestCheckModpackUpgrade(t *testing.T) {
 	if m.read("config/local") != "my edit" || m.read("config/update") != "v2" || m.read("mods/old.jar") != "<missing>" || m.read("mods/client.jar") == "<missing>" {
 		t.Fatal("applied changes differ from preview")
 	}
+}
+
+// A mod that the pack marks as not for servers comes once the addons are in
+// place, as they may bring it, require it or go.
+func TestRequiredModsAfterAddons(t *testing.T) {
+	m := newModdedServer(t)
+	m.host.clientOnly = map[string]bool{"mods/athena.jar": true}
+	needs := fabricMetadata(t, `{"id":"chipped","depends":{"athena":"*"}}`)
+	athena := fabricJar(t, "athena")
+	pack := m.host.pack(t, map[string][]byte{"mods/chipped.jar": needs, "mods/athena.jar": athena}, nil)
+	step := func(want bool, list ...runtimev1.Addon) {
+		t.Helper()
+		if reason, err := m.prepare(pack, list...); reason != "" || err != nil {
+			t.Fatal(reason, err)
+		}
+		if got := m.read("mods/athena.jar") == string(athena); got != want {
+			t.Errorf("with %d addons, athena installed: %v", len(list), got)
+		}
+	}
+	own := m.host.addon("my-athena", fabricMetadata(t, `{"id":"athena","version":"9"}`))
+	step(false, own)
+	step(true)
+	step(false, own)
 }

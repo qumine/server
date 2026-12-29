@@ -722,6 +722,23 @@ func TestStartFailures(t *testing.T) {
 	}
 }
 
+// A stop that somebody asked for is no failure, also before the server is ready.
+func TestStopCommandWhileStarting(t *testing.T) {
+	h := newHarness(t, vanillaServer)
+	t.Setenv("FAKE_START_FAILS", "asked")
+	h.start()
+	h.waitOutput("Loading")
+	if code, _ := h.request("POST", "/v1/console", agentv1.ConsoleRequest{Command: "stop"}); code != 204 {
+		t.Fatalf("console %d", code)
+	}
+	if code := h.wait(); code != 0 {
+		t.Fatalf("exit code %d after stop", code)
+	}
+	if msg, _ := os.ReadFile(h.opts.Paths.Termination); len(msg) != 0 {
+		t.Errorf("termination message = %q", msg)
+	}
+}
+
 // A symbolic link for the state directory takes the file API's guard
 // elsewhere ("PUT .qumine/restoring" would pass), so neither the server
 // nor the file manager starts on one.

@@ -162,7 +162,7 @@ The agent is PID 1 and reaps orphaned processes. It sends console commands to th
 - A second signal sends SIGTERM to the game and a third SIGKILL, even while the first still waits for a backup.
 - New backups and save pauses get 409 from then on.
 - A clean `/stop` in game and a stop after SIGTERM both exit 0.
-- After a crash, the agent exits with the server's code and writes `ServerExited` with the last log lines. If the server stops with code 0 before it ever accepted players, as Forge and NeoForge do when a mod fails to load, the agent exits 1 and writes `ServerExited` too.
+- After a crash, the agent exits with the server's code and writes `ServerExited` with the last log lines. If the server stops with code 0 before it ever accepted players, as Forge and NeoForge do when a mod fails to load, the agent exits 1 and writes `ServerExited` too, unless someone sent it `stop`.
 - If the API fails, the agent stops the server as on SIGTERM, exits 1 and writes `AgentAPIFailed`. `serve --no-server` also exits 1, without a termination message.
 - A running backup is always cancelled, and its temporary file removed, before the agent exits.
 

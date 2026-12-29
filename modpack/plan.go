@@ -8,8 +8,6 @@ import (
 	"os"
 	"path"
 	"slices"
-	"sync"
-	"time"
 
 	agentv1 "github.com/qumine/server/api/agent/v1"
 	runtimev1 "github.com/qumine/server/api/runtime/v1"
@@ -33,14 +31,15 @@ type Plan struct {
 	exclude       []string
 	files         []mrpack.File
 	// left are the mods the index marks as not for servers.
-	left      []mrpack.File
+	left      []leftMod
 	overrides []override
-	// spare is how many bytes the volume has for more than the pack declares,
-	// guarded by larger while files download.
-	spare  int64
-	larger sync.Mutex
-	// complete asks for the mods that a cached installation's own require.
-	complete bool
+	// spare is how many bytes the volume has for more than the pack declares.
+	spare int64
+	// spec and owned are Check's, nil for a server ZIP. ran says that an
+	// installation of an earlier agent has saved its world since.
+	spec     *runtimev1.Modpack
+	owned    func(string) bool
+	ran      bool
 	archive  *os.File
 	embedded map[string]*zip.File // mod JARs supplied by a server ZIP
 	identity string
@@ -69,6 +68,9 @@ func (s *Syncer) Check(ctx context.Context, spec *runtimev1.Modpack, sw Software
 	serverZip := spec.Format == runtimev1.ModpackServerZip
 	if serverZip {
 		p.identity = "serverzip:v2:" + sw.LoaderVersion + ":" + sum.String()
+	} else {
+		p.spec, p.owned = spec, owned
+		p.ran = s.Dir != nil && s.worldSavedSinceInstall()
 	}
 	if s.Dir != nil && !datadir.Exists(path.Join(s.Dir.Path, datadir.Restoring)) {
 		var st state
@@ -81,10 +83,7 @@ func (s *Syncer) Check(ctx context.Context, spec *runtimev1.Modpack, sw Software
 		// A cached server ZIP is only reopened for missing JARs. It is
 		// still a cached install, so deleted overrides must stay deleted.
 		if p.cached && (!serverZip || !s.needsArchive(st.Files)) {
-			if !serverZip && !st.Completed {
-				s.readLeft(ctx, p, spec, owned)
-			}
-			return p, ctx.Err()
+			return p, nil
 		}
 	}
 	name, err := s.fetchArchive(ctx, spec, sum)
@@ -102,50 +101,6 @@ func (s *Syncer) Check(ctx context.Context, spec *runtimev1.Modpack, sw Software
 		return nil, err
 	}
 	return p, nil
-}
-
-// readLeft reads an installed pack again, for the mods an earlier agent left
-// out though others require them. The pack starts without, as it did.
-func (s *Syncer) readLeft(ctx context.Context, p *Plan, spec *runtimev1.Modpack, owned func(string) bool) {
-	err := func() error {
-		ctx, cancel := context.WithTimeout(ctx, time.Minute)
-		defer cancel()
-		name, _, err := s.Downloader.FetchFile(ctx, spec.URL, os.TempDir(), p.sum, maxPackBytes)
-		if err != nil {
-			return err
-		}
-		defer os.Remove(name)
-		f, err := os.Open(name)
-		if err != nil {
-			return err
-		}
-		defer f.Close()
-		fi, err := f.Stat()
-		if err != nil {
-			return err
-		}
-		pack, err := mrpack.Open(f, fi.Size())
-		if err != nil {
-			return err
-		}
-		p.left, p.complete = leftMods(pack.Index(), p.exclude, owned), true
-		return nil
-	}()
-	if err != nil {
-		s.log().Warn("could not look for mods that the installed modpack's own require; trying again at the next start", "err", err)
-	}
-}
-
-// leftMods are the mods of the index that servers don't get, unless one of
-// theirs requires them (requiredMods).
-func leftMods(ix *mrpack.Index, exclude []string, owned func(string) bool) []mrpack.File {
-	var out []mrpack.File
-	for _, f := range ix.Files {
-		if f.Server == mrpack.EnvUnsupported && isMod(f.Path) && !mrpack.Excluded(f.Path, exclude) && (owned == nil || !owned(f.Path)) {
-			out = append(out, f)
-		}
-	}
-	return out
 }
 
 // matchInstalled marks p as cached when st records the same pack, loader and

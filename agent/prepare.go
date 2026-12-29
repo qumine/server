@@ -128,6 +128,10 @@ func prepare(ctx context.Context, opts Options, cfg *runtimev1.Config, acc *runt
 	if err := applyJava(ctx, opts, srv, acc, ri, d); err != nil {
 		return false, err
 	}
+	// It reads the mods the server will run, so it comes after the addons.
+	if err := packs.AddRequired(ctx, packPlan); err != nil {
+		return false, packFailure(err)
+	}
 	d.Thaw()
 	retry, err := am.Prepare(ctx, acc)
 	if err != nil {

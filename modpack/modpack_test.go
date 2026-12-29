@@ -166,7 +166,10 @@ func (s *Syncer) Sync(ctx context.Context, spec *runtimev1.Modpack, sw Software,
 		return err
 	}
 	defer plan.Close()
-	return s.Apply(ctx, plan)
+	if err := s.Apply(ctx, plan); err != nil {
+		return err
+	}
+	return s.AddRequired(ctx, plan)
 }
 
 func newSyncer(t *testing.T, r *repo) (*Syncer, string) {
@@ -752,14 +755,14 @@ func TestSyncWrongSizes(t *testing.T) {
 		{path: "mods/smaller.jar", body: "c", size: 20},
 	}})
 	s, dir := newSyncer(t, r)
-	// The pack says 40 bytes and takes 140 at most, of 95% of what is free.
-	s.FreeBytes = func() int64 { return 130 }
+	// The pack says 40 bytes and takes 121, of 95% of what is free.
+	s.FreeBytes = func() int64 { return 126 }
 	_ = wantReason(t, s.Sync(t.Context(), spec, fabric, nil), agentv1.ReasonModpackInvalid)
 	if got := read(t, filepath.Join(dir, "mods/larger.jar")); got != "<missing>" {
 		t.Errorf("larger = %q", got)
 	}
 	s, dir = newSyncer(t, r)
-	s.FreeBytes = func() int64 { return 150 }
+	s.FreeBytes = func() int64 { return 128 }
 	if err := s.Sync(t.Context(), spec, fabric, nil); err != nil {
 		t.Fatal(err)
 	}

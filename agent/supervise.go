@@ -107,7 +107,7 @@ func (s *supervisor) exited(ctx context.Context, stopping bool, apiErr error) (i
 	s.state.mu.Lock()
 	wasReady := !s.state.lastPing.IsZero()
 	s.state.mu.Unlock()
-	if !wasReady {
+	if !wasReady && !s.console.StopAsked() {
 		return code, fail(agentv1.ReasonServerExited, fmt.Errorf("the server stopped before it accepted players (exit code 0)\n%s", lastLines(s.logs, 20, 3000)))
 	}
 	return code, nil
