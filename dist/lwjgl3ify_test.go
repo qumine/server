@@ -83,5 +83,9 @@ func TestPrepareLwjgl3ify(t *testing.T) {
 		if err != nil || readErr != nil || !strings.HasSuffix(string(args), "\n-jar\n"+filepath.Join(loader, lwjgl3ifyJar)+"\n") {
 			t.Errorf("%s, %v, %v", args, err, readErr)
 		}
+		// They come after the owner's own properties, and would win.
+		if strings.Contains(string(args), "-Dfml.") {
+			t.Errorf("the launcher overrides the owner's settings for Forge: %s", args)
+		}
 	}
 }

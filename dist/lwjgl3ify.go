@@ -156,8 +156,6 @@ func (m *modernForge) prepare(loader, argFile string) error {
 	}
 	lines := []string{
 		"-Djava.system.class.loader=com.gtnewhorizons.retrofuturabootstrap.RfbSystemClassLoader",
-		// Joining with hundreds of mods can take longer than the usual 30 seconds.
-		"-Dfml.readTimeout=180",
 	}
 	for _, p := range m.opens {
 		lines = append(lines, "--add-opens", p+"=ALL-UNNAMED")
