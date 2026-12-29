@@ -194,3 +194,26 @@ func TestArgsJndiGuard(t *testing.T) {
 		}
 	}
 }
+
+// Only the packs that need it get the longer limit, since a player who loses
+// the connection stays in the world as long.
+func TestLongJoin(t *testing.T) {
+	const long = "-Dfml.readTimeout=180"
+	for _, tc := range []struct {
+		software runtimev1.SoftwareType
+		version  string
+		mods     int
+		want     bool
+	}{
+		{runtimev1.SoftwareForge, "1.7.10", 217, true}, {runtimev1.SoftwareForge, "1.7.10", 149, false}, {runtimev1.SoftwareForge, "1.7.10", 0, false},
+		{runtimev1.SoftwareForge, "1.12.2", 300, false}, {runtimev1.SoftwareFabric, "1.7.10", 300, false},
+	} {
+		in := Input{Runtime: &config.RuntimeInfo{Type: tc.software, Version: tc.version, JavaMajor: 8, ServerJar: "/server.jar"}, PackMods: tc.mods,
+			JVM: runtimev1.JVM{HeapPercentage: 75, SystemProperties: []runtimev1.SystemProperty{{Name: "fml.readTimeout", Value: "60"}}}}
+		args, _ := Args(in)
+		at, own := slices.Index(args, long), slices.Index(args, "-Dfml.readTimeout=60")
+		if (at >= 0) != tc.want || own < at {
+			t.Errorf("%s %s with %d mods: %v", tc.software, tc.version, tc.mods, args)
+		}
+	}
+}

@@ -1130,7 +1130,7 @@ func TestOldForgePrompt(t *testing.T) {
 		{runtimev1.SoftwareForge, "1.13.2", "stop", "/stop"}, {runtimev1.SoftwareForge, "1.12.2", "say stop", "say stop"},
 		{runtimev1.SoftwareForge, "1.14.4", "stop", "stop"}, {runtimev1.SoftwareForge, "26.3", "stop", "stop"}, {runtimev1.SoftwarePaper, "1.12.2", "stop", "stop"},
 	} {
-		spec := launchSpec(Options{Log: slog.New(slog.DiscardHandler)}, &runtimev1.Config{}, &config.RuntimeInfo{Type: tc.typ, Version: tc.version, JavaMajor: 8, ServerJar: "/server.jar"})
+		spec := launchSpec(Options{Log: slog.New(slog.DiscardHandler)}, &runtimev1.Config{}, &config.RuntimeInfo{Type: tc.typ, Version: tc.version, JavaMajor: 8, ServerJar: "/server.jar"}, 0)
 		got := tc.command
 		if spec.Rewrite != nil {
 			got = spec.Rewrite(got)

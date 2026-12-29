@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Players with a slow computer can join the largest modpacks for Forge 1.7.10. With 150 mods or more in the pack, Forge waits 180 seconds for a silent client instead of 30, as those packs set in their own start scripts. A player whose connection breaks then also stays in the world for up to 180 seconds. Set the system property `fml.readTimeout` to change it. Smaller packs and other versions keep Forge's limit.
+
 ## 0.9.3 · 2026-12-29
 
 More Modrinth modpacks start. Existing worlds need no migration, and game pins are unchanged. Works with every Operator that supports your current Server release.
