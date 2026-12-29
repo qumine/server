@@ -97,12 +97,7 @@ func render(p *props.Properties, in PropertiesInput) PropertiesResult {
 	}
 
 	for _, k := range in.previouslyManaged {
-		if managed[k] {
-			continue
-		}
-		if v, ok := in.fromPack[k]; ok {
-			p.Set(k, v)
-		} else {
+		if !managed[k] {
 			p.Delete(k)
 		}
 	}
@@ -172,8 +167,7 @@ func setNewWorld(p *props.Properties, version string, nw *runtimev1.NewWorld) {
 }
 
 // setFromPack applies what the modpack asks for in a new world, after removing
-// what an earlier pack set for the last one. The configuration wins: with it, a
-// value is still remembered, for when the configuration no longer has one.
+// what an earlier pack set for the last one. The configuration wins.
 func setFromPack(p *props.Properties, in PropertiesInput, managed map[string]bool) map[string]string {
 	chosen := map[string]bool{"allow-flight": managed["allow-flight"]}
 	if b := in.Server.Bootstrap; b != nil && b.NewWorld != nil {
