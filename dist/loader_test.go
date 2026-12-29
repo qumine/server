@@ -487,3 +487,107 @@ func TestPrepareNeoForge(t *testing.T) {
 		t.Errorf("failing installer: %v", err)
 	}
 }
+
+// The installer of Forge 1.17.1 writes the entries of two jars in another
+// order each time. The installation has to be the same anyway, as its
+// checksum is pinned before a server installs it.
+func TestForge1171IsReproducible(t *testing.T) {
+	t.Setenv("JAVA_VERSION", "17")
+	tools := t.TempDir()
+	const java = `#!/bin/sh
+set -e
+while [ "$1" != -jar ];do shift;done
+g="$4/libraries/net/minecraft/server"
+f="$4/libraries/net/minecraftforge/forge/1.17.1-37.1.1"
+mkdir -p "$g/1.17.1" "$g/1.17.1-20210706.113038" "$f"
+cp "$TOOLS/args" "$f/unix_args.txt"
+cp "$TOOLS/game.jar" "$g/1.17.1/server-1.17.1-bundled.jar"
+cp "$TOOLS/$RUN.jar" "$g/1.17.1-20210706.113038/server-1.17.1-20210706.113038-srg.jar"
+cp "$TOOLS/$RUN.jar" "$f/forge-1.17.1-37.1.1-server.jar"
+cp "$TOOLS/$RUN.jar" "$f/forge-1.17.1-37.1.1-universal.jar"
+`
+	entries := func(names ...string) []byte {
+		var b bytes.Buffer
+		z := zip.NewWriter(&b)
+		for _, name := range names {
+			w, err := z.CreateHeader(&zip.FileHeader{Name: name, Method: zip.Deflate})
+			if err != nil {
+				t.Fatal(err)
+			}
+			fmt.Fprintf(w, "the class %s", name)
+		}
+		if err := z.Close(); err != nil {
+			t.Fatal(err)
+		}
+		return b.Bytes()
+	}
+	game := bundlerJar("1.17.1")
+	for name, content := range map[string][]byte{
+		"java": []byte(java), "args": []byte(unixArgs263), "game.jar": game,
+		"first.jar":  entries("META-INF/MANIFEST.MF", "a/B.class", "a/A.class", "META-INF/X.SF"),
+		"second.jar": entries("a/A.class", "META-INF/X.SF", "META-INF/MANIFEST.MF", "a/B.class"),
+	} {
+		if err := os.WriteFile(filepath.Join(tools, name), content, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("TOOLS", tools)
+	const forge = "loader/libraries/net/minecraftforge/forge/1.17.1-37.1.1/forge-1.17.1-37.1.1-"
+	jars := []string{"loader/libraries/net/minecraft/server/1.17.1-20210706.113038/server-1.17.1-20210706.113038-srg.jar", forge + "server.jar"}
+	var got [2][][]byte
+	for i, run := range []string{"first", "second"} {
+		t.Setenv("RUN", run)
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, installerJar), []byte("installer"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		writeArtifact(t, dir, &Artifact{Software: Forge, Version: "1.17.1", LoaderVersion: "37.1.1", JavaMajor: 17, GameSHA1: hexSHA1(game)})
+		if err := Prepare(t.Context(), dir, filepath.Join(tools, "java"), io.Discard, io.Discard); err != nil {
+			t.Fatal(err)
+		}
+		for _, jar := range jars {
+			b, err := os.ReadFile(filepath.Join(dir, jar))
+			if err != nil {
+				t.Fatal(err)
+			}
+			got[i] = append(got[i], b)
+		}
+		// Published jars stay as they are.
+		if b, _ := os.ReadFile(filepath.Join(dir, forge+"universal.jar")); hexSHA256(b) != hexSHA256(entriesOf(t, tools, run)) {
+			t.Error("a published jar was rewritten")
+		}
+	}
+	for i, jar := range jars {
+		if !bytes.Equal(got[0][i], got[1][i]) {
+			t.Errorf("%s differs between two installations", filepath.Base(jar))
+		}
+		z, err := zip.NewReader(bytes.NewReader(got[1][i]), int64(len(got[1][i])))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var names []string
+		for _, f := range z.File {
+			names = append(names, f.Name)
+			r, err := f.Open()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if b, err := io.ReadAll(r); err != nil || string(b) != "the class "+f.Name {
+				t.Errorf("%s: %q, %v", f.Name, b, err)
+			}
+		}
+		// Java's stream reader finds a manifest only at the front.
+		if want := []string{"META-INF/MANIFEST.MF", "META-INF/X.SF", "a/A.class", "a/B.class"}; !slices.Equal(names, want) {
+			t.Errorf("entries %q", names)
+		}
+	}
+}
+
+func entriesOf(t *testing.T, dir, run string) []byte {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(dir, run+".jar"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}

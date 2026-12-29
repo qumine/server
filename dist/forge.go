@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -23,6 +24,8 @@ import (
 const (
 	defaultForgePromotionsURL = "https://files.minecraftforge.net/net/minecraftforge/forge/promotions_slim.json"
 	defaultForgeURL           = "https://maven.minecraftforge.net/net/minecraftforge/forge"
+
+	jarManifest = "META-INF/MANIFEST.MF"
 )
 
 // Some Maven versions from Forge for 1.7.10 to 1.10.2 repeat the game after the
@@ -171,7 +174,7 @@ func installClassicForge(ctx context.Context, a *Artifact, dir, java string, std
 		return "", "", err
 	}
 	for _, file := range files {
-		if err := normalizeJarTimes(file); err != nil {
+		if err := normalizeJar(file, false); err != nil {
 			return "", "", err
 		}
 	}
@@ -183,9 +186,31 @@ func installClassicForge(ctx context.Context, a *Artifact, dir, java string, std
 	return game, matches[0], nil
 }
 
-// Preserve compressed class bytes and their CRCs. Only the zip metadata
-// varies across installations of the same verified Forge release.
-func normalizeJarTimes(name string) error {
+// normalizeForge1171 gives the two jars that the installer of Forge 1.17.1
+// makes a fixed order. It writes their entries in another one each time. The
+// installers of all other versions don't, and theirs stay as they are: sorting
+// them too would change the checksums of installations that servers have pinned.
+func normalizeForge1171(libs, module string) error {
+	for _, pattern := range []string{"net/minecraft/server/*/*-srg.jar", filepath.Join(module, "*-server.jar")} {
+		files, err := filepath.Glob(filepath.Join(libs, pattern))
+		if err != nil {
+			return err
+		}
+		if len(files) != 1 {
+			return fmt.Errorf("expected a single %s from the Forge installer, got %v", pattern, files)
+		}
+		if err := normalizeJar(files[0], true); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// normalizeJar preserves the compressed class bytes and their CRCs. Only the
+// zip metadata varies across installations of the same verified Forge release,
+// and with sorted also the entries' order. The manifest stays in front, where
+// Java's stream reader looks for it.
+func normalizeJar(name string, sorted bool) error {
 	z, err := zip.OpenReader(name)
 	if err != nil {
 		return err
@@ -198,7 +223,19 @@ func normalizeJarTimes(name string) error {
 	defer os.Remove(name + ".tmp")
 	w := zip.NewWriter(dst)
 	buf := make([]byte, 32<<10)
-	for _, file := range z.File {
+	files := slices.Clone(z.File)
+	if sorted {
+		slices.SortStableFunc(files, func(a, b *zip.File) int {
+			if front := a.Name == jarManifest; front != (b.Name == jarManifest) {
+				if front {
+					return -1
+				}
+				return 1
+			}
+			return cmp.Compare(a.Name, b.Name)
+		})
+	}
+	for _, file := range files {
 		r, err := file.OpenRaw()
 		if err != nil {
 			dst.Close()

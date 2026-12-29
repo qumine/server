@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Forge 1.17.1 can be installed with Operator. Its installer packs two files in another order each time, so the installation never matched the checksum recorded for it, and the server failed with `installation SHA-256 mismatch`. The agent now gives them a fixed order. The files inside stay the same, and so do the installations of all other versions. Worlds aren't affected.
+
 ## 0.9.4 · 2026-12-29
 
 GT New Horizons runs with its own world type, also in its version for Java 17 and newer. Existing worlds need no migration, and game pins are unchanged. **Before you upgrade,** read the entry about the remains of an old world: such a server doesn't start any more until you decide.
