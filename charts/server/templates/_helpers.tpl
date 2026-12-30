@@ -47,12 +47,16 @@
 {{- if not (and (kindIs "string" .checksum) (regexMatch "^(sha256:[0-9a-f]{64}|sha512:[0-9a-f]{128})$" .checksum)) }}{{ fail "Pack checksum must be sha256: or sha512: followed by its lowercase hex digest" }}{{ end }}
 {{- end -}}
 
+{{/* The cache that target asks first: none where a strict proxy is set, or where
+     downloadMirrors has an empty entry for a direct download. */}}
 {{- define "qumine-server.downloadCache" -}}
 {{- $url := .Values.downloadCache -}}
 {{- if and $url (not (regexMatch "^https?://[^/?#@[:space:]]+(/[^?#[:space:]]*)?$" (toString $url))) -}}
   {{- fail "downloadCache must be an HTTP(S) URL without credentials, query or fragment" -}}
 {{- end -}}
+{{- if and (not (hasKey (.Values.downloadMirrors | default dict) .target)) (not .Values.downloadProxy) -}}
 {{- $url -}}
+{{- end -}}
 {{- end -}}
 
 {{/* Both preflight and startup must use the same mirror. */}}

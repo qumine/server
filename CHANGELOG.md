@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Several servers can share one copy of the public game files. Set `downloadCache`, or `QUMINE_DOWNLOAD_CACHE` outside the chart, to the address of a [QuMine Cache](https://github.com/qumine/cache). The agent asks it first and checks every file itself. **If the cache is down, slow, or delivers something else, the agent downloads directly as before.** A start loses two minutes to it at most. `downloadProxy` stays strict, and now names the expected checksum in `X-Expected-Digest`. Without the setting nothing changes. The status reports files that came directly instead as `mirrorFallbacks`. [Details](docs/helm.md#download-cache).
+- Several servers can share one copy of the public game files. Set `downloadCache`, or `QUMINE_DOWNLOAD_CACHE` outside the chart, to the address of a [QuMine Cache](https://github.com/qumine/cache). The agent asks it first and checks every file itself. **If the cache is down, slow, or delivers something else, the agent downloads directly as before.** A start loses two minutes to it at most, [counted like this](docs/helm.md#download-cache). `downloadProxy` stays strict, and now names the expected checksum in `X-Expected-Digest`. Without the setting nothing changes. The status reports files that came directly instead as `mirrorFallbacks`. [Details](docs/helm.md#download-cache).
 
 ## 0.9.6 · 2026-12-30
 

@@ -2,6 +2,9 @@ package fetch
 
 import (
 	"context"
+	"crypto/sha1"
+	"crypto/sha256"
+	"crypto/sha512"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -20,6 +23,8 @@ var (
 	// ErrNotCached is a file to download from its own site: the cache doesn't
 	// have it, or can't deliver it now.
 	ErrNotCached = errors.New("not from the cache")
+	// ErrNotAsked is an ErrNotCached of a file the cache wasn't asked for.
+	ErrNotAsked = fmt.Errorf("%w: it wasn't asked", ErrNotCached)
 	// ErrBlocked is a file that the cache's administrator blocked. Don't
 	// download it from its site either.
 	ErrBlocked = errors.New("the download cache's administrator blocked this file")
@@ -32,12 +37,13 @@ const (
 	cacheAnswer  = 20 * time.Second
 	cacheStall   = 15 * time.Second
 	cacheFile    = 2 * time.Minute
-	// cacheLost is how much time all files together may lose to it. After that,
-	// or cacheFaults failures in a row, it isn't asked any more.
+	// cacheLost is how much time all files together may lose to it: each wait for
+	// an answer, all of a failure, and what a file takes longer than at
+	// cacheSpeed. After that, or cacheFaults failures in a row, it isn't asked
+	// any more.
 	cacheLost   = 2 * time.Minute
 	cacheFaults = 2
-	// A file that comes at least this fast, after cacheConnect, loses nothing.
-	cacheSpeed = 4 << 20 // bytes per second
+	cacheSpeed  = 4 << 20 // bytes per second
 
 	// ExpectedDigest is the header that names a file's checksum to a cache.
 	ExpectedDigest = "X-Expected-Digest"
@@ -75,40 +81,58 @@ func NewCache(base string) *Cache {
 	}}
 }
 
-// A CachedFile is what to ask a Cache for. Hash checks it: Digest is
-// "<algorithm>:<lowercase hex>" of it.
+// A CachedFile is what to ask a Cache for: a file that its distributor offers
+// to everybody. Digest is "sha1:", "sha256:" or "sha512:" and its lowercase hex.
 type CachedFile struct {
 	URL, Digest string
-	Hash        hash.Hash
 	MaxBytes    int64
 }
 
-// Get writes the file into w and returns its size and whether the cache had it
-// already. It fails with ErrNotCached, also when the bytes don't match, or with
-// ErrBlocked. What it wrote until then is worthless.
-func (c *Cache) Get(ctx context.Context, f CachedFile, w io.Writer) (n int64, hit bool, err error) {
+var cacheDigests = map[string]func() hash.Hash{"sha1": sha1.New, "sha256": sha256.New, "sha512": sha512.New}
+
+// Get writes the file into w and returns its size and what the cache says about
+// it: "hit" if it had the file already, "miss" if not, or "". It fails with
+// ErrNotCached, also when the bytes don't match, or with ErrBlocked. What it
+// wrote until then is worthless.
+//
+// Only ask for files of public distributors. Get leaves out addresses that
+// can't be one, but it can't know every private name, or a secret in a path.
+func (c *Cache) Get(ctx context.Context, f CachedFile, w io.Writer) (n int64, result string, err error) {
 	target := c.target(f.URL)
-	if target == nil {
-		return 0, false, ErrNotCached
+	algorithm, sum, _ := strings.Cut(f.Digest, ":")
+	hashOf := cacheDigests[algorithm]
+	if target == nil || hashOf == nil {
+		return 0, "", ErrNotAsked
 	}
 	left := c.left()
 	if left <= 0 {
-		return 0, false, ErrNotCached
+		return 0, "", ErrNotAsked
 	}
-	start := time.Now()
 	limited, cancel := context.WithTimeout(ctx, left)
 	defer cancel()
-	n, hit, fault, err := c.get(limited, target, f, w)
+	a := attempt{start: time.Now(), hash: hashOf(), sum: sum}
+	err = c.get(limited, target, f, w, &a)
 	if ctx.Err() != nil {
-		return n, false, ctx.Err()
+		return a.n, "", ctx.Err()
 	}
-	c.note(fault, time.Since(start), n, err == nil)
-	return n, hit, err
+	c.note(a, err == nil)
+	return a.n, a.result, err
 }
 
-// target is where the cache has the file at raw, or nil for an address that is
-// none of its business. Only public addresses without anything private in them
-// may reach another program.
+// An attempt is what get found out about the one try.
+type attempt struct {
+	start, answered time.Time
+	hash            hash.Hash
+	sum             string
+	n               int64
+	result          string
+	// fault is whether something is wrong with the cache, rather than that it
+	// doesn't have the file.
+	fault bool
+}
+
+// target is where the cache has the file at raw, or nil for an address that
+// can't be a public distributor's.
 func (c *Cache) target(raw string) *url.URL {
 	if c == nil {
 		return nil
@@ -147,54 +171,64 @@ func (c *Cache) left() time.Duration {
 	return min(cacheFile, cacheLost-c.lost)
 }
 
-func (c *Cache) note(fault bool, took time.Duration, n int64, ok bool) {
+func (c *Cache) note(a attempt, ok bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if fault {
+	if a.fault {
 		c.faults++
 	} else {
 		c.faults = 0
 	}
+	lost := time.Since(a.start)
 	if ok {
-		took -= cacheConnect + time.Duration(n)*time.Second/cacheSpeed
+		transfer := time.Since(a.answered)
+		lost += max(0, transfer-time.Duration(a.n)*time.Second/cacheSpeed) - transfer
 	}
-	c.lost += max(took, 0)
+	c.lost += lost
 }
 
-// get makes the one attempt. fault is whether something is wrong with the cache,
-// rather than that it doesn't have the file.
-func (c *Cache) get(ctx context.Context, target *url.URL, f CachedFile, w io.Writer) (n int64, hit, fault bool, err error) {
+func (c *Cache) get(ctx context.Context, target *url.URL, f CachedFile, w io.Writer, a *attempt) error {
+	a.fault = true
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target.String(), nil)
 	if err != nil {
-		return 0, false, true, ErrNotCached
+		return ErrNotCached
 	}
 	req.Header.Set(ExpectedDigest, f.Digest)
 	resp, err := c.client.Do(req)
 	if err != nil {
-		return 0, false, true, fmt.Errorf("%w: %w", ErrNotCached, StripURL(err))
+		return fmt.Errorf("%w: %w", ErrNotCached, StripURL(err))
 	}
 	defer resp.Body.Close()
-	switch resp.StatusCode {
-	case http.StatusOK:
-	case http.StatusGone:
-		return 0, false, false, ErrBlocked
-	default:
-		// It doesn't have the site, is busy, or the site didn't deliver. Only an
-		// answer that no working cache gives is a fault.
-		fault = resp.Header.Get("X-Cache-Reason") == "" && resp.StatusCode != http.StatusNotFound
-		return 0, false, fault, fmt.Errorf("%w: %w", ErrNotCached, &HTTPError{Status: resp.StatusCode})
+	a.answered = time.Now()
+	if resp.StatusCode != http.StatusOK {
+		// A cache says why it has no file: it doesn't know the site, is busy, or
+		// the site didn't deliver. That is no fault of its own. Whatever else
+		// answers here isn't a working cache, and can't forbid a download.
+		reason := resp.Header.Get("X-Cache-Reason")
+		a.fault = reason == "" && resp.StatusCode != http.StatusNotFound
+		if resp.StatusCode == http.StatusGone && reason == "blocked" {
+			return ErrBlocked
+		}
+		return fmt.Errorf("%w: %w", ErrNotCached, &HTTPError{Status: resp.StatusCode})
 	}
 	stall := time.AfterFunc(cacheStall, cancel)
 	defer stall.Stop()
 	body := &watchdogReader{r: io.LimitReader(resp.Body, f.MaxBytes+1), timer: stall, every: cacheStall}
-	n, err = io.Copy(io.MultiWriter(w, f.Hash), body)
+	a.n, err = io.Copy(io.MultiWriter(w, a.hash), body)
 	if err != nil {
-		return n, false, true, fmt.Errorf("%w: %w", ErrNotCached, StripURL(err))
+		return fmt.Errorf("%w: %w", ErrNotCached, StripURL(err))
 	}
-	if _, sum, _ := strings.Cut(f.Digest, ":"); n > f.MaxBytes || hex.EncodeToString(f.Hash.Sum(nil)) != sum {
-		return n, false, true, fmt.Errorf("%w: it delivered other bytes than expected", ErrNotCached)
+	if a.n > f.MaxBytes || hex.EncodeToString(a.hash.Sum(nil)) != a.sum {
+		return fmt.Errorf("%w: it delivered other bytes than expected", ErrNotCached)
 	}
-	return n, strings.EqualFold(resp.Header.Get("X-Cache"), "HIT"), false, nil
+	a.fault = false
+	switch strings.ToUpper(resp.Header.Get("X-Cache")) {
+	case "HIT":
+		a.result = "hit"
+	case "MISS":
+		a.result = "miss"
+	}
+	return nil
 }

@@ -195,11 +195,13 @@ Several servers can share one copy of the public game files. Run a [QuMine Cache
 downloadCache: http://downloads.qumine-cache.svc:8090
 ```
 
-The agent asks the cache first, once for each file, and checks the file's checksum itself, wherever it comes from. **If the cache doesn't have a file, is down, slow or delivers something else, the agent downloads the file directly,** as it does without a cache. It gives up on a cache that doesn't answer within 20 seconds, pauses for 15 or needs more than 2 minutes for a file. After two such failures in a row, or 2 minutes lost in all, it leaves the cache alone for this start. Only a file that the cache's administrator [blocked](https://github.com/qumine/cache/blob/main/docs/requests.md#answers) isn't downloaded at all.
+The agent asks the cache first, once for each file, and checks the file's checksum itself, wherever it comes from. **If the cache doesn't have a file, is down, slow or delivers something else, the agent downloads the file directly,** as it does without a cache. It gives up on a cache that doesn't answer within 20 seconds, pauses for 15 or needs more than 2 minutes for a file. After two such failures in a row it leaves the cache alone for this start, and also once it lost 2 minutes in all: waiting for answers, with failures and with files that come slower than 4 MiB a second. A site that didn't deliver to the cache is no failure of the cache, but the wait counts.
 
-The cache covers game JARs, installers, Fabric and Quilt libraries, legacy logging files, Bedrock, Pumpkin, Geyser and BlueMap. Addons, modpacks, player lookups and backups don't use it. An address with a port, a query or a private name is never sent to it. If you restrict egress, allow the cache and keep the original sites.
+**The cache can forbid a download:** a file that its administrator [blocked](https://github.com/qumine/cache/blob/main/docs/requests.md#answers) isn't downloaded at all, and the server doesn't start without it. So only use a cache you trust. It can never make a server use a wrong file.
 
-`downloadProxy` below is strict instead. If both are set, the cache isn't used.
+The cache covers game JARs, installers, Fabric and Quilt libraries, legacy logging files, Bedrock, Pumpkin, Geyser and BlueMap. Addons, modpacks, player lookups and backups don't use it. It is only asked for files of public distributors, and never for an address with a port, a query, a user name, an IP address or a usual internal name. If you restrict egress, allow the cache and keep the original sites.
+
+`downloadProxy` and `downloadMirrors` below are strict instead and win. An empty entry in `downloadMirrors` still means direct downloads, without the cache.
 
 ### Download proxy
 

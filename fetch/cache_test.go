@@ -19,7 +19,7 @@ const cachedURL = "https://files.example.org/a%2Bb/server.jar"
 
 func cachedFile(content string) CachedFile {
 	sum := sha256.Sum256([]byte(content))
-	return CachedFile{URL: cachedURL, Digest: "sha256:" + hex.EncodeToString(sum[:]), Hash: sha256.New(), MaxBytes: 10 << 20}
+	return CachedFile{URL: cachedURL, Digest: "sha256:" + hex.EncodeToString(sum[:]), MaxBytes: 10 << 20}
 }
 
 // inCache runs test with a cache that answers with h, inside a synctest bubble.
@@ -43,9 +43,13 @@ func TestCacheDelivers(t *testing.T) {
 		w.Header().Set("X-Cache", "HIT")
 		_, _ = io.WriteString(w, "game")
 	}, func(t *testing.T, c *Cache, _ func() int) {
-		var got strings.Builder
-		if n, hit, err := c.Get(t.Context(), cachedFile("game"), &got); err != nil || n != 4 || !hit || got.String() != "game" {
-			t.Errorf("got %q, %d bytes, hit %v, %v", got.String(), n, hit, err)
+		// The same request can be made again.
+		file := cachedFile("game")
+		for range 2 {
+			var got strings.Builder
+			if n, result, err := c.Get(t.Context(), file, &got); err != nil || n != 4 || result != "hit" || got.String() != "game" {
+				t.Errorf("got %q, %d bytes, %q, %v", got.String(), n, result, err)
+			}
 		}
 	})
 }
@@ -94,6 +98,7 @@ func TestCacheFails(t *testing.T) {
 		{"busy", reason(503, "busy"), ErrNotCached, false, 0},
 		{"the site is down", reason(502, "unavailable"), ErrNotCached, false, 0},
 		{"blocked", reason(410, "blocked"), ErrBlocked, false, 0},
+		{"gone, says something else", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusGone) }, ErrNotCached, true, 0},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			inCache(t, tt.h, func(t *testing.T, c *Cache, asked func() int) {
@@ -120,20 +125,40 @@ func TestCacheFails(t *testing.T) {
 	}
 }
 
-// Files that each come slowly must not use up the time of a start either.
+// Files that each come, but slowly, must not use up the time of a start either.
 func TestCacheIsSlow(t *testing.T) {
-	inCache(t, func(w http.ResponseWriter, _ *http.Request) {
-		time.Sleep(cacheAnswer - time.Second)
-		_, _ = io.WriteString(w, "game")
-	}, func(t *testing.T, c *Cache, _ func() int) {
-		start, got := time.Now(), 0
-		for range 40 {
-			if _, _, err := c.Get(t.Context(), cachedFile("game"), io.Discard); err == nil {
-				got++
+	for _, wait := range []time.Duration{100 * time.Millisecond, 2 * time.Second, cacheAnswer - time.Second} {
+		inCache(t, func(w http.ResponseWriter, _ *http.Request) {
+			time.Sleep(wait)
+			_, _ = io.WriteString(w, "game")
+		}, func(t *testing.T, c *Cache, _ func() int) {
+			start, got := time.Now(), 0
+			for range 5000 {
+				if _, _, err := c.Get(t.Context(), cachedFile("game"), io.Discard); err == nil {
+					got++
+				}
 			}
+			if took := time.Since(start); got == 0 || took > cacheLost {
+				t.Errorf("%d files with %s each took %s", got, wait, took)
+			}
+		})
+	}
+}
+
+// Large files may take their time, if they come fast enough.
+func TestCacheLargeFiles(t *testing.T) {
+	large := strings.Repeat("x", 8<<20)
+	inCache(t, func(w http.ResponseWriter, _ *http.Request) {
+		for part := range 4 {
+			time.Sleep(400 * time.Millisecond)
+			_, _ = io.WriteString(w, large[part*2<<20:(part+1)*2<<20])
+			w.(http.Flusher).Flush()
 		}
-		if took := time.Since(start); got == 0 || took > cacheLost+40*cacheConnect {
-			t.Errorf("%d slow files took %s", got, took)
+	}, func(t *testing.T, c *Cache, _ func() int) {
+		for i := range 100 {
+			if _, _, err := c.Get(t.Context(), cachedFile(large), io.Discard); err != nil {
+				t.Fatalf("file %d: %v, %s lost", i, err, c.lost)
+			}
 		}
 	})
 }
@@ -171,7 +196,7 @@ func TestCacheTarget(t *testing.T) {
 			t.Errorf("%q is a cache", base)
 		}
 	}
-	if _, _, err := (*Cache)(nil).Get(t.Context(), cachedFile("x"), io.Discard); !errors.Is(err, ErrNotCached) {
+	if _, _, err := (*Cache)(nil).Get(t.Context(), cachedFile("x"), io.Discard); !errors.Is(err, ErrNotAsked) || !errors.Is(err, ErrNotCached) {
 		t.Errorf("no cache: %v", err)
 	}
 }

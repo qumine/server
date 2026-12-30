@@ -116,50 +116,41 @@ func (c *Client) fetchVerified(ctx context.Context, url, algorithm, digest, dst 
 			return nil
 		}
 	}
+	mirror := ""
 	if c.DownloadProxy == "" && c.Cache != nil {
-		done, err := c.fromCache(ctx, url, algorithm, digest, dst, limit)
-		if done || err != nil {
+		asked, err := c.fromCache(ctx, url, algorithm, digest, dst, limit)
+		if !errors.Is(err, fetch.ErrNotCached) {
 			return err
+		}
+		if asked {
+			mirror = "fallback"
 		}
 	}
 	c.report(Progress{Phase: "Downloading", Source: source, Artifact: id})
-	err := c.retry(ctx, func(ctx context.Context) error { return c.download(ctx, url, algorithm, digest, dst, limit) })
+	err := c.retry(ctx, func(ctx context.Context) error {
+		return c.download(ctx, url, algorithm, digest, dst, limit, mirror)
+	})
 	if err != nil {
 		return fmt.Errorf("%s download of %s: %w", source, id, err)
 	}
 	return nil
 }
 
-// fromCache makes the one attempt to get the file from the cache, and reports
-// whether it did. Otherwise the file is to be downloaded from its own site,
-// unless there is an error.
-func (c *Client) fromCache(ctx context.Context, url, algorithm, digest, dst string, limit int64) (bool, error) {
+// fromCache makes the one attempt to get the file from the cache. It fails with
+// fetch.ErrNotCached for a file to download from its own site, and reports
+// whether the cache was asked for it.
+func (c *Client) fromCache(ctx context.Context, url, algorithm, digest, dst string, limit int64) (asked bool, err error) {
 	id := algorithm + ":" + digest
-	h := newDigest(algorithm, digest)
-	if h == nil {
-		return false, nil // the download says so
-	}
 	c.report(Progress{Phase: "Downloading", Source: "mirror", Artifact: id})
-	var hit bool
-	err := c.keep(dst, algorithm, digest, func(w io.Writer) (n int64, err error) {
-		n, hit, err = c.Cache.Get(ctx, fetch.CachedFile{URL: url, Digest: id, Hash: h, MaxBytes: limit}, w)
+	var result string
+	err = c.keep(dst, algorithm, digest, func(w io.Writer) (n int64, err error) {
+		n, result, err = c.Cache.Get(ctx, fetch.CachedFile{URL: url, Digest: id, MaxBytes: limit}, w)
 		return n, err
-	}, func() string {
-		if hit {
-			return "hit"
-		}
-		return "miss"
-	})
-	switch {
-	case err == nil:
-		return true, nil
-	case errors.Is(err, fetch.ErrBlocked):
-		return false, fmt.Errorf("download of %s: %w", id, err)
-	case errors.Is(err, fetch.ErrNotCached):
-		c.report(Progress{Phase: "Downloading", Mirror: "fallback"})
-		return false, nil
+	}, func() string { return result })
+	if errors.Is(err, fetch.ErrBlocked) {
+		err = fmt.Errorf("download of %s: %w", id, err)
 	}
-	return false, err
+	return !errors.Is(err, fetch.ErrNotAsked), err
 }
 
 // keep has get write a checked file, puts it at dst and reports it. A failed
@@ -189,8 +180,9 @@ func (c *Client) keep(dst, algorithm, digest string, get func(io.Writer) (int64,
 	return nil
 }
 
-// download makes one attempt of fetchVerified. A failed one leaves no file.
-func (c *Client) download(ctx context.Context, url, algorithm, digest, dst string, limit int64) error {
+// download makes one attempt of fetchVerified, and reports mirror for it unless
+// it goes through the proxy. A failed one leaves no file.
+func (c *Client) download(ctx context.Context, url, algorithm, digest, dst string, limit int64, mirror string) error {
 	if !strings.HasPrefix(url, "https://") {
 		return fmt.Errorf("refusing non-https download %s", url)
 	}
@@ -234,7 +226,7 @@ func (c *Client) download(ctx context.Context, url, algorithm, digest, dst strin
 		return n, nil
 	}, func() string {
 		if c.DownloadProxy == "" {
-			return ""
+			return mirror
 		}
 		return mirrorResult(resp.Header)
 	})

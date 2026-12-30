@@ -209,6 +209,51 @@ func TestHelmConfig(t *testing.T) {
 			}
 		}
 	})
+	t.Run("download routes", func(t *testing.T) {
+		const cache, proxy = "QUMINE_DOWNLOAD_CACHE", "QUMINE_DOWNLOAD_PROXY"
+		for _, tt := range []struct {
+			values                 string
+			game, geyser, upgrades string
+		}{
+			{"", "", "", ""},
+			{",downloadCache=http://cache.example", cache, cache, cache},
+			{",downloadCache=http://cache.example,downloadProxy=https://proxy.example", proxy, proxy, proxy},
+			{",downloadCache=http://cache.example,downloadMirrors.Paper=", "", cache, ""},
+			{",downloadCache=http://cache.example,downloadMirrors.Geyser=", cache, "", cache},
+			{",downloadCache=http://cache.example,downloadMirrors.Paper=https://paper.example", proxy, cache, proxy},
+		} {
+			route := func(template, from, to string) string {
+				t.Helper()
+				out, err := exec.Command(helm, "template", "test", "../charts/server", "--kube-version", "1.35.0", "--is-upgrade", "--show-only", "templates/"+template,
+					"--set", "eulaAccepted=true,software=Paper,geyser.enabled=true,addons[0].kind=Plugin,addons[0].name=example,addons[0].url=https://example.org/plugin.jar,addons[0].checksum=sha256:"+strings.Repeat("ab", 32)+tt.values, "--set-string", "version=26.3").CombinedOutput()
+				if err != nil {
+					t.Fatalf("%s: %v: %s", tt.values, err, out)
+				}
+				_, text, _ := strings.Cut(string(out), from)
+				if to != "" {
+					text, _, _ = strings.Cut(text, to)
+				}
+				switch {
+				case strings.Contains(text, cache) && strings.Contains(text, proxy):
+					return "both"
+				case strings.Contains(text, cache):
+					return cache
+				case strings.Contains(text, proxy):
+					return proxy
+				}
+				return ""
+			}
+			if got := route("statefulset.yaml", "containers:", "- name: geyser\n"); got != tt.game {
+				t.Errorf("%q: the game uses %q, want %q", tt.values, got, tt.game)
+			}
+			if got := route("statefulset.yaml", "- name: geyser\n", ""); got != tt.geyser {
+				t.Errorf("%q: Geyser uses %q, want %q", tt.values, got, tt.geyser)
+			}
+			if got := route("preflight.yaml", "containers:", ""); got != tt.upgrades {
+				t.Errorf("%q: the upgrade check uses %q, want %q", tt.values, got, tt.upgrades)
+			}
+		}
+	})
 	sum := "sha512:" + strings.Repeat("ab", 64)
 	t.Run("live allowlist", func(t *testing.T) {
 		statefulSet := func(values string) string {

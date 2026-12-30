@@ -46,6 +46,16 @@ func TestDownloadCache(t *testing.T) {
 		w.Header().Set("X-Cache", "HIT")
 		_, _ = io.WriteString(w, "game")
 	}
+	// A file that its site doesn't deliver either isn't one that came from there.
+	reports := 0
+	broken := Client{HTTP: site, Cache: fetch.NewCache(cache.URL), attempts: 1, Observe: func(p Progress) {
+		if p.Mirror != "" {
+			reports++
+		}
+	}}
+	if err := broken.fetchVerified(t.Context(), url, "sha1", digest, filepath.Join(t.TempDir(), "game.jar"), 2); err == nil || reports != 0 {
+		t.Errorf("a failed download: %v, %d reports", err, reports)
+	}
 	for _, tt := range []struct {
 		name           string
 		answer         http.HandlerFunc
@@ -57,7 +67,11 @@ func TestDownloadCache(t *testing.T) {
 		{"from the cache", hit, false, 1, 0, "hit", false},
 		{"not in the cache", http.NotFound, false, 1, 1, "fallback", false},
 		{"other bytes", func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, "evil") }, false, 1, 1, "fallback", false},
-		{"blocked", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusGone) }, false, 1, 0, "", true},
+		{"says nothing about the file", func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, "game") }, false, 1, 0, "", false},
+		{"blocked", func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("X-Cache-Reason", "blocked")
+			w.WriteHeader(http.StatusGone)
+		}, false, 1, 0, "", true},
 		{"a strict proxy that has it", hit, true, 1, 0, "hit", false},
 		{"a strict proxy that doesn't", http.NotFound, true, 1, 0, "", true},
 	} {

@@ -86,7 +86,7 @@ spec:
         - name: QUMINE_DOWNLOAD_PROXY
           value: {{ . | quote }}
         {{- end }}
-        {{- with include "qumine-server.downloadCache" . }}
+        {{- with include "qumine-server.downloadCache" (dict "Values" .Values "target" .Values.software) }}
         - name: QUMINE_DOWNLOAD_CACHE
           value: {{ . | quote }}
         {{- end }}
@@ -175,7 +175,7 @@ spec:
         {{- with include "qumine-server.proxyFor" (dict "Values" .Values "target" "Geyser") }}
         - {name: QUMINE_DOWNLOAD_PROXY, value: {{ . | quote }}}
         {{- end }}
-        {{- with include "qumine-server.downloadCache" . }}
+        {{- with include "qumine-server.downloadCache" (dict "Values" .Values "target" "Geyser") }}
         - {name: QUMINE_DOWNLOAD_CACHE, value: {{ . | quote }}}
         {{- end }}
         {{- if $g.url }}

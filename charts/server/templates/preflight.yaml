@@ -60,7 +60,7 @@ spec:
         imagePullPolicy: {{ .Values.image.pullPolicy }}
         args: ["check", "--termination-log=/dev/termination-log"]
         {{- $proxy := include "qumine-server.downloadProxy" . }}
-        {{- $cache := include "qumine-server.downloadCache" . }}
+        {{- $cache := include "qumine-server.downloadCache" (dict "Values" .Values "target" .Values.software) }}
         {{- if or $proxy $cache }}
         env:
         {{- with $proxy }}

@@ -22,7 +22,8 @@ import (
 
 // Progress contains no URL, headers, file paths or user-provided names.
 // Verified is one completed artifact, and Bytes is its verified size. Mirror is
-// hit or miss for one a mirror or cache delivered, and fallback for one it didn't.
+// hit or miss for one a mirror or cache delivered, if it said so, and fallback
+// for one that came from its site after a cache was asked.
 type Progress struct {
 	Phase, Cache, Source, Artifact, Mirror string
 	Verified                               bool
