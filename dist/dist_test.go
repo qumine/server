@@ -48,6 +48,7 @@ var vanillaReleases = map[string]struct {
 	world          int32
 	protocol, java int
 }{
+	"1.17.1": {2730, 756, 16},
 	"1.18.2": {2975, 758, 17},
 	"1.20.5": {3837, 766, 21},
 	"1.21.1": {3955, 767, 21},
