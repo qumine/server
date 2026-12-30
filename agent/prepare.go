@@ -42,7 +42,11 @@ func prepare(ctx context.Context, opts Options, cfg *runtimev1.Config, acc *runt
 		return false, packFailure(err)
 	}
 	defer packPlan.Close()
-	c := dist.Client{Observe: opts.observe, HTTP: opts.Downloader.Client, UserAgent: opts.UserAgent, DownloadProxy: os.Getenv(runtimev1.EnvDownloadProxy)}
+	cache := fetch.NewCache(os.Getenv(runtimev1.EnvDownloadCache))
+	if cache == nil && os.Getenv(runtimev1.EnvDownloadCache) != "" {
+		log.Warn("downloading directly: " + runtimev1.EnvDownloadCache + " isn't an HTTP(S) base URL without credentials, query and fragment")
+	}
+	c := dist.Client{Observe: opts.observe, HTTP: opts.Downloader.Client, UserAgent: opts.UserAgent, DownloadProxy: os.Getenv(runtimev1.EnvDownloadProxy), Cache: cache}
 	var r dist.Release
 	if opts.releases != nil {
 		opts.observe(dist.Progress{Phase: "Resolving"})

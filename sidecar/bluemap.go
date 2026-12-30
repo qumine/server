@@ -11,6 +11,7 @@ import (
 
 	runtimev1 "github.com/qumine/server/api/runtime/v1"
 	"github.com/qumine/server/dist"
+	"github.com/qumine/server/fetch"
 )
 
 // blueMapDir holds the world, mounted read-only, and the rendered map.
@@ -78,7 +79,7 @@ func startBlueMap(ctx context.Context, userAgent, version string, space *disk, l
 	}
 	prepare, stop := context.WithTimeout(ctx, 10*time.Minute)
 	defer stop()
-	client := dist.Client{UserAgent: userAgent, DownloadProxy: os.Getenv(runtimev1.EnvDownloadProxy)}
+	client := dist.Client{UserAgent: userAgent, DownloadProxy: os.Getenv(runtimev1.EnvDownloadProxy), Cache: fetch.NewCache(os.Getenv(runtimev1.EnvDownloadCache))}
 	jar, err := client.PrepareBlueMap(prepare, "/tmp")
 	if err != nil {
 		return fmt.Errorf("preparing BlueMap: %w", err)

@@ -59,10 +59,18 @@ spec:
         image: {{ $image | quote }}
         imagePullPolicy: {{ .Values.image.pullPolicy }}
         args: ["check", "--termination-log=/dev/termination-log"]
-        {{- with include "qumine-server.downloadProxy" . }}
+        {{- $proxy := include "qumine-server.downloadProxy" . }}
+        {{- $cache := include "qumine-server.downloadCache" (dict "Values" .Values "target" .Values.software) }}
+        {{- if or $proxy $cache }}
         env:
+        {{- with $proxy }}
         - name: QUMINE_DOWNLOAD_PROXY
           value: {{ . | quote }}
+        {{- end }}
+        {{- with $cache }}
+        - name: QUMINE_DOWNLOAD_CACHE
+          value: {{ . | quote }}
+        {{- end }}
         {{- end }}
         securityContext:
           readOnlyRootFilesystem: true

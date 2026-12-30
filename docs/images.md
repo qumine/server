@@ -22,6 +22,8 @@ For an unlisted version on a standalone server, the agent [verifies the source f
 
 The cache holds one installation per volume. A changed version replaces it. World backups leave it out, so an empty or restored volume downloads the game again.
 
+**Download cache.** With a [cache](helm.md#download-cache) (`QUMINE_DOWNLOAD_CACHE`), the agent asks it once for each public file and downloads directly if that fails. It checks every file itself either way.
+
 **Download proxy.** A [URL prefix](helm.md#download-proxy) (`QUMINE_DOWNLOAD_PROXY`) sends QuMine's own downloads through a cache such as the [QuMine mirror](mirror.md): game JARs, installers, Fabric and Quilt libraries, legacy logging files, Bedrock and Pumpkin. The agent tries up to three times if the connection drops or the service is unavailable, and never bypasses the proxy. Forge and NeoForge installers can still contact their own repositories on a cold start.
 
 **Forward proxy.** For a conventional proxy, set `HTTPS_PROXY=http://proxy.example.net:3128` on the container. The agent also passes the host and port to the Java installers, which support only HTTP proxies without credentials and hostname patterns in `NO_PROXY`. Such a proxy tunnels encrypted traffic and cannot cache it.
