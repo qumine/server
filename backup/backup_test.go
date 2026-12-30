@@ -248,6 +248,8 @@ type fakeConsole struct {
 	// processed, until ctx ends; held is closed when it arrives.
 	hold string
 	held chan struct{}
+	// dir is the data directory, where a save writes level.dat.
+	dir string
 }
 
 var chat = []string{
@@ -347,9 +349,27 @@ func (c *fakeConsole) answer(ctx context.Context, cmd string) (string, error) {
 		if c.noSaveAll {
 			return "[16:45:49 INFO]: System chat: Unknown or incomplete command. See below for error", nil
 		}
+		if err := c.writeLevel(); err != nil {
+			return "", err
+		}
 		return "[12:00:00] [Server thread/INFO]: Saved the game", nil
 	}
 	return "", errors.New("unexpected command " + cmd)
+}
+
+func (c *fakeConsole) writeLevel() error {
+	if c.dir == "" {
+		return nil
+	}
+	level := filepath.Join(c.dir, "world/level.dat")
+	body, err := os.ReadFile(level)
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(level+".new", body, 0o644); err != nil {
+		return err
+	}
+	return os.Rename(level+".new", level)
 }
 
 func (c *fakeConsole) state() (string, bool) {
@@ -429,6 +449,7 @@ func TestLiveBackup(t *testing.T) {
 			f.Reject = c.reject
 			console := &fakeConsole{failSave: c.failSave, noSaveAll: c.noSaveAll, chat: c.chat, old: c.old}
 			m := &Manager{DataDir: dataDir(t), Console: console, Client: f.Client()}
+			console.dir = m.DataDir
 			if c.restoring {
 				if err := os.MkdirAll(filepath.Join(m.DataDir, ".qumine"), 0o755); err != nil {
 					t.Fatal(err)
@@ -503,6 +524,7 @@ func TestLiveBackupDeadline(t *testing.T) {
 			var pauses []time.Duration
 			m := &Manager{DataDir: dataDir(t), Console: con, LiveTimeout: 30 * time.Second,
 				OnSavePause: func(d time.Duration) { pauses = append(pauses, d) }}
+			con.dir = m.DataDir
 			var stalled bool
 			m.Client = &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
 				<-r.Context().Done()
@@ -543,6 +565,7 @@ func TestBackupConflictAndRepeat(t *testing.T) {
 		f := fakes3.New(t)
 		console := &fakeConsole{gate: make(chan struct{})}
 		m := &Manager{DataDir: dataDir(t), Console: console, Client: f.Client()}
+		console.dir = m.DataDir
 		req := agentv1.BackupRequest{ID: "a", Upload: upload(f, 100, agentv1.MinPartSize, 1<<30)}
 		if _, err := m.Start(t.Context(), req); err != nil {
 			t.Fatal(err)
@@ -618,6 +641,7 @@ func TestSavePause(t *testing.T) {
 					console.silentSaveOns = 1
 				}
 				m := &Manager{DataDir: dataDir(t), Console: console}
+				console.dir = m.DataDir
 				req := agentv1.PauseRequest{ID: "p", MaxSeconds: 60}
 				res, err := m.Pause(t.Context(), req)
 				if c.err != "" && (err == nil || !strings.Contains(err.Error(), c.err)) || c.err == "" && err != nil {
@@ -663,6 +687,7 @@ func TestSavePause(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			console := &fakeConsole{hold: "save-all flush", held: make(chan struct{})}
 			m := &Manager{DataDir: dataDir(t), Console: console}
+			console.dir = m.DataDir
 			paused := make(chan error, 1)
 			go func() {
 				_, err := m.Pause(t.Context(), agentv1.PauseRequest{ID: "p", MaxSeconds: 60})
@@ -699,6 +724,7 @@ func TestSavePause(t *testing.T) {
 	t.Run("an ID that is not paused", func(t *testing.T) {
 		console := &fakeConsole{}
 		m := &Manager{DataDir: dataDir(t), Console: console}
+		console.dir = m.DataDir
 		if res, err := m.Resume(t.Context(), "p"); err != nil || !res.Expired {
 			t.Errorf("resume = %+v %v", res, err)
 		}
@@ -717,6 +743,7 @@ func TestShutdownTurnsSavingBackOn(t *testing.T) {
 			f := fakes3.New(t)
 			console := &fakeConsole{hold: hold, held: make(chan struct{})}
 			m := &Manager{DataDir: dataDir(t), Console: console, Client: f.Client()}
+			console.dir = m.DataDir
 			if _, err := m.Start(t.Context(), agentv1.BackupRequest{ID: "a", Upload: upload(f, 100, agentv1.MinPartSize, 1<<30)}); err != nil {
 				t.Fatal(err)
 			}
@@ -735,6 +762,7 @@ func TestShutdownTurnsSavingBackOn(t *testing.T) {
 	t.Run("a pause", func(t *testing.T) {
 		console := &fakeConsole{}
 		m := &Manager{DataDir: dataDir(t), Console: console}
+		console.dir = m.DataDir
 		if _, err := m.Pause(t.Context(), agentv1.PauseRequest{ID: "p", MaxSeconds: 60}); err != nil {
 			t.Fatal(err)
 		}
@@ -769,7 +797,8 @@ func TestShutdownWaitsForTheArchive(t *testing.T) {
 			once.Do(func() { close(putting); <-release })
 			return nil, errors.New("connection reset")
 		})}
-		m := &Manager{DataDir: dataDir(t), Console: &fakeConsole{}, Client: client}
+		dir := dataDir(t)
+		m := &Manager{DataDir: dir, Console: &fakeConsole{dir: dir}, Client: client}
 		up := agentv1.Upload{PartURLs: []string{"https://s3.example/a?partNumber=1"}, PartSize: agentv1.MinPartSize, MaxBytes: 1 << 30}
 		if _, err := m.Start(t.Context(), agentv1.BackupRequest{ID: "a", Upload: up}); err != nil {
 			t.Fatal(err)
@@ -811,6 +840,7 @@ func TestSaveOnUntilConfirmed(t *testing.T) {
 			"silent first answer": {silentSaveOns: 1},
 		} {
 			m := &Manager{DataDir: dataDir(t), Console: console, Client: f.Client()}
+			console.dir = m.DataDir
 			if _, err := m.Start(t.Context(), req); err != nil {
 				t.Fatal(err)
 			}
@@ -826,6 +856,7 @@ func TestSaveOnUntilConfirmed(t *testing.T) {
 		// which still returns.
 		console := &fakeConsole{saveOnFailures: math.MaxInt}
 		m := &Manager{DataDir: dataDir(t), Console: console, Client: f.Client()}
+		console.dir = m.DataDir
 		if _, err := m.Start(t.Context(), req); err != nil {
 			t.Fatal(err)
 		}
@@ -859,6 +890,7 @@ func TestShutdownReportsSavingLeftOff(t *testing.T) {
 		f := fakes3.New(t)
 		console := &fakeConsole{hold: "save-all flush", held: make(chan struct{}), saveOnFailures: math.MaxInt}
 		m := &Manager{DataDir: dataDir(t), Console: console, Client: f.Client()}
+		console.dir = m.DataDir
 		if _, err := m.Start(t.Context(), agentv1.BackupRequest{ID: "a", Upload: upload(f, 100, agentv1.MinPartSize, 1<<30)}); err != nil {
 			t.Fatal(err)
 		}
@@ -879,7 +911,8 @@ func TestShutdownReportsSavingLeftOff(t *testing.T) {
 func TestNoBackupAfterShutdown(t *testing.T) {
 	t.Setenv("QUMINE_BACKUP_ORIGIN", "https://s3.example")
 	f := fakes3.New(t)
-	m := &Manager{DataDir: dataDir(t), Console: &fakeConsole{}, Client: f.Client()}
+	dir := dataDir(t)
+	m := &Manager{DataDir: dir, Console: &fakeConsole{dir: dir}, Client: f.Client()}
 	if err := m.Shutdown(t.Context()); err != nil {
 		t.Fatal(err)
 	}

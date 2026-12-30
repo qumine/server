@@ -259,11 +259,16 @@ func (m *Manager) live(ctx context.Context, origin string, req agentv1.BackupReq
 		return agentv1.BackupOperation{}, errUnfinishedRestore
 	}
 	start := time.Now()
-	owed, err := m.saveOffAndFlush(ctx, log)
+	players := &playerFiles{dir: m.DataDir, log: log}
+	if req.Upload.PartSize > maxMemoryPart {
+		players.part = req.Upload.PartSize
+	}
+	defer players.close()
+	owed, err := m.saveOffAndFlush(ctx, log, players)
 	var result agentv1.BackupOperation
 	if err == nil {
 		log.Info("world saved, archiving")
-		result, err = m.archive(ctx, origin, req, log)
+		result, err = m.archive(ctx, origin, req, players.frozen, log)
 	}
 	close(archived)
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
@@ -288,8 +293,9 @@ func (m *Manager) live(ctx context.Context, origin string, req agentv1.BackupReq
 
 // saveOffAndFlush runs save-off, then save-all flush. owed reports that
 // saving must be turned back on, also after an error: unless the server
-// answered that saving was off before, which was someone's choice.
-func (m *Manager) saveOffAndFlush(ctx context.Context, log *slog.Logger) (owed bool, err error) {
+// answered that saving was off before, which was someone's choice. Unless
+// players is nil, it reads the players' files that belong to the save.
+func (m *Manager) saveOffAndFlush(ctx context.Context, log *slog.Logger, players *playerFiles) (owed bool, err error) {
 	ackCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	line, sent, err := m.Console.WaitForLine(ackCtx, "save-off", console.Answer(msgSaveOff...))
 	cancel()
@@ -311,16 +317,26 @@ func (m *Manager) saveOffAndFlush(ctx context.Context, log *slog.Logger) (owed b
 	if m.NoFlush {
 		save = "save-all"
 	}
-	line, _, err = m.Console.WaitForLine(saveCtx, save, console.Answer(slices.Concat(msgSaved, msgSaveFailed, []string{msgUnknownCmd})...))
-	if err != nil {
-		return owed, fmt.Errorf("%s: %w", save, err)
+	for again := true; again; {
+		if err := players.expect(saveCtx); err != nil {
+			return owed, err
+		}
+		line, _, err = m.Console.WaitForLine(saveCtx, save, console.Answer(slices.Concat(msgSaved, msgSaveFailed, []string{msgUnknownCmd})...))
+		if err != nil {
+			return owed, fmt.Errorf("%s: %w", save, err)
+		}
+		switch {
+		case console.Answer(msgUnknownCmd)(line):
+			return owed, errNoSaveAll
+		case console.Answer(msgSaveFailed...)(line):
+			return owed, fmt.Errorf("%s: %s", save, console.Message(line))
+		}
+		// Before the wait below, in which players can leave.
+		if again, err = players.read(saveCtx); err != nil {
+			return owed, err
+		}
 	}
-	switch {
-	case console.Answer(msgUnknownCmd)(line):
-		return owed, errNoSaveAll
-	case console.Answer(msgSaveFailed...)(line):
-		return owed, fmt.Errorf("%s: %s", save, console.Message(line))
-	case m.NoFlush:
+	if m.NoFlush {
 		if err := waitForWrites(saveCtx, m.DataDir); err != nil {
 			return owed, fmt.Errorf("%s: %w", save, err)
 		}
@@ -473,7 +489,7 @@ func (m *Manager) startPause(ctx context.Context, req agentv1.PauseRequest) (*pa
 func (m *Manager) runPause(ctx context.Context, cancel context.CancelFunc, p *pause) {
 	defer cancel()
 	log := m.log().With("pause", p.id)
-	owed, err := m.saveOffAndFlush(ctx, log)
+	owed, err := m.saveOffAndFlush(ctx, log, nil)
 	p.err, p.alreadyOff = err, !owed
 	if err != nil {
 		// Also when a resume cut the flush short: the pause never held.
@@ -573,8 +589,8 @@ func confirmSaveOn(ctx context.Context, con Console) error {
 	}
 }
 
-func (m *Manager) archive(ctx context.Context, origin string, req agentv1.BackupRequest, log *slog.Logger) (agentv1.BackupOperation, error) {
-	return archiveAndUpload(ctx, m.DataDir, m.Client, m.UserAgent, origin, req, log, func(size int64, parts int) {
+func (m *Manager) archive(ctx context.Context, origin string, req agentv1.BackupRequest, players *archive.Frozen, log *slog.Logger) (agentv1.BackupOperation, error) {
+	return archiveAndUpload(ctx, m.DataDir, m.Client, m.UserAgent, origin, req, players, log, func(size int64, parts int) {
 		m.mu.Lock()
 		defer m.mu.Unlock()
 		op := m.ops[req.ID]
@@ -601,10 +617,10 @@ func ArchiveAndUpload(ctx context.Context, dataDir string, client *http.Client, 
 			client = publicUploadClient()
 		}
 	}
-	return archiveAndUpload(ctx, dataDir, client, userAgent, origin, req, log, progress)
+	return archiveAndUpload(ctx, dataDir, client, userAgent, origin, req, nil, log, progress)
 }
 
-func archiveAndUpload(ctx context.Context, dataDir string, client *http.Client, userAgent, origin string, req agentv1.BackupRequest, log *slog.Logger, progress func(int64, int)) (agentv1.BackupOperation, error) {
+func archiveAndUpload(ctx context.Context, dataDir string, client *http.Client, userAgent, origin string, req agentv1.BackupRequest, players *archive.Frozen, log *slog.Logger, progress func(int64, int)) (agentv1.BackupOperation, error) {
 	op := agentv1.BackupOperation{ID: req.ID, Phase: agentv1.PhaseRunning}
 	if err := datadir.CheckStateDir(dataDir); err != nil {
 		return op, err
@@ -617,7 +633,7 @@ func archiveAndUpload(ctx context.Context, dataDir string, client *http.Client, 
 		return op, err
 	}
 	up.userAgent = userAgent
-	if err := archive.CreateLogged(ctx, dataDir, up, log); err != nil {
+	if err := archive.CreateFrozen(ctx, dataDir, up, log, players); err != nil {
 		up.Abort()
 		op.SizeBytes, op.Parts = up.uploaded, up.parts
 		return op, err
