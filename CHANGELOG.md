@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- A server that waits for an answer can be told from one that is still loading. Forge before Minecraft 1.14 can ask in the console before it opens a world, for example whether blocks of a mod that is gone may be removed, and waits without end. `/v1/status` now has the text as `question` meanwhile. The agent never answers: use the console as before, or stop the server to leave the world as it is. [Details](docs/status.md#questions-before-the-world-opens).
+
 ## 0.9.4 · 2026-12-29
 
 GT New Horizons runs with its own world type, also in its version for Java 17 and newer. Existing worlds need no migration, and game pins are unchanged. **Before you upgrade,** read the entry about the remains of an old world: such a server doesn't start any more until you decide.

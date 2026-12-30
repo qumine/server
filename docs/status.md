@@ -40,6 +40,18 @@ With Operator, get most of this page from `GET /v1/namespaces/{ns}/servers/{name
 
 If `Starting` is slow after a cached start, the time goes to the game, the world or its mods. If a mirror download fails, look up the reported digest and response status in the proxy's logs. The agent does not switch to another source.
 
+## Questions before the world opens
+
+Forge before Minecraft 1.14 can ask in the console before it opens a world, for example whether blocks of a mod that is gone may be removed. Mods for it can ask too. The server then waits for an answer without end, and `question` is there while `state` is `Starting`:
+
+| Field | Meaning |
+|---|---|
+| `message` | What the game wrote, up to 3 KiB. Treat it as untrusted text. |
+| `moreLines` | How many lines at the end were left out. The log has them. Missing if there are none. |
+| `askedAt` | When the game asked |
+
+The agent recognizes the question in the log and never answers it. [Send a command](operations.md#send-a-command) to do so: `fml confirm` goes on, `fml cancel` ends the start without a change, and so does stopping the server. The field is gone once the game goes on. A mod that prints the same text can make it appear for a moment.
+
 ## Game measurements
 
 `ticks` and `roster` are there while the game runs, if it can be measured. A reading expires after 15 seconds.

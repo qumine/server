@@ -38,6 +38,7 @@ type state struct {
 	dataDir      string
 	usage        usageCache
 	install      agentv1.Installation
+	question     *agentv1.Question
 	resources    *sampler       // nil without a server process
 	access       accessReporter // reported once the server was started
 	// bedrockAccess replaces access on Bedrock, and online are the players
@@ -154,7 +155,7 @@ func (s *state) snapshotLocked() (agentv1.Status, accessReporter) {
 				}
 			}
 		default:
-			st.State = agentv1.StateStarting
+			st.State, st.Question = agentv1.StateStarting, s.question
 		}
 	}
 	return st, acc
