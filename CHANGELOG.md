@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Live backups of Java servers keep the players and the world together.** The game writes a player's file when they leave and every few minutes, also while a backup has turned saving off. If someone took diamonds from a chest and left during the upload, the archive had the full chest and the diamonds in the inventory. If they put them in, the diamonds were in neither. The agent now reads the players' files right after the save and archives exactly those. [How it works](docs/backups.md#players-in-a-live-backup).
+  - **A live backup can now fail** if somebody leaves at the very moment of the save, ten times in a row, or if the save didn't write everything. The message says so. Try it again. Before, such a backup counted as good.
+  - **What can still differ:** what mods and plugins store themselves, such as balances, backpacks, team chests and shops. If someone pays or trades during the backup, money or items can be there twice or not at all after a restore. For such servers, back up while the server is stopped. Volume snapshots of a running server don't have the protection either. Before Minecraft 1.16, a gap of a few milliseconds right after the save remains.
+  - **Affected** are live backups made with any earlier release, if a player moved items and left, or was saved by the game, before the archive reached their file. Backups of stopped servers aren't. An existing archive can't be corrected, and restores as before. **Make a new backup after the upgrade** if you rely on a live one.
+  - Nothing to configure. The format is the same, so earlier releases can restore the new archives. The backup needs free space on the volume for a copy of the players' files, and fails before it saves if there isn't enough.
+
 ## 0.9.4 · 2026-12-29
 
 GT New Horizons runs with its own world type, also in its version for Java 17 and newer. Existing worlds need no migration, and game pins are unchanged. **Before you upgrade,** read the entry about the remains of an old world: such a server doesn't start any more until you decide.
