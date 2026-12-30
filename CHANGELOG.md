@@ -7,6 +7,7 @@
   - **What can still differ:** what mods and plugins store themselves, such as balances, backpacks, team chests and shops. If someone pays or trades during the backup, money or items can be there twice or not at all after a restore. For such servers, back up while the server is stopped. Volume snapshots of a running server don't have the protection either. Before Minecraft 1.16, a gap of a few milliseconds right after the save remains.
   - **Affected** are live backups made with any earlier release, if a player moved items and left, or was saved by the game, before the archive reached their file. Backups of stopped servers aren't. An existing archive can't be corrected, and restores as before. **Make a new backup after the upgrade** if you rely on a live one.
   - Nothing to configure. The format is the same, so earlier releases can restore the new archives. The backup needs free space on the volume for a copy of the players' files, and fails before it saves if there isn't enough.
+- Forge 1.17.1 can be installed with Operator. Its installer packs two files in another order each time, so the installation never matched the checksum recorded for it, and the server failed with `installation SHA-256 mismatch`. The agent now gives them a fixed order. The files inside stay the same, and so do the installations of all other versions. Worlds aren't affected.
 
 ## 0.9.4 · 2026-12-29
 
