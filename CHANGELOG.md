@@ -2,7 +2,13 @@
 
 ## Unreleased
 
+## 0.10.0 · 2026-12-30
+
+Servers can fetch the public game files from a shared cache and fall back to the direct download by themselves. Existing worlds need no migration, and game pins are unchanged. Works with every Operator that supports your current Server release.
+
 - Several servers can share one copy of the public game files. Set `downloadCache`, or `QUMINE_DOWNLOAD_CACHE` outside the chart, to the address of a [QuMine Cache](https://github.com/qumine/cache). The agent asks it first and checks every file itself. **If the cache is down, slow, or delivers something else, the agent downloads directly as before.** A start loses two minutes to it at most, [counted like this](docs/helm.md#download-cache). `downloadProxy` stays strict, and now names the expected checksum in `X-Expected-Digest`. Without the setting nothing changes. The status reports files that came directly instead as `mirrorFallbacks`. [Details](docs/helm.md#download-cache).
+  - **A cache can block a file.** A server that needs it doesn't start then, so only use a cache you trust.
+  - **Going back to v0.9.6** needs no change: it ignores both settings and downloads directly, unless `downloadProxy` or `downloadMirrors` is set. After the next upgrade, a setting you kept applies again. Keep allowing the original sites if you restrict egress.
 
 ## 0.9.6 · 2026-12-30
 
