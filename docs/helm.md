@@ -187,6 +187,20 @@ Changing the build or the sign-in restarts the Pod. The world stays on its claim
 
 If Geyser crashes or its download fails, Java players stay online and the launcher retries after 5 seconds, then less often, up to once a minute. Pod readiness covers only the Java server, so read `kubectl logs POD -c geyser` when Bedrock players cannot join.
 
+### Download cache
+
+Several servers can share one copy of the public game files. Run a [QuMine Cache](https://github.com/qumine/cache) and give each server its address.
+
+```yaml
+downloadCache: http://downloads.qumine-cache.svc:8090
+```
+
+The agent asks the cache first, once for each file, and checks the file's checksum itself, wherever it comes from. **If the cache doesn't have a file, is down, slow or delivers something else, the agent downloads the file directly,** as it does without a cache. It gives up on a cache that doesn't answer within 20 seconds, pauses for 15 or needs more than 2 minutes for a file. After two such failures in a row, or 2 minutes lost in all, it leaves the cache alone for this start. Only a file that the cache's administrator [blocked](https://github.com/qumine/cache/blob/main/docs/requests.md#answers) isn't downloaded at all.
+
+The cache covers game JARs, installers, Fabric and Quilt libraries, legacy logging files, Bedrock, Pumpkin, Geyser and BlueMap. Addons, modpacks, player lookups and backups don't use it. An address with a port, a query or a private name is never sent to it. If you restrict egress, allow the cache and keep the original sites.
+
+`downloadProxy` below is strict instead. If both are set, the cache isn't used.
+
 ### Download proxy
 
 Servers can fetch game files through a cache instead of directly. Run the [QuMine mirror](mirror.md) for bundled releases, or your own cache for custom builds. Set one for all software with `downloadProxy`, or per software with `downloadMirrors`.

@@ -36,9 +36,10 @@ With Operator, get most of this page from `GET /v1/namespaces/{ns}/servers/{name
 | `source`, `artifact` | Where the files come from (`cache`, `direct` or `mirror`), and the expected digest of the current download. A failure names the source, the digest and the cause. |
 | `downloads`, `downloadBytes` | Verified game files the agent downloaded. Both are zero for a cached start. They leave out image pulls, player authentication, packs, addons and what installers download themselves. |
 | `mirrorHits`, `mirrorMisses` | Downloads where the proxy answered `X-Cache: HIT` or `X-Cache: MISS`. Without that header, a download counts as neither. |
+| `mirrorFallbacks` | Files that the [download cache](helm.md#download-cache) didn't deliver and that came from their own site. |
 | `checkCacheMillis`, `downloadMillis`, `installMillis`, `contentMillis`, `startupMillis` | Time spent in finished phases. `contentMillis` covers validation, bootstrap, configuration and addons, and `startupMillis` the time from launching the game to its first successful ping. |
 
-If `Starting` is slow after a cached start, the time goes to the game, the world or its mods. If a mirror download fails, look up the reported digest and response status in the proxy's logs. The agent does not switch to another source.
+If `Starting` is slow after a cached start, the time goes to the game, the world or its mods. If a mirror download fails, look up the reported digest and response status in the proxy's logs. With `downloadProxy`, the agent does not switch to another source. With `downloadCache`, it downloads directly.
 
 ## Questions before the world opens
 

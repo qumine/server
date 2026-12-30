@@ -95,6 +95,8 @@ func (s *state) observeLocked(p dist.Progress) {
 		i.MirrorHits++
 	case "miss":
 		i.MirrorMisses++
+	case "fallback":
+		i.MirrorFallbacks++
 	}
 }
 
@@ -237,7 +239,7 @@ func monitor(ctx context.Context, st *state, pingServer func(context.Context, st
 				log.Info("server accepts players", "version", status.Version.Name,
 					"cache", i.Cache, "source", i.Source,
 					"verifiedDownloads", i.Downloads, "downloadBytes", i.DownloadBytes,
-					"mirrorHits", i.MirrorHits, "mirrorMisses", i.MirrorMisses,
+					"mirrorHits", i.MirrorHits, "mirrorMisses", i.MirrorMisses, "mirrorFallbacks", i.MirrorFallbacks,
 					"checkCacheMs", i.CheckCacheMillis, "downloadMs", i.DownloadMillis,
 					"installMs", i.InstallMillis, "contentMs", i.ContentMillis, "startupMs", i.StartupMillis)
 			} else {

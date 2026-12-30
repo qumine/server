@@ -86,6 +86,10 @@ spec:
         - name: QUMINE_DOWNLOAD_PROXY
           value: {{ . | quote }}
         {{- end }}
+        {{- with include "qumine-server.downloadCache" . }}
+        - name: QUMINE_DOWNLOAD_CACHE
+          value: {{ . | quote }}
+        {{- end }}
         resources: {{- toYaml .Values.resources | nindent 10 }}
         securityContext:
           readOnlyRootFilesystem: true
@@ -170,6 +174,9 @@ spec:
         env:
         {{- with include "qumine-server.proxyFor" (dict "Values" .Values "target" "Geyser") }}
         - {name: QUMINE_DOWNLOAD_PROXY, value: {{ . | quote }}}
+        {{- end }}
+        {{- with include "qumine-server.downloadCache" . }}
+        - {name: QUMINE_DOWNLOAD_CACHE, value: {{ . | quote }}}
         {{- end }}
         {{- if $g.url }}
         - {name: QUMINE_GEYSER_URL, value: {{ $g.url | quote }}}

@@ -141,7 +141,7 @@ func openSnapshot(volume string, srv runtimev1.ServerConfig) (*datadir.Dir, erro
 // An unpinned Java release has no data version yet: with prepare it is
 // installed in this image to pin it, else only the game's version is read.
 func (r *CheckReport) resolve(ctx context.Context, cfg *runtimev1.Config, rs dist.Releases, d *datadir.Dir, dl fetch.Downloader, prepare bool) error {
-	c := dist.Client{HTTP: dl.Client, UserAgent: dl.UserAgent, DownloadProxy: os.Getenv(runtimev1.EnvDownloadProxy)}
+	c := dist.Client{HTTP: dl.Client, UserAgent: dl.UserAgent, DownloadProxy: os.Getenv(runtimev1.EnvDownloadProxy), Cache: fetch.NewCache(os.Getenv(runtimev1.EnvDownloadCache))}
 	rel, err := resolveRelease(ctx, &c, rs, cfg, r.Modpack, d)
 	if err != nil {
 		return fail(agentv1.ReasonInvalidConfig, err)

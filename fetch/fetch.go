@@ -364,12 +364,13 @@ func (e streamError) Error() string { return fmt.Sprintf("HTTP/2 stream error %d
 type watchdogReader struct {
 	r     io.Reader
 	timer *time.Timer
+	every time.Duration // stallTimeout if zero
 }
 
 func (w *watchdogReader) Read(p []byte) (int, error) {
 	n, err := w.r.Read(p)
 	if n > 0 {
-		w.timer.Reset(stallTimeout)
+		w.timer.Reset(cmp.Or(w.every, stallTimeout))
 	}
 	return n, err
 }

@@ -64,7 +64,8 @@ access:
 | `image.tag` | string | `""` | Empty selects the right image of the chart's release. Override only with a compatible image. |
 | `image.pullPolicy` | string | `"IfNotPresent"` | IfNotPresent, Always or Never |
 | `imagePullSecrets` | list | `[]` | Existing [registry Secrets](helm.md#registry-access), e.g. `[{name: ghcr-pull}]` |
-| `downloadProxy` | string | `""` | HTTP(S) base URL of a [download cache](helm.md#download-proxy). Empty means direct downloads. |
+| `downloadCache` | string | `""` | HTTP(S) base URL of a [download cache](helm.md#download-cache) to ask first. Without the file there, the server downloads it directly. |
+| `downloadProxy` | string | `""` | HTTP(S) base URL of a strict [download proxy](helm.md#download-proxy). Empty means direct downloads. |
 | `downloadMirrors` | map | `{}` | Overrides by exact software name or `Geyser`. An empty URL means direct downloads. |
 
 ## Storage and compute

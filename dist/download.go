@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -11,6 +12,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/qumine/server/fetch"
 )
 
 // artifactFile records the downloaded artifact for Prepare.
@@ -113,11 +116,76 @@ func (c *Client) fetchVerified(ctx context.Context, url, algorithm, digest, dst 
 			return nil
 		}
 	}
+	if c.DownloadProxy == "" && c.Cache != nil {
+		done, err := c.fromCache(ctx, url, algorithm, digest, dst, limit)
+		if done || err != nil {
+			return err
+		}
+	}
 	c.report(Progress{Phase: "Downloading", Source: source, Artifact: id})
 	err := c.retry(ctx, func(ctx context.Context) error { return c.download(ctx, url, algorithm, digest, dst, limit) })
 	if err != nil {
 		return fmt.Errorf("%s download of %s: %w", source, id, err)
 	}
+	return nil
+}
+
+// fromCache makes the one attempt to get the file from the cache, and reports
+// whether it did. Otherwise the file is to be downloaded from its own site,
+// unless there is an error.
+func (c *Client) fromCache(ctx context.Context, url, algorithm, digest, dst string, limit int64) (bool, error) {
+	id := algorithm + ":" + digest
+	h := newDigest(algorithm, digest)
+	if h == nil {
+		return false, nil // the download says so
+	}
+	c.report(Progress{Phase: "Downloading", Source: "mirror", Artifact: id})
+	var hit bool
+	err := c.keep(dst, algorithm, digest, func(w io.Writer) (n int64, err error) {
+		n, hit, err = c.Cache.Get(ctx, fetch.CachedFile{URL: url, Digest: id, Hash: h, MaxBytes: limit}, w)
+		return n, err
+	}, func() string {
+		if hit {
+			return "hit"
+		}
+		return "miss"
+	})
+	switch {
+	case err == nil:
+		return true, nil
+	case errors.Is(err, fetch.ErrBlocked):
+		return false, fmt.Errorf("download of %s: %w", id, err)
+	case errors.Is(err, fetch.ErrNotCached):
+		c.report(Progress{Phase: "Downloading", Mirror: "fallback"})
+		return false, nil
+	}
+	return false, err
+}
+
+// keep has get write a checked file, puts it at dst and reports it. A failed
+// one leaves nothing.
+func (c *Client) keep(dst, algorithm, digest string, get func(io.Writer) (int64, error), mirror func() string) error {
+	f, err := os.Create(dst + ".part")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(dst + ".part")
+	n, err := get(f)
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		return err
+	}
+	if err := os.Rename(dst+".part", dst); err != nil {
+		return err
+	}
+	if c.sources != nil {
+		if err := c.sources.save(algorithm, digest, dst); err != nil {
+			return err
+		}
+	}
+	c.report(Progress{Phase: "Downloading", Verified: true, Bytes: n, Mirror: mirror()})
 	return nil
 }
 
@@ -138,6 +206,7 @@ func (c *Client) download(ctx context.Context, url, algorithm, digest, dst strin
 	req.Header.Set("User-Agent", c.userAgent())
 	client := c.httpClient()
 	if c.DownloadProxy != "" {
+		req.Header.Set(fetch.ExpectedDigest, algorithm+":"+digest)
 		client, err = proxiedRequest(req, client, c.DownloadProxy)
 		if err != nil {
 			return err
@@ -151,37 +220,22 @@ func (c *Client) download(ctx context.Context, url, algorithm, digest, dst strin
 	if resp.StatusCode != http.StatusOK {
 		return upstreamError(url, resp.StatusCode)
 	}
-	f, err := os.Create(dst + ".part")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(dst + ".part")
-	n, err := io.Copy(io.MultiWriter(f, h), io.LimitReader(resp.Body, limit+1))
-	if err != nil {
-		f.Close()
-		return err
-	}
-	if err := f.Close(); err != nil {
-		return err
-	}
-	if n > limit {
-		return fmt.Errorf("%s: larger than %d bytes", url, limit)
-	}
-	if got := hex.EncodeToString(h.Sum(nil)); got != digest {
-		return fmt.Errorf("%s: %s mismatch: want %s, got %s", url, algorithm, digest, got)
-	}
-	if err := os.Rename(dst+".part", dst); err != nil {
-		return err
-	}
-	if c.sources != nil {
-		if err := c.sources.save(algorithm, digest, dst); err != nil {
-			return err
+	return c.keep(dst, algorithm, digest, func(w io.Writer) (int64, error) {
+		n, err := io.Copy(io.MultiWriter(w, h), io.LimitReader(resp.Body, limit+1))
+		if err != nil {
+			return n, err
 		}
-	}
-	done := Progress{Phase: "Downloading", Verified: true, Bytes: n}
-	if c.DownloadProxy != "" {
-		done.Mirror = mirrorResult(resp.Header)
-	}
-	c.report(done)
-	return nil
+		if n > limit {
+			return n, fmt.Errorf("%s: larger than %d bytes", url, limit)
+		}
+		if got := hex.EncodeToString(h.Sum(nil)); got != digest {
+			return n, fmt.Errorf("%s: %s mismatch: want %s, got %s", url, algorithm, digest, got)
+		}
+		return n, nil
+	}, func() string {
+		if c.DownloadProxy == "" {
+			return ""
+		}
+		return mirrorResult(resp.Header)
+	})
 }

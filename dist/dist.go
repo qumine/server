@@ -157,6 +157,7 @@ type Client struct {
 	PumpkinAPIURL      string // Pumpkin's list of releases
 	UserAgent          string
 	DownloadProxy      string         // optional reverse proxy for verified downloads
+	Cache              *fetch.Cache   // asked once for a verified download before its own site, without a proxy
 	Observe            func(Progress) // synchronous events during Install
 	sources            *sourceCache   // per-install verified inputs for an unpinned build
 	attempts           int            // per request, 3 if zero

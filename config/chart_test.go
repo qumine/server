@@ -188,6 +188,9 @@ func TestHelmConfig(t *testing.T) {
 				t.Errorf("missing %s", want)
 			}
 		}
+		if cached := renderBridge(plugin + ",downloadCache=http://downloads.cache.svc:8090"); !strings.Contains(cached, `QUMINE_DOWNLOAD_CACHE, value: "http://downloads.cache.svc:8090"`) || strings.Contains(cached, "QUMINE_DOWNLOAD_PROXY") {
+			t.Error("Geyser doesn't ask the download cache")
+		}
 		bridge = renderBridge(plugin + ",geyser.authType=online,downloadProxy=https://cache,downloadMirrors.Geyser=")
 		if strings.Contains(bridge, "/floodgate") || strings.Contains(bridge, "QUMINE_DOWNLOAD_PROXY") || !strings.Contains(bridge, `GEYSER_JAVA_AUTH_TYPE, value: "online"`) {
 			t.Fatal("online override retained key access or proxy")
