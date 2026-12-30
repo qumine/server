@@ -123,6 +123,10 @@ func fakeServer(port string) {
 				continue
 			}
 			fakeLog("Saving the game (this may take a moment!)")
+			if err := saveLevel(); err != nil {
+				fakeLog("Unable to save the game (%v)", err)
+				continue
+			}
 			fakeLog("Saved the game")
 		case "stop", "/stop": // the second for Forge before 1.14
 			fakeLog("Stopping the server (saving=%v)", saving)
@@ -181,4 +185,17 @@ func fakeStatus(ln net.Listener, proxy bool) {
 			_, _ = c.Write(p.Bytes())
 		}()
 	}
+}
+
+// saveLevel puts a new level.dat in place, as every save does.
+func saveLevel() error {
+	const level = "world/level.dat"
+	body, err := os.ReadFile(level)
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(level+".new", body, 0o644); err != nil {
+		return err
+	}
+	return os.Rename(level+".new", level)
 }
