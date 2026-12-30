@@ -235,7 +235,7 @@ func run(ctx context.Context, opts Options) (int, error) {
 	}
 	spec := launchSpec(opts, cfg, ri, mods)
 	if ri.Type == runtimev1.SoftwareForge && dist.CompareVersions(ri.Version, "1.14") < 0 {
-		spec.Filter = (&questionWatch{st: st}).observe
+		spec.Output = io.MultiWriter(&questionWatch{st: st}, spec.Output)
 	}
 	var measurements *os.File
 	var native *nativeMetrics

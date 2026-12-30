@@ -155,7 +155,10 @@ func (s *state) snapshotLocked() (agentv1.Status, accessReporter) {
 				}
 			}
 		default:
-			st.State, st.Question = agentv1.StateStarting, s.question
+			st.State = agentv1.StateStarting
+			if s.lastPing.IsZero() {
+				st.Question = s.question
+			}
 		}
 	}
 	return st, acc

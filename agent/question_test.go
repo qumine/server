@@ -4,51 +4,88 @@ import (
 	"encoding/json"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
+	agentv1 "github.com/qumine/server/api/agent/v1"
 	"github.com/qumine/server/config"
+	"github.com/qumine/server/console"
 )
 
 const (
-	asks   = "[12:00:00] [Server thread/WARN] [FML]: Forge Mod Loader detected missing blocks/items."
-	prompt = "Run the command /fml confirm or or /fml cancel to proceed." //nolint:dupword // Forge says it twice
-	last   = "Alternatively start the server with -Dfml.queryResult=confirm"
-	other  = "[12:00:01] [Thread-7/INFO] [mod]: still downloading"
+	asks  = "[12:00:00] [Server thread/WARN] [FML]: Forge Mod Loader detected missing blocks/items."
+	info  = "[12:00:09] [Server thread/INFO] [FML]: confirmed"
+	other = "[12:00:01] [Thread-7/INFO] [mod]: still downloading"
+	long  = 40 << 10
 )
 
 // The report is there from the prompt until the main thread goes on, and has
 // only what that thread wrote.
 func TestQuestionInTheLog(t *testing.T) {
+	const missing = "Forge Mod Loader detected missing blocks/items."
 	for name, tc := range map[string]struct {
 		lines []string
 		want  string // the message, "" for no question
 		more  int
 	}{
-		"asked":                  {[]string{asks, "", "Missing Blocks/Items:", "mod:a", "", prompt, last}, "Forge Mod Loader detected missing blocks/items.\n\nMissing Blocks/Items:\nmod:a", 0},
-		"another thread goes on": {[]string{asks, "mod:a", prompt, last, other, "a line of it", prompt}, "Forge Mod Loader detected missing blocks/items.\nmod:a", 0},
-		"answered":               {[]string{asks, "mod:a", prompt, last, "[12:00:09] [Server thread/INFO] [FML]: confirmed"}, "", 0},
-		"asked again":            {[]string{asks, "mod:a", prompt, last, "[12:00:09] [Server thread/INFO] [FML]: confirmed", asks, "mod:b", prompt}, "Forge Mod Loader detected missing blocks/items.\nmod:b", 0},
-		"another thread's text":  {[]string{other, "mod:a", prompt}, "", 0},
-		"only the prompt":        {[]string{prompt, last}, "", 0},
-		"said in a message":      {[]string{"[12:00:00] [Server thread/INFO]: " + prompt}, "", 0},
-		"no prompt":              {[]string{asks, "mod:a"}, "", 0},
-		"a long list": {append(append([]string{asks}, strings.Split(strings.Repeat("mod:"+strings.Repeat("x", 995)+"\n", 5), "\n")...), prompt),
-			"Forge Mod Loader detected missing blocks/items.\n" + strings.TrimSpace(strings.Repeat("mod:"+strings.Repeat("x", 995)+"\n", 3)), 2},
+		"asked":                     {[]string{asks, "", "Missing Blocks/Items:", "mod:a", "", questionPrompt, questionHint}, missing + "\n\nMissing Blocks/Items:\nmod:a", 0},
+		"another thread goes on":    {[]string{asks, "mod:a", questionPrompt, questionHint, other, "a line of it", questionPrompt, questionHint}, missing + "\nmod:a", 0},
+		"answered":                  {[]string{asks, "mod:a", questionPrompt, questionHint, info}, "", 0},
+		"answered, a long line":     {[]string{asks, "mod:a", questionPrompt, questionHint, info + strings.Repeat("x", long)}, "", 0},
+		"asked again":               {[]string{asks, "mod:a", questionPrompt, questionHint, info, asks, "mod:b", questionPrompt, questionHint}, missing + "\nmod:b", 0},
+		"another thread's text":     {[]string{other, "mod:a", questionPrompt, questionHint}, "", 0},
+		"only the prompt":           {[]string{questionPrompt, questionHint}, "", 0},
+		"no warning":                {[]string{strings.Replace(asks, "WARN", "INFO", 1), questionPrompt, questionHint}, "", 0},
+		"instructions of a mod":     {[]string{asks, "Run the command /fml confirm or see the docs.", questionHint}, "", 0},
+		"not the end of a question": {[]string{asks, questionPrompt, "mod:a", questionHint}, "", 0},
+		"no prompt":                 {[]string{asks, "mod:a"}, "", 0},
+		"a long list": {[]string{asks, strings.Repeat("a", 1000), strings.Repeat("b", 1000), strings.Repeat("c", 1500), "", "d", questionPrompt, questionHint},
+			missing + "\n" + strings.Repeat("a", 1000) + "\n" + strings.Repeat("b", 1000) + "\n" + strings.Repeat("c", 3072-48-1001-1001) + "…", 2},
+		"a first line too long": {[]string{strings.Replace(asks, missing, strings.Repeat("é", long), 1), questionPrompt, questionHint}, strings.Repeat("é", 1536) + "…", 1},
 	} {
-		st := &state{}
-		w := &questionWatch{st: st}
-		for _, line := range tc.lines {
-			if w.observe(line) {
-				t.Errorf("%s: %q is gone from the log", name, line)
+		output := strings.Join(tc.lines, "\r\n") + "\n"
+		for _, size := range []int{1, 1000, len(output)} { // however it arrives
+			st := &state{}
+			w := &questionWatch{st: st}
+			for part := range slices.Chunk([]byte(output), size) {
+				if n, err := w.Write(part); n != len(part) || err != nil {
+					t.Fatal(n, err)
+				}
+			}
+			switch q := st.question; {
+			case (q != nil) != (tc.want != ""):
+				t.Errorf("%s: %+v", name, q)
+			case q != nil && (q.Message != tc.want || q.MoreLines != tc.more || q.AskedAt.IsZero()):
+				t.Errorf("%s: %+v", name, q)
+			}
+			if cap(w.line) > 2*maxQuestionLine {
+				t.Errorf("%s: keeps %d bytes", name, cap(w.line))
 			}
 		}
-		switch q := st.question; {
-		case (q != nil) != (tc.want != ""):
-			t.Errorf("%s: %+v", name, q)
-		case q != nil && (q.Message != tc.want || q.MoreLines != tc.more || q.AskedAt.IsZero()):
-			t.Errorf("%s: %+v", name, q)
-		}
+	}
+}
+
+// Once players could join, nothing that is printed is a question about the
+// world, also while the server doesn't answer for a while.
+func TestNoQuestionAfterReady(t *testing.T) {
+	con := console.New(console.NewBuffer(10))
+	if err := con.Start(console.Spec{Path: "/bin/sleep", Args: []string{"60"}}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = con.Signal(syscall.SIGKILL); <-con.Done() })
+	st := &state{proc: con, resources: &sampler{}, question: &agentv1.Question{Message: "a"}}
+	if s, _ := st.snapshotLocked(); s.State != agentv1.StateStarting || s.Question == nil {
+		t.Errorf("before: %s, %+v", s.State, s.Question)
+	}
+	st.recordPing(time.Now(), true, 0)
+	for range 3 {
+		st.recordPing(time.Now(), false, 0)
+	}
+	if s, _ := st.snapshotLocked(); s.State != agentv1.StateStarting || s.Question != nil {
+		t.Errorf("after: %s, %+v", s.State, s.Question)
 	}
 }
 

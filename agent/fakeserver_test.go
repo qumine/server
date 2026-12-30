@@ -46,7 +46,7 @@ func fakeServer(port string) {
 	}
 	if q := os.Getenv("FAKE_QUESTION"); q != "" {
 		// As Forge before 1.14 does. Another thread may log meanwhile.
-		fmt.Printf("[12:00:00] [Server thread/WARN] [FML]: %s\n\nRun the command /fml confirm or or /fml cancel to proceed.\nAlternatively start the server with -Dfml.queryResult=confirm\n", q) //nolint:dupword // Forge says it twice
+		fmt.Printf("[12:00:00] [Server thread/WARN] [FML]: %s\n\n%s\n%s\n", q, questionPrompt, questionHint)
 		fmt.Println("[12:00:01] [Thread-7/INFO] [mod]: still downloading")
 		answer, _ := bufio.NewReader(os.Stdin).ReadString('\n')
 		fakeLog("answered %s", strings.TrimSpace(answer))

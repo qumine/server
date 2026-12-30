@@ -47,10 +47,12 @@ Forge before Minecraft 1.14 can ask in the console before it opens a world, for 
 | Field | Meaning |
 |---|---|
 | `message` | What the game wrote, up to 3 KiB. Treat it as untrusted text. |
-| `moreLines` | How many lines at the end were left out. The log has them. Missing if there are none. |
+| `moreLines` | How many lines at the end were cut or left out. The log has them. Missing if there are none. |
 | `askedAt` | When the game asked |
 
-The agent recognizes the question in the log and never answers it. [Send a command](operations.md#send-a-command) to do so: `fml confirm` goes on, `fml cancel` ends the start without a change, and so does stopping the server. The field is gone once the game goes on. A mod that prints the same text can make it appear for a moment.
+The agent never answers. [Send a command](operations.md#send-a-command) to do so: `fml confirm` goes on, `fml cancel` ends the start without a change, and so does stopping the server.
+
+The agent recognizes the question by its exact wording in the log, so take the field as a hint. It is gone at the next line of the game's main thread, and never comes back after the server was ready once. If a mod prints the same text without waiting, the field stays until that next line, which can take a while on a slow start.
 
 ## Game measurements
 
