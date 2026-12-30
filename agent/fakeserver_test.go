@@ -44,6 +44,16 @@ func fakeServer(port string) {
 		fmt.Println("You need to agree to the EULA in order to run the server.")
 		exit(1)
 	}
+	if q := os.Getenv("FAKE_QUESTION"); q != "" {
+		// As Forge before 1.14 does. Another thread may log meanwhile.
+		fmt.Printf("[12:00:00] [Server thread/WARN] [FML]: %s\n\n%s\n%s\n", q, questionPrompt, questionHint)
+		fmt.Println("[12:00:01] [Thread-7/INFO] [mod]: still downloading")
+		answer, _ := bufio.NewReader(os.Stdin).ReadString('\n')
+		fakeLog("answered %s", strings.TrimSpace(answer))
+		if strings.TrimSpace(answer) != "/fml confirm" {
+			exit(0)
+		}
+	}
 	if os.Getenv("FAKE_START_FAILS") != "" {
 		// As NeoForge does when a mod fails to load.
 		if os.Getenv("FAKE_START_FAILS") == "asked" {
@@ -118,7 +128,7 @@ func fakeServer(port string) {
 				continue
 			}
 			fakeLog("Saved the game")
-		case "stop":
+		case "stop", "/stop": // the second for Forge before 1.14
 			fakeLog("Stopping the server (saving=%v)", saving)
 			exit(0)
 		case "crash":

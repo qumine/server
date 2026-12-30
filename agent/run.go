@@ -234,6 +234,9 @@ func run(ctx context.Context, opts Options) (int, error) {
 		return 1, fail(agentv1.ReasonPrepareFailed, err)
 	}
 	spec := launchSpec(opts, cfg, ri, mods)
+	if ri.Type == runtimev1.SoftwareForge && dist.CompareVersions(ri.Version, "1.14") < 0 {
+		spec.Output = io.MultiWriter(&questionWatch{st: st}, spec.Output)
+	}
 	var measurements *os.File
 	var native *nativeMetrics
 	if ri.Type.Native() {

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- A server that waits for an answer can be told from one that is still loading. Forge before Minecraft 1.14 can ask in the console before it opens a world, for example whether blocks of a mod that is gone may be removed, and waits without end. `/v1/status` now has the text as `question` meanwhile, as far as the agent recognizes it in the log. It never answers: use the console as before, or stop the server to leave the world as it is. [Details](docs/status.md#questions-before-the-world-opens).
+
 ## 0.9.5 · 2026-12-30
 
 Live backups of Java servers keep what players carry and what is in the world together. **If you rely on live backups, make a new one after the upgrade.** Existing worlds need no migration, and game pins are unchanged. Works with every Operator that supports your current Server release.
