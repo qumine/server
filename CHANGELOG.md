@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Players can join Vanilla 1.8.1 to 1.11.2 and Paper 1.8.8 to 1.11.2 on amd64. These servers started but never became ready: their network library can't use its native transport with a Java newer than 8, and logged an error for each connection. The agent now sets `use-native-transport=false` for them, unless your `properties` set it, and takes it back after an upgrade to 1.12 or later. Existing worlds aren't affected. Forge for these versions runs on Java 8 and keeps its setting.
+- Players can join Vanilla 1.8.1 to 1.11.2 and Paper 1.8.8 to 1.11.2 on amd64. These servers started but never became ready: their network library can't use its native transport with a Java newer than 8, and logged an error for each connection. The agent now sets `use-native-transport=false` for them in `server.properties`, and removes it after an upgrade to 1.12 or later. Your own choice stands: a value in your `properties`, a `false` that was there before, and one you change by hand after the agent set it. A `true` that was there before becomes `false` once, because the game writes that itself. Existing worlds aren't affected. Forge for these versions runs on Java 8 and keeps its setting. If you go back to v0.9.4, the `false` stays and players can still join.
 
 ## 0.9.4 · 2026-12-29
 

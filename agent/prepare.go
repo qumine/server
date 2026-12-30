@@ -254,7 +254,7 @@ func applyJava(ctx context.Context, opts Options, srv runtimev1.ServerConfig, ac
 	}
 	in := setup.PropertiesInput{
 		Server: srv, Access: acc, Version: cmp.Or(srv.Software.Version, ri.Version), WorldExists: asked == nil,
-		JavaMajor: ri.JavaMajor,
+		BrokenNativeTransport: brokenNativeTransport(installedSoftware(srv, ri).Version, ri.JavaMajor),
 	}
 	if asked != nil {
 		in.PackLevelType, in.PackAllowFlight = asked.LevelType, asked.AllowFlight

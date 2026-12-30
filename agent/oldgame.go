@@ -46,6 +46,16 @@ func noFlush(ri *config.RuntimeInfo) bool {
 		ri.Type != runtimev1.SoftwareVanilla && dist.CompareVersions(ri.Version, "1.10") < 0)
 }
 
+// brokenNativeTransport reports whether the game's Netty can't read from a
+// connection on amd64 with its native transport: that of 1.8.1 to 1.11.2 looks
+// for a buffer's address where only Java 8 has it. The server would start, log
+// an error for each connection, and never answer. The pre-releases
+// have the Netty of their release. An image can leave out its Java; Java 8
+// works without the native transport too.
+func brokenNativeTransport(version string, java int) bool {
+	return java != 8 && dist.CompareVersions(version, "1.8.1-") >= 0 && dist.CompareVersions(version, "1.12-") < 0
+}
+
 // listsOfNames reports whether the game knows operators and allowlisted
 // players by name alone.
 func listsOfNames(ri *config.RuntimeInfo) bool {

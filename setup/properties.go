@@ -25,8 +25,9 @@ type PropertiesInput struct {
 	Server  runtimev1.ServerConfig
 	Access  *runtimev1.Access
 	Version string
-	// JavaMajor is the Java that runs the game.
-	JavaMajor int
+	// BrokenNativeTransport is whether the game can't read from a connection
+	// on amd64 unless use-native-transport is false.
+	BrokenNativeTransport bool
 	// WorldExists is false only if the server is about to create its world.
 	WorldExists bool
 	// PackLevelType and PackAllowFlight are what a modpack asks for in a new
@@ -38,6 +39,8 @@ type PropertiesInput struct {
 	// previouslyManaged are the keys set from the spec last time; those no
 	// longer set are removed, so the game's default applies again.
 	previouslyManaged []string
+	// nativeTransport is what the last start noted, see nativeTransport.
+	nativeTransport string
 
 	// keepAllowlist: Access was asserted already (access.Unchanged), so an
 	// in-game /whitelist on|off stands.
@@ -52,14 +55,41 @@ type PropertiesResult struct {
 	FromPack map[string]string
 	// Skipped are spec.properties the runtime refused (reserved keys).
 	Skipped []string
+	// NativeTransport is what to note for the next start.
+	NativeTransport string
 }
 
-// brokenNativeTransport is whether the game's Netty can't read from a
-// connection on amd64 with its native transport: that of 1.8.1 to 1.11.2 looks
-// for a buffer's address where only Java 8 has it. The server would start, log an
-// error for each connection, and never answer.
-func brokenNativeTransport(version string, java int) bool {
-	return java > 8 && atLeast(version, 8, 1) && !atLeast(version, 12, 0)
+// Whose value use-native-transport has in server.properties. Nothing is noted
+// while properties set it, and for a value from before the agent touched it.
+const (
+	transportAgents = "agent"
+	transportOwners = "owner" // someone changed the agent's
+)
+
+// nativeTransport sets use-native-transport to false for a game that needs it,
+// and takes that back once the game doesn't. The game writes true itself, so a
+// true counts as someone's choice only if it replaced the agent's false.
+func nativeTransport(p *props.Properties, broken bool, noted string) string {
+	const key = "use-native-transport"
+	v, ok := p.Get(key)
+	v = strings.ToLower(strings.TrimSpace(v))
+	switch {
+	case !ok:
+		noted = ""
+	case noted == transportAgents && v != "false":
+		noted = transportOwners
+	}
+	switch {
+	case noted == transportOwners:
+	case noted == "" && ok && v != "true":
+	case broken:
+		p.Set(key, "false")
+		return transportAgents
+	case noted == transportAgents:
+		p.Delete(key)
+		return ""
+	}
+	return noted
 }
 
 // render applies the configuration to p, the existing
@@ -105,9 +135,6 @@ func render(p *props.Properties, in PropertiesInput) PropertiesResult {
 		}
 		setManaged(sp.Name, sp.Value)
 	}
-	if k := "use-native-transport"; !managed[k] && brokenNativeTransport(in.Version, in.JavaMajor) {
-		setManaged(k, "false")
-	}
 
 	for _, k := range in.previouslyManaged {
 		if managed[k] {
@@ -118,6 +145,9 @@ func render(p *props.Properties, in PropertiesInput) PropertiesResult {
 		} else {
 			p.Delete(k)
 		}
+	}
+	if !managed["use-native-transport"] {
+		res.NativeTransport = nativeTransport(p, in.BrokenNativeTransport, in.nativeTransport)
 	}
 
 	if !in.WorldExists && in.Server.Bootstrap != nil && in.Server.Bootstrap.NewWorld != nil {
@@ -253,6 +283,9 @@ const propertiesState = "properties.json"
 type propertiesStateFile struct {
 	Managed  []string          `json:"managed"`
 	FromPack map[string]string `json:"fromPack,omitempty"`
+	// NativeTransport is not among Managed: an older agent would take the
+	// value back, and nobody could join again.
+	NativeTransport string `json:"nativeTransport,omitempty"`
 }
 
 // WriteServerProperties reads the previous managed keys from the volume.
@@ -272,7 +305,7 @@ func WriteServerProperties(d *datadir.Dir, in PropertiesInput) (PropertiesResult
 		if err := d.LoadState(propertiesState, &st); err != nil {
 			return err
 		}
-		in.previouslyManaged, in.fromPack = st.Managed, st.FromPack
+		in.previouslyManaged, in.fromPack, in.nativeTransport = st.Managed, st.FromPack, st.NativeTransport
 		if in.keepAllowlist, err = access.Unchanged(d, in.Access); err != nil {
 			return err
 		}
@@ -281,7 +314,7 @@ func WriteServerProperties(d *datadir.Dir, in PropertiesInput) (PropertiesResult
 		if err := writeConfig(d, "server.properties", out); err != nil {
 			return fmt.Errorf("writing server.properties: %w", err)
 		}
-		return d.SaveState(propertiesState, propertiesStateFile{Managed: res.Managed, FromPack: res.FromPack})
+		return d.SaveState(propertiesState, propertiesStateFile{Managed: res.Managed, FromPack: res.FromPack, NativeTransport: res.NativeTransport})
 	})
 	return res, err
 }
