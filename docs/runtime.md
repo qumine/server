@@ -86,6 +86,11 @@ These are the steps for Java. [Pumpkin](#pumpkin) and [Bedrock](bedrock.md) diff
      - `white-list` and `enforce-whitelist`, from the access file
      - `prevent-proxy-connections=false`. Behind Gateway the check would reject logins, because the server sees Gateway's address, or because a player used IPv6 for one connection and IPv4 for the other. `online-mode` already authenticates every player.
      - `accepts-transfers=true` from 1.20.5. Gateway holds players while the server starts and then transfers them back to it. A transferred login is authenticated like any other.
+   - For Minecraft 1.8.1 to 1.11.2: `use-native-transport=false`, unless the Java is 8. Nobody could join on amd64 otherwise.
+     - An image of your own that leaves out its `javaMajor` gets it too.
+     - After an upgrade to 1.12 or later, the agent removes it.
+     - A value in your `properties` comes first. Without it, the agent's `false` applies again. With `true`, players can't join on amd64.
+     - In the file, a `false` from before stays, and so does what you change after the agent set it. A `true` from before becomes `false`, because the game writes that itself.
    - From your configuration: `motd`, `max-players`, `difficulty`, `gamemode`, `hardcore` and your properties. Properties that are always set are skipped with a warning.
    - If you remove a setting from the configuration, the game's default applies again. Only `allow-flight` goes back to what [the modpack asked for](content.md#settings-for-a-new-world) in this world, if it did. The agent tracks what it set in `.qumine/properties.json`. It keeps everything else in the file.
    - `level-seed`, `level-type`, `generator-settings` and `generate-structures` are written only while there is no world.

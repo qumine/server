@@ -9,7 +9,7 @@ You need Bash, shasum and a current GitHub CLI that is signed in. Start in an em
 ```sh
 set -eu
 repo=qumine/server
-tag=v0.9.4
+tag=v0.9.5
 version=${tag#v}
 gh release verify "$tag" -R "$repo"
 gh release download "$tag" -R "$repo"
